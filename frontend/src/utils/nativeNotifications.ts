@@ -16,6 +16,7 @@ import { Habit } from '../types';
 // Channel IDs for GoReflexa notification architecture
 export const DAILY_PROOF_NOTIFICATION_ID = 888888;
 export const CHANNEL_ID = 'goreflexa_reminders_v2';
+export const CHANNEL_ID_ALARMS = 'goreflexa_alarms_v2';
 export const CHANNEL_ID_MESSAGES = 'goreflexa_messages_v2';
 export const CHANNEL_ID_CALLS = 'goreflexa_voice_calls_v2';
 export const CHANNEL_ID_VIDEO_CALLS = 'goreflexa_video_calls_v2';
@@ -134,14 +135,32 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         lightColor: '#A63D46',
       });
 
-      // Register call action types for native Android notification buttons
+      await LocalNotifications.createChannel({
+        id: CHANNEL_ID_ALARMS,
+        name: 'GoReflexa Habit Alarms',
+        description: 'Loud scheduled habit alarms with Snooze and Dismiss controls',
+        importance: 5,
+        visibility: 1,
+        vibration: true,
+        lights: true,
+        lightColor: '#A63D46',
+      });
+
+      // Register call and alarm action types for native Android notification buttons
       await LocalNotifications.registerActionTypes({
         types: [
           {
             id: 'CALL_ACTION',
             actions: [
-              { id: 'ANSWER', title: 'Answer', foreground: true },
+              { id: 'ANSWER', title: 'Accept', foreground: true },
               { id: 'REJECT', title: 'Decline', destructive: true },
+            ],
+          },
+          {
+            id: 'ALARM_ACTION',
+            actions: [
+              { id: 'SNOOZE', title: 'Snooze 5m' },
+              { id: 'DISMISS', title: 'Dismiss', destructive: true },
             ],
           },
         ],
@@ -201,6 +220,16 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         id: CHANNEL_ID,
         name: 'Habit Reminders',
         description: 'Reminders for habit start times and daily proof submission',
+        importance: 5,
+        visibility: 1,
+        vibration: true,
+        lights: true,
+        lightColor: '#A63D46',
+      });
+      await PushNotifications.createChannel({
+        id: CHANNEL_ID_ALARMS,
+        name: 'Habit Alarms',
+        description: 'Loud scheduled habit alarms with Snooze and Dismiss actions',
         importance: 5,
         visibility: 1,
         vibration: true,
@@ -849,6 +878,51 @@ export const cancelNativeCallNotification = async (callOrRoomId?: string | null)
       }
     } catch {}
   }
+};
+
+export const scheduleNativeHabitAlarm = async (params: {
+  alarmId: string;
+  title: string;
+  note?: string;
+  sound?: string;
+  scheduledAt: Date;
+}): Promise<void> => {
+  if (!isNativeNotificationSupported()) return;
+  const numId = Math.abs(parseInt(params.alarmId.slice(-6), 16) || 777000);
+  try {
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: numId,
+          title: `Alarm: ${params.title}`,
+          body: params.note || 'Your scheduled GoReflexa habit alarm is ringing.',
+          channelId: CHANNEL_ID_ALARMS,
+          actionTypeId: 'ALARM_ACTION',
+          ongoing: true,
+          autoCancel: false,
+          extra: {
+            alarmId: params.alarmId,
+            sound: params.sound || 'morning_horizon',
+            type: 'alarm',
+          },
+          schedule: { at: params.scheduledAt, allowWhileIdle: true },
+        },
+      ],
+    });
+  } catch (err) {
+    console.warn('[GoReflexa Notifications] scheduleNativeHabitAlarm:', err);
+  }
+};
+
+export const cancelNativeHabitAlarm = async (alarmId?: string | null): Promise<void> => {
+  if (!alarmId || !isNativeNotificationSupported()) return;
+  const numId = Math.abs(parseInt(alarmId.slice(-6), 16) || 777000);
+  try {
+    await LocalNotifications.cancel({ notifications: [{ id: numId }] });
+    await LocalNotifications.removeDeliveredNotifications({
+      notifications: [{ id: numId, title: '', body: '' }],
+    }).catch(() => {});
+  } catch {}
 };
 
 /**

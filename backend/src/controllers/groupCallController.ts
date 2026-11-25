@@ -228,6 +228,16 @@ export const startGroupCall = async (req: AuthenticatedRequest, res: Response): 
 
         const allowPush = u.notificationSettings ? u.notificationSettings[callPrefKey] !== false : true;
         if (allowPush) {
+          const inviteeRingtoneId =
+            callType === 'video'
+              ? u.notificationSettings?.videoCallRingtone || 'cherry_bloom'
+              : u.notificationSettings?.audioCallRingtone || 'reflexa_pulse';
+          const inviteeRingtoneVol =
+            typeof u.notificationSettings?.ringtoneVolume === 'number'
+              ? u.notificationSettings.ringtoneVolume
+              : 0.85;
+          const inviteeRingtoneVibrate = u.notificationSettings?.ringtoneVibrate !== false;
+
           await sendPushToUser(uid, {
             title: notifTitle,
             body: notifBody,
@@ -236,7 +246,7 @@ export const startGroupCall = async (req: AuthenticatedRequest, res: Response): 
             tag: `group-call-${groupCall.roomId}`,
             requireInteraction: true,
             channelId: callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
-            sound: 'ringtone',
+            sound: inviteeRingtoneId,
             actions: [
               { action: 'answer', title: 'Join' },
               { action: 'reject', title: 'Decline' },
@@ -248,6 +258,9 @@ export const startGroupCall = async (req: AuthenticatedRequest, res: Response): 
               callType,
               type: 'incoming_call',
               notificationType: 'incoming_call',
+              ringtoneId: inviteeRingtoneId,
+              ringtoneVolume: String(inviteeRingtoneVol),
+              ringtoneVibrate: String(inviteeRingtoneVibrate),
               isGroupCall: 'true',
               callerId: hostIdStr,
               callerName: host.name,

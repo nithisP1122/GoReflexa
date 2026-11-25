@@ -13,17 +13,25 @@ import {
   Check,
   Loader2,
   Repeat,
+  Vibrate,
+  Square,
+  Info,
 } from 'lucide-react';
 import { alarmService, AlarmItem } from '../services/alarmService';
 import { playAlarmSoundPattern } from './AlarmManager';
+import {
+  SOUND_TONE_LIBRARY,
+  getToneMeta,
+  loadCachedSoundPreferences,
+  normalizeSoundToneId,
+  stopActiveTonePlayback,
+} from '../utils/soundLibrary';
 
 const DAY_OPTIONS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const SOUND_OPTIONS: { value: 'gentle' | 'chime' | 'pulse' | 'classic'; label: string }[] = [
-  { value: 'gentle', label: 'Gentle Rise' },
-  { value: 'chime', label: 'Soft Chime' },
-  { value: 'pulse', label: 'Steady Pulse' },
-  { value: 'classic', label: 'Classic Beep' },
-];
+const SOUND_OPTIONS = SOUND_TONE_LIBRARY.map((t) => ({
+  value: t.id,
+  label: `${t.name}${t.category === 'loud' ? ' (Loud)' : ''}`,
+}));
 
 function pad2(n: number) {
   return String(n).padStart(2, '0');
@@ -55,10 +63,14 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   const [dateStr, setDateStr] = useState('');
   const [timeStr, setTimeStr] = useState('');
   const [repeatDays, setRepeatDays] = useState<string[]>([]);
-  const [sound, setSound] = useState<'gentle' | 'chime' | 'pulse' | 'classic'>('gentle');
+  const [sound, setSound] = useState<string>('morning_horizon');
+  const [volume, setVolume] = useState<number>(1.0);
+  const [vibrate, setVibrate] = useState<boolean>(true);
+  const [isPreviewing, setIsPreviewing] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
 
   const previewStopRef = useRef<(() => void) | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -96,20 +108,38 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
     }
   };
 
+  const stopPreview = () => {
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (previewStopRef.current) {
+      previewStopRef.current();
+      previewStopRef.current = null;
+    }
+    stopActiveTonePlayback();
+    setIsPreviewing(false);
+  };
+
   const openCreateModal = () => {
+    stopPreview();
     const defaultDate = new Date(Date.now() + 5 * 60 * 1000);
+    const cachedPrefs = loadCachedSoundPreferences();
     setEditingAlarm(null);
     setTitle('');
     setNote('');
     setDateStr(toLocalDateStr(defaultDate));
     setTimeStr(toLocalTimeStr(defaultDate));
     setRepeatDays([]);
-    setSound('gentle');
+    setSound(cachedPrefs.alarmSound || 'morning_horizon');
+    setVolume(cachedPrefs.alarmVolume ?? 1.0);
+    setVibrate(cachedPrefs.alarmVibrate !== false);
     setError(null);
     setIsModalOpen(true);
   };
 
   const openEditModal = (alarm: AlarmItem) => {
+    stopPreview();
     const d = new Date(alarm.scheduledAt);
     setEditingAlarm(alarm);
     setTitle(alarm.title);
@@ -117,7 +147,9 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
     setDateStr(toLocalDateStr(d));
     setTimeStr(toLocalTimeStr(d));
     setRepeatDays(alarm.repeatDays || []);
-    setSound(alarm.sound || 'gentle');
+    setSound(normalizeSoundToneId(alarm.sound, 'morning_horizon'));
+    setVolume(typeof alarm.volume === 'number' ? alarm.volume : 1.0);
+    setVibrate(alarm.vibrate !== false);
     setError(null);
     setIsModalOpen(true);
   };
@@ -129,16 +161,17 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   };
 
   const handleTestSound = (selectedSound: string) => {
-    if (previewStopRef.current) {
-      previewStopRef.current();
-      previewStopRef.current = null;
+    if (isPreviewing) {
+      stopPreview();
+      return;
     }
-    const stop = playAlarmSoundPattern(selectedSound);
+    stopPreview();
+    const stop = playAlarmSoundPattern(selectedSound, volume, vibrate);
     previewStopRef.current = stop;
-    setTimeout(() => {
-      stop();
-      if (previewStopRef.current === stop) previewStopRef.current = null;
-    }, 1800);
+    setIsPreviewing(true);
+    previewTimerRef.current = setTimeout(() => {
+      stopPreview();
+    }, 2400);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -168,6 +201,8 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
           scheduledAt: scheduledDate.toISOString(),
           repeatDays,
           sound,
+          volume,
+          vibrate,
         });
         setAlarms((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
         showToast('Alarm updated.');
@@ -178,6 +213,8 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
           scheduledAt: scheduledDate.toISOString(),
           repeatDays,
           sound,
+          volume,
+          vibrate,
           isEnabled: true,
         });
         setAlarms((prev) =>
@@ -187,6 +224,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
         );
         showToast('Alarm created.');
       }
+      stopPreview();
       setIsModalOpen(false);
       notifyManager();
     } catch (err: any) {
@@ -336,8 +374,16 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                     <div className="flex items-center gap-3 mt-1.5 flex-wrap text-[11px] text-[#8A8D93]">
                       <span className="inline-flex items-center gap-1">
                         <Volume2 className="h-3 w-3 text-[#A63D46]" />
-                        <span className="capitalize">{alarm.sound || 'gentle'}</span>
+                        <span>
+                          {getToneMeta(alarm.sound, 'morning_horizon').name} ({Math.round((alarm.volume ?? 1) * 100)}%)
+                        </span>
                       </span>
+                      {alarm.vibrate !== false && (
+                        <span className="inline-flex items-center gap-1">
+                          <Vibrate className="h-3 w-3 text-[#A63D46]" />
+                          <span>Vibrate</span>
+                        </span>
+                      )}
                       {alarm.repeatDays && alarm.repeatDays.length > 0 && (
                         <span className="inline-flex items-center gap-1">
                           <Repeat className="h-3 w-3 text-[#A63D46]" />
@@ -483,11 +529,17 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">Alarm Sound</label>
+                <label className="block text-xs font-semibold text-white mb-1">
+                  Alarm Sound (10 Original Sounds)
+                </label>
                 <div className="flex items-center gap-2">
                   <select
                     value={sound}
-                    onChange={(e) => setSound(e.target.value as any)}
+                    data-testid="alarm-sound-select"
+                    onChange={(e) => {
+                      stopPreview();
+                      setSound(e.target.value);
+                    }}
                     className="flex-1 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-xs text-white focus:border-[#A63D46] focus:outline-none"
                   >
                     {SOUND_OPTIONS.map((opt) => (
@@ -498,14 +550,77 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   </select>
                   <button
                     type="button"
+                    data-testid="alarm-sound-preview-btn"
                     onClick={() => handleTestSound(sound)}
-                    className="px-3 py-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-xs font-semibold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition ${
+                      isPreviewing
+                        ? 'border-[#A63D46] bg-[#A63D46] text-white'
+                        : 'border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-white'
+                    }`}
                   >
-                    <Volume2 className="h-3.5 w-3.5 text-[#A63D46]" />
-                    Preview
+                    {isPreviewing ? (
+                      <>
+                        <Square className="h-3.5 w-3.5 fill-current" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5 text-[#A63D46]" />
+                        Preview
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
+
+              {/* Alarm Volume & Vibration */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-white">Alarm Volume</span>
+                    <span className="font-mono font-bold text-[#E5A3A9]">{Math.round(volume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    data-testid="alarm-volume-slider"
+                    value={Math.round(volume * 100)}
+                    onChange={(e) => setVolume(Number(e.target.value) / 100)}
+                    className="w-full accent-[#A63D46] cursor-pointer"
+                  />
+                </div>
+
+                <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Vibrate className="h-4 w-4 text-[#A63D46]" />
+                    <span className="text-[11px] font-semibold text-white">Vibration</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="alarm-vibrate-toggle"
+                    onClick={() => setVibrate((v) => !v)}
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer ${
+                      vibrate ? 'bg-[#A63D46]' : 'bg-[#2C2D31]'
+                    }`}
+                    aria-label="Toggle alarm vibration"
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition ${
+                        vibrate ? 'translate-x-4.5' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-[#8A8D93] flex items-start gap-1.5 leading-snug">
+                <Info className="h-3.5 w-3.5 text-[#A63D46] shrink-0 mt-0.5" />
+                <span>
+                  Scheduled in your device timezone. Alarm volume respects your device&apos;s system volume, Silent Mode, and Do Not Disturb settings.
+                </span>
+              </p>
 
               <div>
                 <label className="block text-xs font-semibold text-white mb-1">

@@ -176,13 +176,19 @@ export const sendNativePush = async (
   }
 
   try {
-    const channelId = payload.channelId || 'goreflexa_messages_v2';
     const isCall =
       payload.data?.notificationType === 'incoming_call' ||
       payload.data?.type === 'incoming_call';
+    const isAlarm =
+      payload.data?.notificationType === 'alarm' ||
+      payload.data?.type === 'alarm';
     const isMissedOrEndedCall =
       payload.data?.notificationType === 'missed_call' ||
       payload.data?.notificationType === 'call_cancelled';
+
+    const channelId =
+      payload.channelId ||
+      (isAlarm ? 'goreflexa_alarms_v2' : 'goreflexa_messages_v2');
 
     // Format all data fields as strings for FCM compliance
     const stringifiedData: { [key: string]: string } = {};
@@ -201,40 +207,65 @@ export const sendNativePush = async (
           : payload.data?.roomId
           ? `group-call-${payload.data.roomId}`
           : undefined
+        : isAlarm && payload.data?.alarmId
+        ? `alarm-${payload.data.alarmId}`
         : payload.data?.conversationId || payload.data?.callId || undefined;
 
-    const message: admin.messaging.MulticastMessage = {
-      tokens: uniqueTokens,
-      notification: {
-        title: payload.title,
-        body: payload.body,
-        imageUrl: payload.image || undefined,
-      },
-      data: {
-        ...stringifiedData,
-        title: payload.title,
-        body: payload.body,
-        channelId,
-        ...(isCall ? { fullScreenIntent: 'true', actions: 'answer,reject' } : {}),
-      },
-      android: {
-        priority: 'high',
-        ttl: isCall ? 45_000 : 3600_000,
-        collapseKey: resolvedTag,
-        notification: {
-          channelId: channelId,
-          sound: isCall ? 'ringtone' : 'default',
-          defaultSound: !isCall,
-          defaultVibrateTimings: true,
-          priority: isCall ? 'max' : 'high',
-          visibility: 'public',
-          icon: 'ic_launcher',
-          color: '#A63D46',
-          tag: resolvedTag,
-          clickAction: isCall ? 'GOREFLEXA_INCOMING_CALL' : 'GOREFLEXA_OPEN_CHAT',
-        },
-      },
-    };
+    // For incoming calls, send a high-priority data-only FCM message so Android's
+    // GoReflexaFirebaseMessagingService ALWAYS executes onMessageReceived() in foreground,
+    // background, locked, and swiped-away states (playing the user's selected ringtone,
+    // attaching Accept/Decline actions, and preventing OS duplicate notifications).
+    const message: admin.messaging.MulticastMessage = isCall
+      ? {
+          tokens: uniqueTokens,
+          data: {
+            ...stringifiedData,
+            title: payload.title,
+            body: payload.body,
+            channelId,
+            tag: resolvedTag || 'goreflexa-call',
+            fullScreenIntent: 'true',
+            actions: 'answer,reject',
+            sound: payload.sound || stringifiedData.ringtoneId || 'reflexa_pulse',
+          },
+          android: {
+            priority: 'high',
+            ttl: 45_000,
+            collapseKey: resolvedTag,
+          },
+        }
+      : {
+          tokens: uniqueTokens,
+          notification: {
+            title: payload.title,
+            body: payload.body,
+            imageUrl: payload.image || undefined,
+          },
+          data: {
+            ...stringifiedData,
+            title: payload.title,
+            body: payload.body,
+            channelId,
+            ...(isAlarm ? { actions: 'snooze,dismiss', alarmSound: payload.sound || 'morning_horizon' } : {}),
+          },
+          android: {
+            priority: 'high',
+            ttl: isAlarm ? 300_000 : 3600_000,
+            collapseKey: resolvedTag,
+            notification: {
+              channelId,
+              sound: isAlarm ? `tone_${payload.sound || 'morning_horizon'}` : 'default',
+              defaultSound: !isAlarm,
+              defaultVibrateTimings: true,
+              priority: isAlarm ? 'max' : 'high',
+              visibility: 'public',
+              icon: 'ic_launcher',
+              color: '#A63D46',
+              tag: resolvedTag,
+              clickAction: isAlarm ? 'GOREFLEXA_HABIT_ALARM' : 'GOREFLEXA_OPEN_CHAT',
+            },
+          },
+        };
 
     console.log(
       `[FirebaseAdmin] Dispatching FCM multicast message to ${uniqueTokens.length} device(s) [${uniqueTokens.map(maskToken).join(', ')}]: title="${payload.title}", channelId="${channelId}"`

@@ -93,6 +93,13 @@ export interface INotificationSettings {
   sound: boolean;
   messagePreview: boolean;
   mutedConversations: mongoose.Types.ObjectId[];
+  audioCallRingtone?: string;
+  videoCallRingtone?: string;
+  ringtoneVolume?: number;
+  ringtoneVibrate?: boolean;
+  alarmSound?: string;
+  alarmVolume?: number;
+  alarmVibrate?: boolean;
 }
 
 export interface IUser extends Document {
@@ -331,6 +338,13 @@ const UserSchema = new Schema<IUser>(
       sound: { type: Boolean, default: true },
       messagePreview: { type: Boolean, default: true },
       mutedConversations: [{ type: Schema.Types.ObjectId, ref: 'Conversation' }],
+      audioCallRingtone: { type: String, default: 'reflexa_pulse' },
+      videoCallRingtone: { type: String, default: 'cherry_bloom' },
+      ringtoneVolume: { type: Number, default: 0.85, min: 0, max: 1 },
+      ringtoneVibrate: { type: Boolean, default: true },
+      alarmSound: { type: String, default: 'morning_horizon' },
+      alarmVolume: { type: Number, default: 1.0, min: 0.1, max: 1 },
+      alarmVibrate: { type: Boolean, default: true },
     },
     xp: {
       type: Number,

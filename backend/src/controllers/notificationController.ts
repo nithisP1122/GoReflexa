@@ -113,17 +113,38 @@ export const clearAllNotifications = async (req: AuthenticatedRequest, res: Resp
   }
 };
 
-// GET /api/notifications/settings - Get user's notification settings
+const VALID_TONE_IDS = [
+  'reflexa_pulse',
+  'cherry_bloom',
+  'morning_horizon',
+  'velvet_chime',
+  'crystal_cascade',
+  'focus_beacon',
+  'zen_gong',
+  'crimson_echo',
+  'sunrise_anthem',
+  'classic_bell',
+];
+
+// GET /api/notifications/settings - Get user's notification, ringtone & alarm sound settings
 export const getNotificationSettings = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const user = await User.findById(req.user!._id).select('notificationSettings');
-    const settings = user?.notificationSettings || {
-      messages: true,
-      voiceCalls: true,
-      videoCalls: true,
-      sound: true,
-      messagePreview: true,
-      mutedConversations: [],
+    const user = await User.findById(req.user!._id).select('notificationSettings').lean();
+    const raw = user?.notificationSettings || ({} as any);
+    const settings = {
+      messages: raw.messages !== false,
+      voiceCalls: raw.voiceCalls !== false,
+      videoCalls: raw.videoCalls !== false,
+      sound: raw.sound !== false,
+      messagePreview: raw.messagePreview !== false,
+      mutedConversations: raw.mutedConversations || [],
+      audioCallRingtone: VALID_TONE_IDS.includes(raw.audioCallRingtone) ? raw.audioCallRingtone : 'reflexa_pulse',
+      videoCallRingtone: VALID_TONE_IDS.includes(raw.videoCallRingtone) ? raw.videoCallRingtone : 'cherry_bloom',
+      ringtoneVolume: typeof raw.ringtoneVolume === 'number' ? Math.max(0, Math.min(1, raw.ringtoneVolume)) : 0.85,
+      ringtoneVibrate: raw.ringtoneVibrate !== false,
+      alarmSound: VALID_TONE_IDS.includes(raw.alarmSound) ? raw.alarmSound : 'morning_horizon',
+      alarmVolume: typeof raw.alarmVolume === 'number' ? Math.max(0.1, Math.min(1, raw.alarmVolume)) : 1.0,
+      alarmVibrate: raw.alarmVibrate !== false,
     };
     sendSuccess(res, 'Notification settings fetched', { settings });
   } catch (error: any) {
@@ -131,10 +152,23 @@ export const getNotificationSettings = async (req: AuthenticatedRequest, res: Re
   }
 };
 
-// PUT /api/notifications/settings - Update notification settings
+// PUT /api/notifications/settings - Update notification, ringtone & alarm sound settings
 export const updateNotificationSettings = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { messages, voiceCalls, videoCalls, sound, messagePreview } = req.body;
+    const {
+      messages,
+      voiceCalls,
+      videoCalls,
+      sound,
+      messagePreview,
+      audioCallRingtone,
+      videoCallRingtone,
+      ringtoneVolume,
+      ringtoneVibrate,
+      alarmSound,
+      alarmVolume,
+      alarmVibrate,
+    } = req.body;
     const user = await User.findById(req.user!._id);
     if (!user) {
       sendError(res, 'User not found', 404);
@@ -149,6 +183,13 @@ export const updateNotificationSettings = async (req: AuthenticatedRequest, res:
         sound: true,
         messagePreview: true,
         mutedConversations: [],
+        audioCallRingtone: 'reflexa_pulse',
+        videoCallRingtone: 'cherry_bloom',
+        ringtoneVolume: 0.85,
+        ringtoneVibrate: true,
+        alarmSound: 'morning_horizon',
+        alarmVolume: 1.0,
+        alarmVibrate: true,
       };
     }
 
@@ -157,6 +198,23 @@ export const updateNotificationSettings = async (req: AuthenticatedRequest, res:
     if (typeof videoCalls === 'boolean') user.notificationSettings.videoCalls = videoCalls;
     if (typeof sound === 'boolean') user.notificationSettings.sound = sound;
     if (typeof messagePreview === 'boolean') user.notificationSettings.messagePreview = messagePreview;
+    if (typeof audioCallRingtone === 'string' && VALID_TONE_IDS.includes(audioCallRingtone)) {
+      user.notificationSettings.audioCallRingtone = audioCallRingtone;
+    }
+    if (typeof videoCallRingtone === 'string' && VALID_TONE_IDS.includes(videoCallRingtone)) {
+      user.notificationSettings.videoCallRingtone = videoCallRingtone;
+    }
+    if (typeof ringtoneVolume === 'number' && !Number.isNaN(ringtoneVolume)) {
+      user.notificationSettings.ringtoneVolume = Math.max(0, Math.min(1, ringtoneVolume));
+    }
+    if (typeof ringtoneVibrate === 'boolean') user.notificationSettings.ringtoneVibrate = ringtoneVibrate;
+    if (typeof alarmSound === 'string' && VALID_TONE_IDS.includes(alarmSound)) {
+      user.notificationSettings.alarmSound = alarmSound;
+    }
+    if (typeof alarmVolume === 'number' && !Number.isNaN(alarmVolume)) {
+      user.notificationSettings.alarmVolume = Math.max(0.1, Math.min(1, alarmVolume));
+    }
+    if (typeof alarmVibrate === 'boolean') user.notificationSettings.alarmVibrate = alarmVibrate;
 
     await user.save();
     sendSuccess(res, 'Notification settings updated', { settings: user.notificationSettings });

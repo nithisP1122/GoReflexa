@@ -5,72 +5,25 @@ import { AlarmClock, BellOff, Clock, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { alarmService, AlarmItem } from '../services/alarmService';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
+import { playToneSound, loadCachedSoundPreferences, getToneMeta } from '../utils/soundLibrary';
+import { scheduleNativeHabitAlarm, cancelNativeHabitAlarm } from '../utils/nativeNotifications';
 
-export function playAlarmSoundPattern(sound: string = 'gentle'): () => void {
-  if (typeof window === 'undefined') return () => {};
-  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioCtx) return () => {};
-
-  let ctx: AudioContext | null = null;
-  let intervalId: ReturnType<typeof setInterval> | null = null;
-  let stopped = false;
-
-  const playBurst = () => {
-    if (stopped) return;
-    try {
-      if (!ctx) ctx = new AudioCtx();
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-
-      const now = ctx.currentTime;
-      const playTone = (freq: number, startOffset: number, duration: number, type: OscillatorType = 'sine', gainPeak = 0.22) => {
-        if (!ctx) return;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now + startOffset);
-        gain.gain.setValueAtTime(0.001, now + startOffset);
-        gain.gain.exponentialRampToValueAtTime(gainPeak, now + startOffset + 0.04);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + startOffset);
-        osc.stop(now + startOffset + duration + 0.02);
-      };
-
-      if (sound === 'classic') {
-        playTone(880, 0, 0.16, 'square', 0.14);
-        playTone(880, 0.22, 0.16, 'square', 0.14);
-        playTone(880, 0.44, 0.16, 'square', 0.14);
-      } else if (sound === 'pulse') {
-        playTone(620, 0, 0.22, 'triangle', 0.24);
-        playTone(780, 0.26, 0.28, 'triangle', 0.24);
-      } else if (sound === 'chime') {
-        playTone(523.25, 0, 0.28, 'sine', 0.22);
-        playTone(659.25, 0.18, 0.3, 'sine', 0.22);
-        playTone(783.99, 0.36, 0.45, 'sine', 0.22);
-      } else {
-        // gentle
-        playTone(440, 0, 0.35, 'sine', 0.2);
-        playTone(554.37, 0.3, 0.45, 'sine', 0.2);
-      }
-    } catch {
-      // Ignore autoplay errors if user hasn't interacted yet
-    }
-  };
-
-  playBurst();
-  intervalId = setInterval(playBurst, 2200);
-
-  return () => {
-    stopped = true;
-    if (intervalId) clearInterval(intervalId);
-    if (ctx) {
-      ctx.close().catch(() => {});
-      ctx = null;
-    }
-  };
+export function playAlarmSoundPattern(
+  sound: string = 'morning_horizon',
+  volume?: number,
+  vibrate?: boolean
+): () => void {
+  const cached = loadCachedSoundPreferences();
+  const resolvedVol = typeof volume === 'number' ? Math.max(0.1, Math.min(1, volume)) : cached.alarmVolume;
+  const resolvedVib = typeof vibrate === 'boolean' ? vibrate : cached.alarmVibrate;
+  return playToneSound({
+    toneId: sound || cached.alarmSound,
+    volume: resolvedVol,
+    loop: true,
+    vibrate: resolvedVib,
+    isAlarm: true,
+    exclusive: true,
+  });
 }
 
 export const AlarmManager: React.FC = () => {
@@ -110,15 +63,20 @@ export const AlarmManager: React.FC = () => {
 
       stopRingingSound();
       setRingingAlarm(alarm);
-      stopSoundRef.current = playAlarmSoundPattern(alarm.sound || 'gentle');
+      stopSoundRef.current = playAlarmSoundPattern(
+        alarm.sound || 'morning_horizon',
+        typeof alarm.volume === 'number' ? alarm.volume : undefined,
+        typeof alarm.vibrate === 'boolean' ? alarm.vibrate : undefined
+      );
 
-      // Show native browser notification when permitted
+      // Show persistent notification while alarm is active
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
         try {
           const n = new Notification(`Alarm: ${alarm.title}`, {
-            body: alarm.note || 'Your scheduled GoReflexa alarm is ringing.',
+            body: alarm.note || `Your GoReflexa habit alarm (${getToneMeta(alarm.sound, 'morning_horizon').name}) is ringing.`,
             icon: '/icon-192.png',
             tag: `goreflexa-alarm-${alarm._id}`,
+            requireInteraction: true,
           });
           n.onclick = () => {
             window.focus();
@@ -128,6 +86,15 @@ export const AlarmManager: React.FC = () => {
           // ignore notification API errors
         }
       }
+
+      // Schedule native Android exact alarm notification if on Capacitor
+      scheduleNativeHabitAlarm({
+        alarmId: alarm._id,
+        title: alarm.title,
+        note: alarm.note || 'Habit alarm ringing',
+        sound: alarm.sound || 'morning_horizon',
+        scheduledAt: new Date(Date.now() + 50),
+      }).catch(() => {});
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('goreflexa_alarm_ringing', { detail: { alarm } }));
@@ -214,6 +181,23 @@ export const AlarmManager: React.FC = () => {
   }, [isAuthenticated, alarms, triggerAlarmUI]);
 
   useEffect(() => {
+    if (!isAuthenticated || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const alarmId = params.get('alarmId');
+    const alarmAction = params.get('alarmAction');
+    if (alarmId && (alarmAction === 'snooze' || alarmAction === 'dismiss')) {
+      params.delete('alarmId');
+      params.delete('alarmAction');
+      const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
+      window.history.replaceState({}, '', nextUrl);
+      stopRingingSound();
+      setRingingAlarm(null);
+      cancelNativeHabitAlarm(alarmId).catch(() => {});
+      alarmService.acknowledgeAlarm(alarmId, alarmAction, 5).then(() => fetchAlarms()).catch(() => {});
+    }
+  }, [isAuthenticated, stopRingingSound, fetchAlarms]);
+
+  useEffect(() => {
     return () => stopRingingSound();
   }, [stopRingingSound]);
 
@@ -223,6 +207,14 @@ export const AlarmManager: React.FC = () => {
     stopRingingSound();
     const currentAlarm = ringingAlarm;
     setRingingAlarm(null);
+    cancelNativeHabitAlarm(currentAlarm._id).catch(() => {});
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => reg?.getNotifications({ tag: `goreflexa-alarm-${currentAlarm._id}` }))
+        .then((list) => list?.forEach((n) => n.close()))
+        .catch(() => {});
+    }
     try {
       await alarmService.acknowledgeAlarm(currentAlarm._id, action, 5);
       await fetchAlarms();

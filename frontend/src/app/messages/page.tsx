@@ -1003,16 +1003,16 @@ function MessagesContent() {
     }
   };
 
-  // Action: Delete Conversation
+  // Action: Delete Conversation (preserves accepted friendship so friend remains searchable in Friends)
   const handleConfirmDeleteConversation = async () => {
     if (!activeConversation) return;
     try {
       setModalProcessing(true);
       await messageService.deleteConversation(activeConversation._id);
-      const updatedList = await loadConversations();
+      const [updatedList] = await Promise.all([loadConversations(), loadAcceptedFriends()]);
       setIsDeleteConvModalOpen(false);
       setActiveConversation(updatedList.length > 0 ? updatedList[0] : null);
-      showToast('Conversation removed from your list');
+      showToast('Conversation removed from your list (friendship preserved)');
     } catch (err: any) {
       showToast(err.response?.data?.message || 'Failed to delete conversation');
     } finally {

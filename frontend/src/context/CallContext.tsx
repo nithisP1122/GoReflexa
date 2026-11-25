@@ -2,12 +2,21 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { callService, GroupCallParticipant, GroupCallRoom } from '../services/callService';
+import api from '../services/api';
 import { useAuth } from './AuthContext';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
 import {
   scheduleNativeCallNotification,
   cancelNativeCallNotification,
 } from '../utils/nativeNotifications';
+import {
+  loadCachedSoundPreferences,
+  saveCachedSoundPreferences,
+  normalizeSoundToneId,
+  playToneSound,
+  stopActiveTonePlayback,
+  UserSoundPreferences,
+} from '../utils/soundLibrary';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
 import {
   Phone,
@@ -23,6 +32,8 @@ import {
   WifiOff,
   Users,
   X,
+  Headphones,
+  Shield,
 } from 'lucide-react';
 
 export interface CallUser {
@@ -263,6 +274,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isVideoDisabled, setIsVideoDisabled] = useState(false);
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
   const [audioSinkId, setAudioSinkId] = useState<string>('');
+  const [audioOutputLabel, setAudioOutputLabel] = useState<string>('Speaker');
   const [callDuration, setCallDuration] = useState(0);
   const [connectionState, setConnectionState] = useState<string>('new');
   const [canSwitchCamera, setCanSwitchCamera] = useState(false);
@@ -313,9 +325,44 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const disconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Ringtone Web Audio API refs
+  // Ringtone Web Audio & 10-Sound Library refs
   const audioCtxRef = useRef<AudioContext | null>(null);
   const ringIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const incomingRingStopRef = useRef<(() => void) | null>(null);
+  const soundPrefsRef = useRef<UserSoundPreferences>(loadCachedSoundPreferences());
+
+  // Sync user's saved ringtone & vibration preferences from backend
+  useEffect(() => {
+    if (!isAuthenticated || typeof window === 'undefined') return;
+    api
+      .get('/notifications/settings')
+      .then((res) => {
+        const s = res.data?.data?.settings;
+        if (s) {
+          const synced = saveCachedSoundPreferences({
+            audioCallRingtone: normalizeSoundToneId(s.audioCallRingtone, 'reflexa_pulse'),
+            videoCallRingtone: normalizeSoundToneId(s.videoCallRingtone, 'cherry_bloom'),
+            ringtoneVolume: typeof s.ringtoneVolume === 'number' ? s.ringtoneVolume : 0.85,
+            ringtoneVibrate: s.ringtoneVibrate !== false,
+            alarmSound: normalizeSoundToneId(s.alarmSound, 'morning_horizon'),
+            alarmVolume: typeof s.alarmVolume === 'number' ? s.alarmVolume : 1.0,
+            alarmVibrate: s.alarmVibrate !== false,
+          });
+          soundPrefsRef.current = synced;
+        }
+      })
+      .catch(() => {});
+
+    const onPrefsUpdated = (evt: any) => {
+      if (evt?.detail) {
+        soundPrefsRef.current = saveCachedSoundPreferences(evt.detail);
+      } else {
+        soundPrefsRef.current = loadCachedSoundPreferences();
+      }
+    };
+    window.addEventListener('goreflexa_sound_prefs_updated', onPrefsUpdated);
+    return () => window.removeEventListener('goreflexa_sound_prefs_updated', onPrefsUpdated);
+  }, [isAuthenticated]);
 
   useEffect(() => { callModeRef.current = callMode; }, [callMode]);
   useEffect(() => { callStateRef.current = callState; }, [callState]);
@@ -334,6 +381,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const stopRingtone = useCallback(() => {
+    if (incomingRingStopRef.current) {
+      try {
+        incomingRingStopRef.current();
+      } catch {}
+      incomingRingStopRef.current = null;
+    }
+    stopActiveTonePlayback();
     if (ringIntervalRef.current) {
       clearInterval(ringIntervalRef.current);
       ringIntervalRef.current = null;
@@ -348,6 +402,25 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (mode: 'incoming' | 'outgoing') => {
       stopRingtone();
       if (typeof window === 'undefined') return;
+
+      // Incoming call: play user's saved ringtone (audio vs video) from the 10-sound library with loop & vibration
+      if (mode === 'incoming') {
+        const prefs = loadCachedSoundPreferences();
+        soundPrefsRef.current = prefs;
+        const selectedTone =
+          callTypeRef.current === 'video' ? prefs.videoCallRingtone : prefs.audioCallRingtone;
+        incomingRingStopRef.current = playToneSound({
+          toneId: selectedTone,
+          volume: prefs.ringtoneVolume,
+          loop: true,
+          vibrate: prefs.ringtoneVibrate,
+          isAlarm: false,
+          exclusive: true,
+        });
+        return;
+      }
+
+      // Outgoing ringback tone
       const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return;
 
@@ -364,54 +437,24 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const osc1 = ctx.createOscillator();
           const osc2 = ctx.createOscillator();
           const gain = ctx.createGain();
-
-          if (mode === 'incoming') {
-            osc1.type = 'sine';
-            osc2.type = 'triangle';
-            osc1.frequency.setValueAtTime(523.25, now);
-            osc2.frequency.setValueAtTime(659.25, now);
-            gain.gain.setValueAtTime(0.001, now);
-            gain.gain.exponentialRampToValueAtTime(0.12, now + 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
-            osc1.connect(gain);
-            osc2.connect(gain);
-            gain.connect(ctx.destination);
-            osc1.start(now);
-            osc2.start(now);
-            osc1.stop(now + 0.48);
-            osc2.stop(now + 0.48);
-
-            const osc3 = ctx.createOscillator();
-            const gain2 = ctx.createGain();
-            osc3.type = 'sine';
-            osc3.frequency.setValueAtTime(783.99, now + 0.55);
-            gain2.gain.setValueAtTime(0.001, now + 0.55);
-            gain2.gain.exponentialRampToValueAtTime(0.1, now + 0.59);
-            gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
-            osc3.connect(gain2);
-            gain2.connect(ctx.destination);
-            osc3.start(now + 0.55);
-            osc3.stop(now + 1.08);
-          } else {
-            osc1.type = 'sine';
-            osc2.type = 'sine';
-            osc1.frequency.setValueAtTime(440, now);
-            osc2.frequency.setValueAtTime(480, now);
-            gain.gain.setValueAtTime(0.001, now);
-            gain.gain.exponentialRampToValueAtTime(0.04, now + 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
-            osc1.connect(gain);
-            osc2.connect(gain);
-            gain.connect(ctx.destination);
-            osc1.start(now);
-            osc2.start(now);
-            osc1.stop(now + 0.9);
-            osc2.stop(now + 0.9);
-          }
+          osc1.type = 'sine';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(440, now);
+          osc2.frequency.setValueAtTime(480, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.04, now + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+          osc1.connect(gain);
+          osc2.connect(gain);
+          gain.connect(ctx.destination);
+          osc1.start(now);
+          osc2.start(now);
+          osc1.stop(now + 0.9);
+          osc2.stop(now + 0.9);
         };
 
         playBurst();
-        ringIntervalRef.current = setInterval(playBurst, mode === 'incoming' ? 2400 : 3000);
+        ringIntervalRef.current = setInterval(playBurst, 3000);
       } catch {
         // Ignore audio context autoplay restrictions
       }
@@ -1681,6 +1724,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const paramCallId = urlParams.get('callId');
     const paramGroupRoomId = urlParams.get('groupRoomId');
 
+    if (action === 'decline') {
+      window.history.replaceState({}, '', window.location.pathname);
+      if (paramGroupRoomId) {
+        dismissedIncomingIdsRef.current.add(paramGroupRoomId);
+        callService.declineGroupCall(paramGroupRoomId).catch(() => {});
+        cleanupCall();
+      } else if (paramCallId) {
+        dismissedIncomingIdsRef.current.add(paramCallId);
+        callService.rejectCall(paramCallId, 'declined').catch(() => {});
+        cleanupCall();
+      }
+      return;
+    }
+
     if (action === 'join' && paramGroupRoomId && callState === 'idle') {
       window.history.replaceState({}, '', window.location.pathname);
       joinGroupCall(paramGroupRoomId);
@@ -1781,10 +1838,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isVideoDisabled]);
 
-  // Speaker / audio output routing toggle (cycles setSinkId audiooutput devices where supported + adjusts output level)
+  // Speaker / Bluetooth / Headset audio output routing toggle (uses setSinkId when browser exposes multiple outputs)
   const toggleSpeaker = useCallback(async () => {
     const nextSpeaker = !isSpeakerOn;
     setIsSpeakerOn(nextSpeaker);
+    setAudioOutputLabel(nextSpeaker ? 'Speaker' : 'Earpiece');
 
     try {
       if (navigator.mediaDevices?.enumerateDevices) {
@@ -1795,6 +1853,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const nextDevice = audioOutputs[(currentIdx + 1) % audioOutputs.length];
           if (nextDevice) {
             setAudioSinkId(nextDevice.deviceId);
+            const rawLabel = (nextDevice.label || '').trim();
+            if (/bluetooth|headset|headphone|airpod|buds/i.test(rawLabel)) {
+              setAudioOutputLabel(rawLabel.slice(0, 22));
+            } else if (/speaker/i.test(rawLabel)) {
+              setAudioOutputLabel('Speaker');
+            } else {
+              setAudioOutputLabel(nextSpeaker ? 'Speaker' : rawLabel.slice(0, 22) || 'Earpiece');
+            }
           }
         }
       }
@@ -1923,7 +1989,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         </div>
       )}
 
-      {/* CALL MODAL OVERLAY (1-to-1 Direct & Multi-Participant Group Calls) */}
+      {/* WHATSAPP-INSPIRED GOREFLEXA CALL OVERLAY (1-to-1 Direct & Multi-Participant Group Calls) */}
       {callState !== 'idle' && (
         <div
           data-testid="call-overlay"
@@ -1931,107 +1997,175 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           data-call-state={callState}
           data-call-type={callType}
           data-connection-state={connectionState}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0B0C]/95 backdrop-blur-xl p-0 sm:p-4"
         >
           <div
             className={`relative w-full ${
-              callMode === 'group' && callState === 'connected' ? 'max-w-4xl' : 'max-w-lg'
-            } max-h-[95dvh] overflow-hidden rounded-2xl sm:rounded-3xl bg-[#16171C] border border-zinc-800 shadow-2xl text-white`}
+              callMode === 'group' && callState === 'connected' ? 'max-w-5xl' : 'max-w-md sm:max-w-lg'
+            } h-[100dvh] sm:h-[min(88dvh,700px)] overflow-hidden sm:rounded-[32px] bg-[#0F1013] border-0 sm:border sm:border-[#2C2D31] shadow-2xl text-white flex flex-col`}
           >
             {/* INCOMING CALL SCREEN (Direct or Group) */}
             {callState === 'incoming' && (
-              <div className="flex flex-col items-center justify-center p-8 text-center space-y-6">
-                <div className="relative">
-                  <div className="absolute -inset-3 rounded-full bg-emerald-500/15 animate-ping" />
-                  <div className="h-28 w-28 rounded-full overflow-hidden border-2 border-emerald-500/70 bg-[#2E3036] flex items-center justify-center shadow-lg relative">
-                    <img
-                      src={remoteAvatarUrl}
-                      alt={remoteUser?.name || 'Caller'}
-                      className="h-full w-full object-cover"
-                    />
+              <div className="relative flex-1 flex flex-col items-center justify-between px-6 py-10 text-center overflow-hidden">
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-20 blur-3xl scale-125 bg-cover bg-center"
+                  style={{ backgroundImage: `url(${remoteAvatarUrl})` }}
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B0B0C]/85 via-[#0F1013]/75 to-[#0B0B0C]/95" />
+
+                {/* Top Call Security & Type Pill */}
+                <div className="relative z-10 flex flex-col items-center gap-2 pt-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-[11px] font-semibold text-[#C9CDD4]">
+                    <Shield className="h-3 w-3 text-[#A63D46]" />
+                    <span>GoReflexa Private Call</span>
+                  </span>
+                  <span className="text-xs font-bold uppercase tracking-widest text-emerald-400 animate-pulse">
+                    {callMode === 'group'
+                      ? `Incoming Group ${callType === 'video' ? 'Video' : 'Audio'} Call`
+                      : `Incoming ${callType === 'video' ? 'Video' : 'Audio'} Call`}
+                  </span>
+                </div>
+
+                {/* Center Caller Avatar & Name */}
+                <div className="relative z-10 flex flex-col items-center space-y-5">
+                  <div className="relative">
+                    <div className="absolute -inset-4 rounded-full bg-emerald-500/15 animate-ping" />
+                    <div className="absolute -inset-2 rounded-full border border-emerald-400/35 animate-pulse" />
+                    <div className="h-32 w-32 sm:h-36 sm:w-36 rounded-full overflow-hidden border-[3px] border-emerald-500/80 bg-[#2E3036] flex items-center justify-center shadow-2xl relative">
+                      <img
+                        src={remoteAvatarUrl}
+                        alt={remoteUser?.name || 'Caller'}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight" data-testid="call-remote-name">
+                      {callMode === 'group' ? groupRoom?.title || 'Group Call' : remoteUser?.name}
+                    </h3>
+                    <p className="text-sm text-[#A5A8AE]">
+                      {callMode === 'group'
+                        ? `Invited by ${groupRoom?.host?.name || 'Friend'} • Ringing...`
+                        : 'Ringing...'}
+                    </p>
                   </div>
                 </div>
 
-                <div>
-                  <h3 className="text-2xl font-bold" data-testid="call-remote-name">
-                    {callMode === 'group' ? groupRoom?.title || 'Group Call' : remoteUser?.name}
-                  </h3>
-                  <p className="text-emerald-400 font-medium text-sm mt-1 animate-pulse">
-                    {callMode === 'group'
-                      ? `Incoming Group ${callType === 'video' ? 'Video' : 'Audio'} Call from ${
-                          groupRoom?.host?.name || 'Friend'
-                        }...`
-                      : `Incoming ${callType === 'video' ? 'Video' : 'Audio'} Call...`}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-8 pt-4">
+                {/* Bottom Decline & Accept Buttons */}
+                <div className="relative z-10 w-full flex items-center justify-around max-w-xs pb-4">
                   <button
                     onClick={rejectIncomingCall}
                     data-testid="call-reject-btn"
-                    className="flex flex-col items-center gap-2 group cursor-pointer"
+                    className="flex flex-col items-center gap-2.5 group cursor-pointer"
                   >
-                    <div className="h-16 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] flex items-center justify-center shadow-lg transition-transform active:scale-95">
+                    <div className="h-16 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] flex items-center justify-center shadow-xl shadow-[#A63D46]/30 transition-transform active:scale-95">
                       <PhoneOff className="h-7 w-7 text-white" />
                     </div>
-                    <span className="text-xs text-zinc-400 group-hover:text-zinc-200">Decline</span>
+                    <span className="text-xs font-semibold text-[#C9CDD4] group-hover:text-white">Decline</span>
                   </button>
 
                   <button
                     onClick={acceptIncomingCall}
                     data-testid="call-accept-btn"
-                    className="flex flex-col items-center gap-2 group cursor-pointer"
+                    className="flex flex-col items-center gap-2.5 group cursor-pointer"
                   >
-                    <div className="h-16 w-16 rounded-full bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center shadow-lg transition-transform active:scale-95">
+                    <div className="h-16 w-16 rounded-full bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center shadow-xl shadow-emerald-600/35 transition-transform active:scale-95 animate-bounce">
                       {callType === 'video' ? (
                         <Video className="h-7 w-7 text-white" />
                       ) : (
                         <Phone className="h-7 w-7 text-white" />
                       )}
                     </div>
-                    <span className="text-xs text-zinc-400 group-hover:text-emerald-400">
-                      {callMode === 'group' ? 'Join' : 'Accept'}
+                    <span className="text-xs font-semibold text-emerald-300 group-hover:text-emerald-200">
+                      {callMode === 'group' ? 'Join Call' : 'Accept'}
                     </span>
                   </button>
                 </div>
               </div>
             )}
 
-            {/* OUTGOING / CONNECTING SCREEN */}
+            {/* OUTGOING / RINGING / CONNECTING SCREEN */}
             {(callState === 'calling' || callState === 'connecting') && (
-              <div className="flex flex-col items-center justify-center p-8 text-center space-y-6">
-                <div className="relative">
-                  <div className="absolute -inset-3 rounded-full bg-[#A63D46]/20 animate-pulse" />
-                  <div className="h-28 w-28 rounded-full overflow-hidden border-2 border-[#A63D46] bg-[#2E3036] flex items-center justify-center shadow-lg relative">
-                    <img
-                      src={remoteAvatarUrl}
-                      alt={remoteUser?.name || 'User'}
-                      className="h-full w-full object-cover"
-                    />
+              <div className="relative flex-1 flex flex-col items-center justify-between px-6 py-10 text-center overflow-hidden">
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-20 blur-3xl scale-125 bg-cover bg-center"
+                  style={{ backgroundImage: `url(${remoteAvatarUrl})` }}
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B0B0C]/85 via-[#0F1013]/80 to-[#0B0B0C]/95" />
+
+                <div className="relative z-10 flex flex-col items-center gap-1.5 pt-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-[11px] font-semibold text-[#C9CDD4]">
+                    <Shield className="h-3 w-3 text-[#A63D46]" />
+                    <span>GoReflexa {callType === 'video' ? 'Video' : 'Audio'} Call</span>
+                  </span>
+                </div>
+
+                <div className="relative z-10 flex flex-col items-center space-y-5">
+                  <div className="relative">
+                    <div className="absolute -inset-4 rounded-full bg-[#A63D46]/20 animate-ping" />
+                    <div className="h-32 w-32 sm:h-36 sm:w-36 rounded-full overflow-hidden border-[3px] border-[#A63D46] bg-[#2E3036] flex items-center justify-center shadow-2xl relative">
+                      <img
+                        src={remoteAvatarUrl}
+                        alt={remoteUser?.name || 'User'}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight" data-testid="call-remote-name">
+                      {callMode === 'group' ? groupRoom?.title || 'Starting Group Call' : remoteUser?.name}
+                    </h3>
+                    <p
+                      data-testid="call-status-label"
+                      className="text-[#E5A3A9] font-semibold text-sm animate-pulse"
+                    >
+                      {callState === 'connecting'
+                        ? 'Connecting...'
+                        : callId
+                        ? 'Ringing...'
+                        : 'Calling...'}
+                    </p>
                   </div>
                 </div>
 
-                <div>
-                  <h3 className="text-2xl font-bold" data-testid="call-remote-name">
-                    {callMode === 'group' ? groupRoom?.title || 'Starting Group Call' : remoteUser?.name}
-                  </h3>
-                  <p className="text-[#C77D84] font-medium text-sm mt-1 animate-pulse">
-                    {callState === 'connecting'
-                      ? 'Connecting...'
-                      : `Calling (${callType === 'video' ? 'Video' : 'Audio'})...`}
-                  </p>
-                </div>
+                <div className="relative z-10 w-full flex items-center justify-center gap-6 pb-4">
+                  <button
+                    onClick={toggleSpeaker}
+                    data-testid="call-speaker-btn"
+                    title={isSpeakerOn ? 'Switch audio output (Speaker On)' : 'Switch audio output (Speaker Off)'}
+                    className={`h-13 w-13 rounded-full flex items-center justify-center border transition cursor-pointer ${
+                      isSpeakerOn
+                        ? 'bg-white text-[#0B0B0C] border-white'
+                        : 'bg-[#1E2026] border-[#2C2D31] text-zinc-200'
+                    }`}
+                  >
+                    {isSpeakerOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+                  </button>
 
-                <div className="pt-4">
                   <button
                     onClick={endActiveCall}
                     data-testid="call-cancel-btn"
                     className="flex flex-col items-center gap-2 group cursor-pointer"
                   >
-                    <div className="h-16 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] flex items-center justify-center shadow-lg transition-transform active:scale-95">
+                    <div className="h-16 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] flex items-center justify-center shadow-xl shadow-[#A63D46]/35 transition-transform active:scale-95">
                       <PhoneOff className="h-7 w-7 text-white" />
                     </div>
-                    <span className="text-xs text-zinc-400 group-hover:text-zinc-200">End Call</span>
+                    <span className="text-xs font-semibold text-[#C9CDD4] group-hover:text-white">End Call</span>
+                  </button>
+
+                  <button
+                    onClick={toggleMute}
+                    data-testid="call-mute-btn"
+                    title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                    className={`h-13 w-13 rounded-full flex items-center justify-center border transition cursor-pointer ${
+                      isMuted
+                        ? 'bg-white text-[#A63D46] border-white'
+                        : 'bg-[#1E2026] border-[#2C2D31] text-zinc-200'
+                    }`}
+                  >
+                    {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
                   </button>
                 </div>
               </div>
@@ -2039,27 +2173,27 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             {/* CONNECTED / ACTIVE CALL SCREEN */}
             {callState === 'connected' && (
-              <div className="relative flex flex-col h-[min(86dvh,640px)]">
+              <div className="relative flex-1 flex flex-col min-h-0">
                 {/* GROUP CALL MULTI-PARTICIPANT GRID */}
                 {callMode === 'group' ? (
                   <div className="relative flex-1 min-h-0 bg-[#0B0B0C] p-3 sm:p-4 overflow-y-auto flex flex-col gap-3">
-                    {/* Group Header Bar */}
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                    {/* WhatsApp-style Group Top Header Bar */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap px-1">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#141416] border border-[#2C2D31] px-3 py-1 text-xs font-bold text-white">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#141416] border border-[#2C2D31] px-3 py-1.5 text-xs font-bold text-white">
                           <Users className="h-3.5 w-3.5 text-[#A63D46]" />
                           <span className="truncate max-w-[200px]">{groupRoom?.title || 'Group Call'}</span>
                         </span>
                         <span
                           data-testid="group-participant-count"
-                          className="rounded-full bg-[#A63D46]/15 border border-[#A63D46]/30 px-2.5 py-1 text-[11px] font-bold text-[#E5A3A9]"
+                          className="rounded-full bg-[#A63D46]/15 border border-[#A63D46]/35 px-2.5 py-1 text-[11px] font-bold text-[#E5A3A9]"
                         >
                           {joinedGroupCount} joined
                         </span>
                       </div>
-                      <div className="bg-black/60 px-3 py-1 rounded-full border border-white/10 flex items-center gap-2">
+                      <div className="bg-[#141416] px-3 py-1 rounded-full border border-[#2C2D31] flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                        <span className="text-xs font-mono font-medium" data-testid="call-duration">
+                        <span className="text-xs font-mono font-semibold" data-testid="call-duration">
                           {formatTimer(callDuration)}
                         </span>
                       </div>
@@ -2080,7 +2214,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       {/* Local Participant Tile */}
                       <div
                         data-testid="group-local-tile"
-                        className="relative rounded-2xl overflow-hidden bg-[#141416] border border-[#A63D46]/50 flex items-center justify-center min-h-[160px] sm:min-h-[210px]"
+                        className="relative rounded-2xl overflow-hidden bg-[#141416] border border-[#A63D46]/60 flex items-center justify-center min-h-[160px] sm:min-h-[210px]"
                       >
                         <video
                           ref={localVideoRef}
@@ -2108,13 +2242,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                           </div>
                         )}
                         <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
-                          <span className="px-2.5 py-1 rounded-lg bg-black/65 text-[11px] font-semibold text-white">
+                          <span className="px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-xs text-[11px] font-semibold text-white">
                             You {isGroupHost ? '(Host)' : ''}
                           </span>
                           <div className="flex items-center gap-1">
                             {isMuted && (
-                              <span className="h-6 w-6 rounded-full bg-[#A63D46]/90 text-white flex items-center justify-center">
+                              <span className="px-2 py-0.5 rounded-full bg-[#A63D46] text-white text-[10px] font-bold flex items-center gap-1">
                                 <MicOff className="h-3 w-3" />
+                                Muted
                               </span>
                             )}
                           </div>
@@ -2136,8 +2271,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     </div>
                   </div>
                 ) : (
-                  /* 1-TO-1 DIRECT AUDIO / VIDEO CALL VIEW */
-                  <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+                  /* 1-TO-1 DIRECT AUDIO / VIDEO CALL VIEW (WhatsApp-inspired GoReflexa design) */
+                  <div className="relative flex-1 min-h-0 bg-[#0B0B0C] flex flex-col items-center justify-center overflow-hidden">
                     {callType === 'video' ? (
                       <>
                         <video
@@ -2148,7 +2283,38 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                           className="w-full h-full object-cover"
                         />
 
-                        <div className="absolute top-3 right-3 sm:top-4 sm:right-4 w-24 h-32 sm:w-32 sm:h-44 rounded-xl sm:rounded-2xl overflow-hidden border border-white/20 bg-zinc-900 shadow-xl">
+                        {/* Floating Top Caller & Timer Bar */}
+                        <div className="absolute top-4 left-4 right-28 sm:right-40 flex items-center gap-2.5 pointer-events-none">
+                          <div className="bg-black/55 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-white/10 flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                connectionState === 'disconnected'
+                                  ? 'bg-amber-400 animate-ping'
+                                  : 'bg-emerald-500 animate-pulse'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate" data-testid="call-remote-name">
+                                {remoteUser?.name}
+                              </div>
+                              <div className="text-[11px] font-mono text-emerald-300" data-testid="call-duration">
+                                {connectionState === 'disconnected' ? 'Reconnecting...' : formatTimer(callDuration)}
+                              </div>
+                            </div>
+                          </div>
+                          {isMuted && (
+                            <span
+                              data-testid="call-muted-badge"
+                              className="bg-[#A63D46]/90 backdrop-blur-md px-2.5 py-1 rounded-full text-[11px] font-bold text-white flex items-center gap-1"
+                            >
+                              <MicOff className="h-3 w-3" />
+                              Muted
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Floating Rounded Local PiP Camera Preview */}
+                        <div className="absolute top-4 right-4 w-24 h-36 sm:w-32 sm:h-44 rounded-2xl overflow-hidden border-2 border-white/25 bg-[#141416] shadow-2xl">
                           <video
                             ref={localVideoRef}
                             data-testid="local-video"
@@ -2158,85 +2324,118 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                             className={`w-full h-full object-cover ${isVideoDisabled ? 'hidden' : ''}`}
                           />
                           {isVideoDisabled && (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-800 text-xs text-zinc-400 gap-1">
-                              <VideoOff className="h-5 w-5" />
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-[#1A1A1D] text-[11px] text-[#8A8D93] gap-1.5">
+                              <VideoOff className="h-5 w-5 text-[#A63D46]" />
                               <span>Camera Off</span>
                             </div>
                           )}
                         </div>
                       </>
                     ) : (
-                      <div className="flex flex-col items-center justify-center space-y-4">
-                        <div className="h-28 w-28 rounded-full overflow-hidden border-2 border-[#A63D46]/60 bg-[#2E3036] flex items-center justify-center shadow-2xl">
-                          <img
-                            src={remoteAvatarUrl}
-                            alt={remoteUser?.name || 'User'}
-                            className="h-full w-full object-cover"
-                          />
+                      /* WhatsApp-style 1-to-1 Audio Call Canvas */
+                      <div className="relative w-full h-full flex flex-col items-center justify-between px-6 py-8 overflow-hidden">
+                        <div
+                          className="pointer-events-none absolute inset-0 opacity-15 blur-3xl scale-125 bg-cover bg-center"
+                          style={{ backgroundImage: `url(${remoteAvatarUrl})` }}
+                        />
+                        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B0B0C]/85 via-[#0F1013]/80 to-[#0B0B0C]/95" />
+
+                        {/* Top Security & Timer Header */}
+                        <div className="relative z-10 flex flex-col items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-3 py-1 text-[11px] font-semibold text-[#C9CDD4]">
+                            <Shield className="h-3 w-3 text-[#A63D46]" />
+                            <span>GoReflexa Audio Call</span>
+                          </span>
+                          <span
+                            className="text-sm font-mono font-bold text-emerald-400 tracking-wider"
+                            data-testid="call-duration"
+                          >
+                            {formatTimer(callDuration)}
+                          </span>
                         </div>
-                        <h4 className="text-xl font-bold" data-testid="call-remote-name">
-                          {remoteUser?.name}
-                        </h4>
-                        <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-                          {connectionState === 'disconnected' ? (
-                            <>
-                              <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-                              <span className="text-amber-300">Reconnecting...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="h-3.5 w-3.5 animate-pulse" />
-                              <span>{isSpeakerOn ? 'Speaker Audio Connected' : 'Earpiece Audio Connected'}</span>
-                            </>
-                          )}
+
+                        {/* Centered Caller Avatar + Acoustic Pulse + Muted Indicator */}
+                        <div className="relative z-10 flex flex-col items-center space-y-4">
+                          <div className="relative">
+                            <div className="absolute -inset-3 rounded-full border border-[#A63D46]/30 animate-pulse" />
+                            <div className="h-32 w-32 sm:h-36 sm:w-36 rounded-full overflow-hidden border-[3px] border-[#A63D46]/80 bg-[#2E3036] flex items-center justify-center shadow-2xl">
+                              <img
+                                src={remoteAvatarUrl}
+                                alt={remoteUser?.name || 'User'}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          </div>
+
+                          <h4 className="text-2xl font-extrabold tracking-tight" data-testid="call-remote-name">
+                            {remoteUser?.name}
+                          </h4>
+
+                          <div className="flex items-center gap-2 flex-wrap justify-center">
+                            <div className="flex items-center gap-1.5 text-xs text-emerald-300 bg-emerald-500/10 px-3.5 py-1.5 rounded-full border border-emerald-500/25">
+                              {connectionState === 'disconnected' ? (
+                                <>
+                                  <WifiOff className="h-3.5 w-3.5 text-amber-400" />
+                                  <span className="text-amber-300">Reconnecting...</span>
+                                </>
+                              ) : /bluetooth|headset|headphone/i.test(audioOutputLabel) ? (
+                                <>
+                                  <Headphones className="h-3.5 w-3.5 text-emerald-300" />
+                                  <span>{audioOutputLabel}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="h-3.5 w-3.5 animate-pulse" />
+                                  <span>{isSpeakerOn ? 'Speaker On' : 'Earpiece'} • Connected</span>
+                                </>
+                              )}
+                            </div>
+
+                            {isMuted && (
+                              <span
+                                data-testid="call-muted-badge"
+                                className="inline-flex items-center gap-1.5 rounded-full bg-[#A63D46]/25 border border-[#A63D46]/60 px-3 py-1.5 text-xs font-bold text-[#F0B2B8]"
+                              >
+                                <MicOff className="h-3.5 w-3.5" />
+                                <span>Microphone Muted</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
+
+                        <div className="relative z-10 h-2" />
                       </div>
                     )}
-
-                    {/* Top-left duration pill */}
-                    <div className="absolute top-4 left-4 bg-black/50 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10 flex items-center gap-2">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          connectionState === 'disconnected'
-                            ? 'bg-amber-400 animate-ping'
-                            : 'bg-emerald-500 animate-pulse'
-                        }`}
-                      />
-                      <span className="text-xs font-mono font-medium" data-testid="call-duration">
-                        {formatTimer(callDuration)}
-                      </span>
-                    </div>
                   </div>
                 )}
 
-                {/* BOTTOM CONTROLS BAR */}
-                <div className="bg-[#16171C] border-t border-zinc-800 p-3 sm:p-4 flex items-center justify-center gap-3 sm:gap-4 flex-wrap shrink-0">
-                  {/* Mic mute/unmute */}
-                  <button
-                    onClick={toggleMute}
-                    data-testid="call-mute-btn"
-                    title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-                    className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
-                      isMuted
-                        ? 'bg-[#A63D46]/20 border-[#A63D46]/50 text-[#D48A90]'
-                        : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
-                    }`}
-                  >
-                    {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-                  </button>
-
-                  {/* Speaker / Audio Output Routing */}
+                {/* WHATSAPP-INSPIRED FLOATING BOTTOM CONTROLS DOCK */}
+                <div className="bg-[#14151A]/95 backdrop-blur-lg border-t border-[#2C2D31] px-4 py-4 flex items-center justify-center gap-4 sm:gap-5 flex-wrap shrink-0">
+                  {/* Speaker / Bluetooth / Audio Output Routing */}
                   <button
                     onClick={toggleSpeaker}
                     data-testid="call-speaker-btn"
-                    title={isSpeakerOn ? 'Switch audio output (Speaker On)' : 'Switch audio output (Speaker Off)'}
-                    className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
-                      isSpeakerOn
-                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                        : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
-                    }`}
+                    title={isSpeakerOn ? `Audio output: ${audioOutputLabel} (Speaker On)` : `Audio output: ${audioOutputLabel} (Speaker Off)`}
+                    className="flex flex-col items-center gap-1 cursor-pointer group"
                   >
-                    {isSpeakerOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+                    <div
+                      className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 ${
+                        isSpeakerOn
+                          ? 'bg-white text-[#0B0B0C] border-white shadow-md'
+                          : 'bg-[#23252C] border-[#2C2D31] text-zinc-200 hover:bg-[#2C2F38]'
+                      }`}
+                    >
+                      {/bluetooth|headset|headphone/i.test(audioOutputLabel) ? (
+                        <Headphones className="h-5 w-5" />
+                      ) : isSpeakerOn ? (
+                        <Volume2 className="h-5 w-5" />
+                      ) : (
+                        <VolumeX className="h-5 w-5" />
+                      )}
+                    </div>
+                    <span className="text-[10px] font-semibold text-[#A5A8AE] max-w-[68px] truncate">
+                      {audioOutputLabel}
+                    </span>
                   </button>
 
                   {/* Camera toggle (video call) */}
@@ -2245,13 +2444,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       onClick={toggleVideo}
                       data-testid="call-video-btn"
                       title={isVideoDisabled ? 'Turn camera on' : 'Turn camera off'}
-                      className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
-                        isVideoDisabled
-                          ? 'bg-[#A63D46]/20 border-[#A63D46]/50 text-[#D48A90]'
-                          : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
-                      }`}
+                      className="flex flex-col items-center gap-1 cursor-pointer group"
                     >
-                      {isVideoDisabled ? <VideoOff className="h-5 w-5" /> : <Video className="h-5 w-5" />}
+                      <div
+                        className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 ${
+                          isVideoDisabled
+                            ? 'bg-white text-[#A63D46] border-white shadow-md'
+                            : 'bg-[#23252C] border-[#2C2D31] text-zinc-200 hover:bg-[#2C2F38]'
+                        }`}
+                      >
+                        {isVideoDisabled ? <VideoOff className="h-5 w-5" /> : <Video className="h-5 w-5" />}
+                      </div>
+                      <span className="text-[10px] font-semibold text-[#A5A8AE]">
+                        {isVideoDisabled ? 'Cam Off' : 'Camera'}
+                      </span>
                     </button>
                   )}
 
@@ -2261,20 +2467,49 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       onClick={switchCamera}
                       data-testid="call-switch-camera-btn"
                       title="Switch camera"
-                      className="h-12 w-12 rounded-full flex items-center justify-center border bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700 transition active:scale-95 cursor-pointer"
+                      className="flex flex-col items-center gap-1 cursor-pointer group"
                     >
-                      <SwitchCamera className="h-5 w-5" />
+                      <div className="h-12 w-12 rounded-full flex items-center justify-center border bg-[#23252C] border-[#2C2D31] text-zinc-200 hover:bg-[#2C2F38] transition active:scale-95">
+                        <SwitchCamera className="h-5 w-5" />
+                      </div>
+                      <span className="text-[10px] font-semibold text-[#A5A8AE]">Flip</span>
                     </button>
                   )}
+
+                  {/* Mic mute/unmute */}
+                  <button
+                    onClick={toggleMute}
+                    data-testid="call-mute-btn"
+                    title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                    className="flex flex-col items-center gap-1 cursor-pointer group"
+                  >
+                    <div
+                      className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 ${
+                        isMuted
+                          ? 'bg-white text-[#A63D46] border-white shadow-md'
+                          : 'bg-[#23252C] border-[#2C2D31] text-zinc-200 hover:bg-[#2C2F38]'
+                      }`}
+                    >
+                      {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+                    </div>
+                    <span className={`text-[10px] font-semibold ${isMuted ? 'text-[#E5A3A9]' : 'text-[#A5A8AE]'}`}>
+                      {isMuted ? 'Muted' : 'Mute'}
+                    </span>
+                  </button>
 
                   {/* Leave / End Call */}
                   <button
                     onClick={endActiveCall}
                     data-testid="call-end-btn"
                     title={callMode === 'group' ? 'Leave group call' : 'End call'}
-                    className="h-14 w-14 rounded-full bg-[#A63D46] hover:bg-[#B64B54] text-white flex items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer"
+                    className="flex flex-col items-center gap-1 cursor-pointer group"
                   >
-                    <PhoneOff className="h-6 w-6" />
+                    <div className="h-13 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] text-white flex items-center justify-center shadow-lg shadow-[#A63D46]/35 transition-transform active:scale-95">
+                      <PhoneOff className="h-6 w-6" />
+                    </div>
+                    <span className="text-[10px] font-semibold text-[#E5A3A9]">
+                      {callMode === 'group' ? 'Leave' : 'End'}
+                    </span>
                   </button>
 
                   {/* End Call for All (Group Call Host Only) */}
@@ -2283,7 +2518,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                       onClick={() => leaveGroupCall(true)}
                       data-testid="group-end-all-btn"
                       title="End group call for everyone"
-                      className="px-3.5 py-2.5 rounded-xl bg-[#A63D46]/20 border border-[#A63D46]/50 hover:bg-[#A63D46] text-xs font-bold text-[#E5A3A9] hover:text-white transition cursor-pointer"
+                      className="px-3.5 py-2.5 rounded-xl bg-[#A63D46]/20 border border-[#A63D46]/50 hover:bg-[#A63D46] text-xs font-bold text-[#E5A3A9] hover:text-white transition cursor-pointer self-center"
                     >
                       End All
                     </button>

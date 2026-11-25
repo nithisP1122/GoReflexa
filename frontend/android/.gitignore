@@ -1,0 +1,11 @@
+# Never commit Firebase client secrets, signing keystores, or build outputs
+app/google-services.json
+*.jks
+*.keystore
+local.properties
+.gradle/
+build/
+app/build/
+captures/
+.idea/
+*.iml

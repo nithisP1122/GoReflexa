@@ -197,6 +197,17 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
       : true;
 
     if (allowCallPush) {
+      const receiverRingtoneId =
+        callType === 'video'
+          ? receiver.notificationSettings?.videoCallRingtone || 'cherry_bloom'
+          : receiver.notificationSettings?.audioCallRingtone || 'reflexa_pulse';
+      const receiverRingtoneVol =
+        typeof receiver.notificationSettings?.ringtoneVolume === 'number'
+          ? receiver.notificationSettings.ringtoneVolume
+          : 0.85;
+      const receiverRingtoneVibrate =
+        receiver.notificationSettings?.ringtoneVibrate !== false;
+
       await sendPushToUser(receiverId.toString(), {
         title: notifTitle,
         body: notifMsg,
@@ -205,7 +216,7 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
         tag: `call-${callLog._id}`,
         requireInteraction: true,
         channelId: callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
-        sound: 'ringtone',
+        sound: receiverRingtoneId,
         actions: [
           { action: 'answer', title: 'Answer' },
           { action: 'reject', title: 'Decline' },
@@ -219,6 +230,9 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
           callerId: caller._id.toString(),
           callerName: caller.name,
           callerAvatar: caller.avatar || '',
+          ringtoneId: receiverRingtoneId,
+          ringtoneVolume: String(receiverRingtoneVol),
+          ringtoneVibrate: String(receiverRingtoneVibrate),
           fullScreenIntent: 'true',
           recipientId: receiverId.toString(),
         },

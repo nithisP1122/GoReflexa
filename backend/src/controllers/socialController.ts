@@ -344,10 +344,8 @@ export const getFeed = async (req: AuthenticatedRequest, res: Response): Promise
 
     if (tab === 'myposts') {
       query.user = userId;
-      query.postType = { $ne: 'note' };
     } else {
-      // Strictly own posts OR accepted friends' friends-visible photo/video posts (Notes removed from Social Feed)
-      query.postType = { $ne: 'note' };
+      // Strictly own posts/notes OR accepted friends' friends-visible posts/notes (never non-friends)
       query.$or = [
         { user: userId },
         {

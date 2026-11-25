@@ -6,7 +6,23 @@ import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
 
 const VALID_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const VALID_SOUNDS = ['chime', 'bell', 'pulse', 'gentle', 'classic'];
+const VALID_SOUNDS = [
+  'reflexa_pulse',
+  'cherry_bloom',
+  'morning_horizon',
+  'velvet_chime',
+  'crystal_cascade',
+  'focus_beacon',
+  'zen_gong',
+  'crimson_echo',
+  'sunrise_anthem',
+  'classic_bell',
+  'chime',
+  'bell',
+  'pulse',
+  'gentle',
+  'classic',
+];
 
 const computeNextOccurrence = (dateStr: string | undefined, timeStr: string, repeatDays: string[]): Date => {
   const [hoursStr, minsStr] = (timeStr || '08:00').split(':');
@@ -53,7 +69,19 @@ export const getAlarms = async (req: AuthenticatedRequest, res: Response): Promi
 // POST /api/alarms - Create a new alarm
 export const createAlarm = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { title, note = '', date = '', time, timezone, scheduledAt, repeatDays = [], isEnabled = true, sound = 'chime' } = req.body;
+    const {
+      title,
+      note = '',
+      date = '',
+      time,
+      timezone,
+      scheduledAt,
+      repeatDays = [],
+      isEnabled = true,
+      sound = 'morning_horizon',
+      volume = 1.0,
+      vibrate = true,
+    } = req.body;
     const cleanTimezone =
       typeof timezone === 'string' && timezone.trim().length > 0
         ? timezone.trim()
@@ -68,7 +96,9 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       ? repeatDays.filter((d: any) => VALID_DAYS.includes(String(d)))
       : [];
 
-    const cleanSound = VALID_SOUNDS.includes(sound) ? sound : 'chime';
+    const cleanSound = VALID_SOUNDS.includes(sound) ? sound : 'morning_horizon';
+    const cleanVolume = typeof volume === 'number' && !Number.isNaN(volume) ? Math.max(0.1, Math.min(1, volume)) : 1.0;
+    const cleanVibrate = vibrate !== false;
 
     const hasValidScheduledAt = Boolean(scheduledAt && !isNaN(new Date(scheduledAt).getTime()));
     let normalizedTime = time ? String(time).trim() : '';
@@ -105,6 +135,8 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       repeatDays: cleanRepeat,
       isEnabled: Boolean(isEnabled),
       sound: cleanSound,
+      volume: cleanVolume,
+      vibrate: cleanVibrate,
     });
 
     sendSuccess(res, 'Alarm created successfully', { alarm }, 201);
@@ -128,7 +160,7 @@ export const updateAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       return;
     }
 
-    const { title, note, date, time, timezone, scheduledAt, repeatDays, isEnabled, sound } = req.body;
+    const { title, note, date, time, timezone, scheduledAt, repeatDays, isEnabled, sound, volume, vibrate } = req.body;
 
     if (title !== undefined) {
       if (!String(title).trim()) {
@@ -151,6 +183,12 @@ export const updateAlarm = async (req: AuthenticatedRequest, res: Response): Pro
     }
     if (sound !== undefined && VALID_SOUNDS.includes(sound)) {
       alarm.sound = sound;
+    }
+    if (typeof volume === 'number' && !Number.isNaN(volume)) {
+      alarm.volume = Math.max(0.1, Math.min(1, volume));
+    }
+    if (typeof vibrate === 'boolean') {
+      alarm.vibrate = vibrate;
     }
     if (typeof timezone === 'string' && timezone.trim().length > 0) {
       alarm.timezone = timezone.trim();

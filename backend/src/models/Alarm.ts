@@ -1,5 +1,22 @@
 import mongoose, { Document, Schema, Model } from 'mongoose';
 
+export type AlarmSoundId =
+  | 'reflexa_pulse'
+  | 'cherry_bloom'
+  | 'morning_horizon'
+  | 'velvet_chime'
+  | 'crystal_cascade'
+  | 'focus_beacon'
+  | 'zen_gong'
+  | 'crimson_echo'
+  | 'sunrise_anthem'
+  | 'classic_bell'
+  | 'chime'
+  | 'bell'
+  | 'pulse'
+  | 'gentle'
+  | 'classic';
+
 export interface IAlarm extends Document {
   user: mongoose.Types.ObjectId;
   title: string;
@@ -10,7 +27,9 @@ export interface IAlarm extends Document {
   scheduledAt: Date;
   repeatDays: string[]; // e.g. ['Mon', 'Tue', ...] or empty for one-time
   isEnabled: boolean;
-  sound: 'chime' | 'bell' | 'pulse' | 'gentle' | 'classic';
+  sound: AlarmSoundId;
+  volume?: number; // 0.1 to 1.0
+  vibrate?: boolean;
   lastTriggeredAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -67,8 +86,34 @@ const AlarmSchema = new Schema<IAlarm>(
     },
     sound: {
       type: String,
-      enum: ['chime', 'bell', 'pulse', 'gentle', 'classic'],
-      default: 'chime',
+      enum: [
+        'reflexa_pulse',
+        'cherry_bloom',
+        'morning_horizon',
+        'velvet_chime',
+        'crystal_cascade',
+        'focus_beacon',
+        'zen_gong',
+        'crimson_echo',
+        'sunrise_anthem',
+        'classic_bell',
+        'chime',
+        'bell',
+        'pulse',
+        'gentle',
+        'classic',
+      ],
+      default: 'morning_horizon',
+    },
+    volume: {
+      type: Number,
+      default: 1.0,
+      min: 0.1,
+      max: 1.0,
+    },
+    vibrate: {
+      type: Boolean,
+      default: true,
     },
     lastTriggeredAt: {
       type: Date,

@@ -275,6 +275,34 @@ export default function SettingsPage() {
             </div>
           </div>
 
+          {/* Call Ringtones & Alarm Sounds Card */}
+          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-4 transition-colors duration-150">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center space-x-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+                  <BellRing className="h-5 w-5 text-[#A63D46]" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold font-serif text-white">
+                    Call Ringtones &amp; Alarm Sounds
+                  </h3>
+                  <p className="text-xs text-[#8A8D93]">
+                    Preview and choose from 10 original GoReflexa ringtones for audio calls, video calls, and loud habit alarms.
+                  </p>
+                </div>
+              </div>
+
+              <Link
+                href="/settings/ringtones"
+                data-testid="settings-ringtones-link"
+                className="inline-flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-98 self-start sm:self-auto"
+              >
+                <span>Manage Ringtones</span>
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+
           {/* Saved Posts Card */}
           <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-4 transition-colors duration-150">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

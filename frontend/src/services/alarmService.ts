@@ -6,9 +6,12 @@ export interface AlarmItem {
   title: string;
   note?: string;
   scheduledAt: string; // ISO date string
+  timezone?: string;
   repeatDays: string[];
   isEnabled: boolean;
-  sound: 'gentle' | 'chime' | 'pulse' | 'classic';
+  sound: string;
+  volume?: number;
+  vibrate?: boolean;
   lastTriggeredAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -21,7 +24,9 @@ export interface CreateAlarmPayload {
   timezone?: string;
   repeatDays?: string[];
   isEnabled?: boolean;
-  sound?: 'gentle' | 'chime' | 'pulse' | 'classic';
+  sound?: string;
+  volume?: number;
+  vibrate?: boolean;
 }
 
 const getBrowserTimezone = (): string => {
