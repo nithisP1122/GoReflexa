@@ -1508,17 +1508,32 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsMuted(false);
         setIsVideoDisabled(params.callType !== 'video');
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video:
-            params.callType === 'video'
-              ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
-              : false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video:
+              params.callType === 'video'
+                ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
+                : false,
+          });
+        } catch (mediaErr: any) {
+          if (params.callType === 'video') {
+            await new Promise((r) => setTimeout(r, 350));
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+            } catch {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+              setIsVideoDisabled(true);
+            }
+          } else {
+            throw mediaErr;
+          }
+        }
 
         localStreamRef.current = stream;
         const videoTrack = stream.getVideoTracks()[0];
@@ -1563,6 +1578,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cancelNativeCallNotification(roomId).catch(() => {});
       dismissServiceWorkerCallNotification(roomId).catch(() => {});
 
+      let didJoinRoom = false;
       try {
         callModeRef.current = 'group';
         callStateRef.current = 'connecting';
@@ -1570,23 +1586,39 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCallState('connecting');
 
         const joined = await callService.joinGroupCall(roomId);
+        didJoinRoom = true;
         const resolvedType: 'voice' | 'video' = joined.callType === 'video' ? 'video' : 'voice';
         callTypeRef.current = resolvedType;
         setCallType(resolvedType);
         setIsMuted(false);
         setIsVideoDisabled(resolvedType !== 'video');
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video:
-            resolvedType === 'video'
-              ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
-              : false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video:
+              resolvedType === 'video'
+                ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
+                : false,
+          });
+        } catch (mediaErr: any) {
+          if (resolvedType === 'video') {
+            await new Promise((r) => setTimeout(r, 350));
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+            } catch {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+              setIsVideoDisabled(true);
+            }
+          } else {
+            throw mediaErr;
+          }
+        }
 
         localStreamRef.current = stream;
         const videoTrack = stream.getVideoTracks()[0];
@@ -1607,6 +1639,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await reconcileGroupPeers(joined.roomId, joined.participants || []);
       } catch (err: any) {
         console.error('[GroupCall] Failed joining group call:', err);
+        if (didJoinRoom) {
+          callService.leaveGroupCall(roomId, false).catch(() => {});
+        }
         cleanupCall();
         showNotice(err?.response?.data?.message || 'Could not join group call.');
       }
