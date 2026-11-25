@@ -143,14 +143,15 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
 
     const requestedType =
       typeof rawPostType === 'string' ? rawPostType.trim().toLowerCase() : '';
-    if (requestedType === 'note') {
-      sendError(res, 'Notes have been removed. Please publish a photo or video post instead.', 400);
-      return;
-    }
 
     const files = (req.files as Express.Multer.File[]) || (req.file ? [req.file] : []);
     const hasMedia = files && files.length > 0;
     const hasCaption = caption && typeof caption === 'string' && caption.trim().length > 0;
+
+    if (requestedType === 'note' && !hasCaption) {
+      sendError(res, 'Please write your note before publishing.', 400);
+      return;
+    }
 
     if (!hasMedia && !hasCaption) {
       sendError(res, 'Please provide text content or at least one photo/video for your post.', 400);
@@ -159,7 +160,7 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
 
     const mediaList: IPostMedia[] = [];
 
-    if (hasMedia) {
+    if (hasMedia && requestedType !== 'note') {
       for (const file of files) {
         const isVideo = file.mimetype.startsWith('video/');
         const uploadRes = await uploadBufferToStorage(file.buffer, {
@@ -175,8 +176,12 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
       }
     }
 
-    const resolvedPostType: 'photo' | 'video' =
-      requestedType === 'video' || mediaList.some((m) => m.type === 'video') ? 'video' : 'photo';
+    const resolvedPostType: 'photo' | 'video' | 'note' =
+      requestedType === 'note'
+        ? 'note'
+        : requestedType === 'video' || mediaList.some((m) => m.type === 'video')
+        ? 'video'
+        : 'photo';
 
     // Extract hashtags from caption if not explicitly provided or combine them
     let parsedTags: string[] = Array.isArray(hashtags)

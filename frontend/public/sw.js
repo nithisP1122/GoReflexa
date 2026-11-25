@@ -241,9 +241,19 @@ self.addEventListener('notificationclick', (event) => {
   const action = event.action;
   const notifData = event.notification.data || {};
   const callId = notifData.callId;
+  const roomId = notifData.roomId;
+  const isGroupCall = notifData.isGroupCall === 'true' || Boolean(roomId);
 
   if (action === 'reject') {
-    if (callId) {
+    if (isGroupCall && roomId) {
+      event.waitUntil(
+        fetch(`/api/calls/group/${roomId}/decline`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        }).catch(() => {})
+      );
+    } else if (callId) {
       event.waitUntil(
         fetch('/api/calls/reject', {
           method: 'POST',
@@ -256,8 +266,12 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   let targetPath = notifData.url || '/messages';
-  if (action === 'answer' && callId) {
-    targetPath = `/messages?callId=${callId}&action=answer`;
+  if (action === 'answer') {
+    if (isGroupCall && roomId) {
+      targetPath = `/messages?groupRoomId=${roomId}&action=join`;
+    } else if (callId) {
+      targetPath = `/messages?callId=${callId}&action=answer`;
+    }
   }
   const resolvedUrl = new URL(targetPath, self.location.origin).href;
 

@@ -14,21 +14,18 @@ import { CreatePostModal, CreatePostType } from '../../components/social/CreateP
 import { EditPostModal } from '../../components/social/EditPostModal';
 import { CommentDrawer } from '../../components/social/CommentDrawer';
 import { ShareModal } from '../../components/social/ShareModal';
-import { socialService, Post, FeedNoteItem } from '../../services/socialService';
+import { socialService, Post } from '../../services/socialService';
 import { StoryGroup } from '../../services/storyService';
-import { getDefaultAvatar, getMediaUrl } from '../../utils/media';
-import { Plus, Sparkles, StickyNote, Edit3 } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import LoadingScreen from '../../components/LoadingScreen';
 
 export default function FeedPage() {
-  const { user, isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
-  const [notes, setNotes] = useState<FeedNoteItem[]>([]);
-  const [loadingNotes, setLoadingNotes] = useState(false);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -49,20 +46,6 @@ export default function FeedPage() {
     setCreatePostInitialType(type);
     setIsCreatePostOpen(true);
   };
-
-  const loadNotes = useCallback(async () => {
-    try {
-      setLoadingNotes(true);
-      const res = await socialService.getNotes();
-      if (res.success && res.data?.notes) {
-        setNotes(res.data.notes);
-      }
-    } catch {
-      // Non-fatal
-    } finally {
-      setLoadingNotes(false);
-    }
-  }, []);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -103,13 +86,8 @@ export default function FeedPage() {
   useEffect(() => {
     if (isAuthenticated) {
       loadFeed(1, selectedTag);
-      loadNotes();
     }
-  }, [isAuthenticated, selectedTag, loadFeed, loadNotes]);
-
-  const currentUserId = (user as any)?._id || user?.id || '';
-  const myNote = notes.find((n) => n.user?._id === currentUserId) || null;
-  const friendNotes = notes.filter((n) => n.user?._id !== currentUserId);
+  }, [isAuthenticated, selectedTag, loadFeed]);
 
   const handlePostUpdated = (updated: Post) => {
     setPosts((prev) => prev.map((p) => (p._id === updated._id ? { ...p, ...updated } : p)));
@@ -134,7 +112,7 @@ export default function FeedPage() {
                 Social Feed
               </h1>
               <p className="text-xs text-[#8A8D93]">
-                Friends-only updates, notes, photos, and videos.
+                Friends-only photos, videos, and permanent notes.
               </p>
             </div>
             <button
@@ -147,110 +125,6 @@ export default function FeedPage() {
               <span>Create Post</span>
             </button>
           </div>
-
-          {/* Friends-Only Notes Section (Add Note opens Create Post -> Note tab; no standalone note input) */}
-          <section
-            data-testid="feed-notes-section"
-            aria-label="Friends Notes"
-            className="mb-4 rounded-2xl border border-[#2C2D31] bg-[#141416] p-3.5 sm:p-4"
-          >
-            <div className="flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <StickyNote className="h-4 w-4 text-[#A63D46] shrink-0" />
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-white truncate">
-                  Notes
-                </h2>
-                <span className="text-[11px] text-[#8A8D93] shrink-0">
-                  Friends only · 24h
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => openCreatePost('note')}
-                data-testid="feed-add-note-btn"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] hover:text-white px-3 py-1.5 text-xs font-bold text-white transition shrink-0 cursor-pointer"
-              >
-                {myNote ? (
-                  <>
-                    <Edit3 className="h-3.5 w-3.5 text-[#A63D46]" />
-                    <span>Edit Note</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="h-3.5 w-3.5 text-[#A63D46]" />
-                    <span>Add Note</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {loadingNotes && notes.length === 0 ? (
-              <p className="text-xs text-[#8A8D93]">Loading friends&apos; notes...</p>
-            ) : !myNote && friendNotes.length === 0 ? (
-              <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3.5 py-3 flex items-center justify-between gap-3">
-                <p className="text-xs text-[#8A8D93]">
-                  No active notes yet. Use Add Note or Create Post → Note to share a 24-hour note with accepted friends.
-                </p>
-              </div>
-            ) : (
-              <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
-                {myNote && (
-                  <button
-                    type="button"
-                    onClick={() => openCreatePost('note')}
-                    data-testid="feed-my-note-card"
-                    className="min-w-[180px] max-w-[230px] shrink-0 text-left rounded-2xl border border-[#A63D46]/60 bg-[#0B0B0C] p-3 hover:border-[#A63D46] transition cursor-pointer flex flex-col justify-between gap-2"
-                  >
-                    <p className="text-xs text-white leading-relaxed break-words">
-                      {myNote.mood ? `${myNote.mood} ` : ''}
-                      {myNote.text}
-                    </p>
-                    <div className="flex items-center gap-2 pt-1 border-t border-[#2C2D31]">
-                      <img
-                        src={
-                          myNote.user?.avatar
-                            ? getMediaUrl(myNote.user.avatar)
-                            : getDefaultAvatar(myNote.user?.name || user?.name || 'You')
-                        }
-                        alt={myNote.user?.name || 'Your Note'}
-                        className="h-5 w-5 rounded-full object-cover border border-[#2C2D31] shrink-0"
-                      />
-                      <span className="text-[11px] font-bold text-[#E5A3A9] truncate">
-                        Your Note
-                      </span>
-                    </div>
-                  </button>
-                )}
-
-                {friendNotes.map((note) => (
-                  <div
-                    key={note._id}
-                    data-testid="feed-friend-note-card"
-                    className="min-w-[180px] max-w-[230px] shrink-0 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-3 flex flex-col justify-between gap-2"
-                  >
-                    <p className="text-xs text-white leading-relaxed break-words">
-                      {note.mood ? `${note.mood} ` : ''}
-                      {note.text}
-                    </p>
-                    <div className="flex items-center gap-2 pt-1 border-t border-[#2C2D31]">
-                      <img
-                        src={
-                          note.user?.avatar
-                            ? getMediaUrl(note.user.avatar)
-                            : getDefaultAvatar(note.user?.name || 'Friend')
-                        }
-                        alt={note.user?.name || 'Friend'}
-                        className="h-5 w-5 rounded-full object-cover border border-[#2C2D31] shrink-0"
-                      />
-                      <span className="text-[11px] font-semibold text-[#A5A8AE] truncate">
-                        {note.user?.name || `@${note.user?.username}`}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
 
           {/* Stories Tray */}
           <StoryTray
@@ -377,15 +251,8 @@ export default function FeedPage() {
         isOpen={isCreatePostOpen}
         onClose={() => setIsCreatePostOpen(false)}
         initialPostType={createPostInitialType}
-        existingNote={myNote}
         onPostCreated={(newPost) => {
           setPosts((prev) => [newPost, ...prev]);
-        }}
-        onNoteSaved={() => {
-          loadNotes();
-        }}
-        onNoteDeleted={(deletedId) => {
-          setNotes((prev) => prev.filter((n) => n._id !== deletedId));
         }}
       />
 

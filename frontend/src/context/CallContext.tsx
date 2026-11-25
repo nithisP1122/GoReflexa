@@ -1,10 +1,13 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
-import { callService } from '../services/callService';
+import { callService, GroupCallParticipant, GroupCallRoom } from '../services/callService';
 import { useAuth } from './AuthContext';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
-import { scheduleNativeCallNotification } from '../utils/nativeNotifications';
+import {
+  scheduleNativeCallNotification,
+  cancelNativeCallNotification,
+} from '../utils/nativeNotifications';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
 import {
   Phone,
@@ -14,9 +17,11 @@ import {
   Mic,
   MicOff,
   Volume2,
+  VolumeX,
   SwitchCamera,
   AlertCircle,
   WifiOff,
+  Users,
   X,
 } from 'lucide-react';
 
@@ -28,22 +33,36 @@ export interface CallUser {
 }
 
 type CallState = 'idle' | 'calling' | 'incoming' | 'connecting' | 'connected';
+type CallMode = 'none' | 'direct' | 'group';
 
 interface CallContextType {
   startCall: (target: CallUser, callType: 'voice' | 'video') => Promise<void>;
   endActiveCall: () => Promise<void>;
   acceptIncomingCall: () => Promise<void>;
   rejectIncomingCall: () => Promise<void>;
+  startGroupCall: (params: {
+    participantIds?: string[];
+    communityId?: string;
+    callType: 'voice' | 'video';
+    title?: string;
+  }) => Promise<void>;
+  joinGroupCall: (roomId: string) => Promise<void>;
+  declineGroupCall: (roomId?: string) => Promise<void>;
+  leaveGroupCall: (endForAll?: boolean) => Promise<void>;
   toggleMute: () => void;
   toggleVideo: () => void;
+  toggleSpeaker: () => Promise<void>;
   switchCamera: () => Promise<void>;
   isInCall: boolean;
+  callMode: CallMode;
   callState: CallState;
   callType: 'voice' | 'video';
   callDuration: number;
   isMuted: boolean;
   isVideoDisabled: boolean;
+  isSpeakerOn: boolean;
   connectionState: string;
+  groupRoom: GroupCallRoom | null;
 }
 
 const CallContext = createContext<CallContextType>({
@@ -51,32 +70,197 @@ const CallContext = createContext<CallContextType>({
   endActiveCall: async () => {},
   acceptIncomingCall: async () => {},
   rejectIncomingCall: async () => {},
+  startGroupCall: async () => {},
+  joinGroupCall: async () => {},
+  declineGroupCall: async () => {},
+  leaveGroupCall: async () => {},
   toggleMute: () => {},
   toggleVideo: () => {},
+  toggleSpeaker: async () => {},
   switchCamera: async () => {},
   isInCall: false,
+  callMode: 'none',
   callState: 'idle',
   callType: 'voice',
   callDuration: 0,
   isMuted: false,
   isVideoDisabled: false,
+  isSpeakerOn: true,
   connectionState: 'new',
+  groupRoom: null,
 });
 
 export const useCall = () => useContext(CallContext);
 
 const RING_TIMEOUT_MS = 45_000;
 
+function resolveProdSafeApiUrl(): string {
+  const envUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (envUrl && !envUrl.includes('localhost')) {
+    return envUrl.replace(/\/+$/, '').endsWith('/api')
+      ? envUrl.replace(/\/+$/, '')
+      : `${envUrl.replace(/\/+$/, '')}/api`;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'app.goreflexa.com' ||
+      window.location.hostname.endsWith('goreflexa.com'))
+  ) {
+    return 'https://api.goreflexa.com/api';
+  }
+  return 'http://localhost:5000/api';
+}
+
+async function dismissServiceWorkerCallNotification(callOrRoomId?: string | null) {
+  if (!callOrRoomId || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return;
+    const list = await reg.getNotifications();
+    for (const n of list) {
+      if (
+        n.tag === `call-${callOrRoomId}` ||
+        n.tag === `group-call-${callOrRoomId}` ||
+        n.data?.callId === callOrRoomId ||
+        n.data?.roomId === callOrRoomId
+      ) {
+        n.close();
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+interface RemotePeerTileProps {
+  participant: GroupCallParticipant;
+  stream: MediaStream | undefined;
+  callType: 'voice' | 'video';
+  isSpeakerOn: boolean;
+  sinkId: string;
+}
+
+const RemotePeerTile: React.FC<RemotePeerTileProps> = ({
+  participant,
+  stream,
+  callType,
+  isSpeakerOn,
+  sinkId,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    const hasVideo = Boolean(stream && stream.getVideoTracks().length > 0);
+    if (callType === 'video' && videoRef.current && stream && hasVideo) {
+      if (videoRef.current.srcObject !== stream) {
+        videoRef.current.srcObject = stream;
+      }
+      videoRef.current.volume = isSpeakerOn ? 1 : 0.35;
+      if (sinkId && typeof (videoRef.current as any).setSinkId === 'function') {
+        (videoRef.current as any).setSinkId(sinkId).catch(() => {});
+      }
+      videoRef.current.play().catch(() => {});
+    }
+    if (audioRef.current && stream) {
+      if (callType === 'voice' || !hasVideo) {
+        if (audioRef.current.srcObject !== stream) {
+          audioRef.current.srcObject = stream;
+        }
+        audioRef.current.volume = isSpeakerOn ? 1 : 0.35;
+        if (sinkId && typeof (audioRef.current as any).setSinkId === 'function') {
+          (audioRef.current as any).setSinkId(sinkId).catch(() => {});
+        }
+        audioRef.current.play().catch(() => {});
+      } else {
+        audioRef.current.srcObject = null;
+      }
+    }
+  }, [stream, callType, isSpeakerOn, sinkId, participant.isVideoOff]);
+
+  const avatarSrc = participant.avatar
+    ? getMediaUrl(participant.avatar)
+    : getDefaultAvatar(participant.name);
+  const showVideo =
+    callType === 'video' &&
+    !participant.isVideoOff &&
+    Boolean(stream && stream.getVideoTracks().some((t) => t.readyState === 'live'));
+
+  return (
+    <div
+      data-testid={`group-peer-tile-${participant.userId}`}
+      className="relative rounded-2xl overflow-hidden bg-[#141416] border border-[#2C2D31] flex items-center justify-center min-h-[160px] sm:min-h-[210px]"
+    >
+      <video
+        ref={videoRef}
+        data-testid={`group-remote-video-${participant.userId}`}
+        autoPlay
+        playsInline
+        className={`w-full h-full object-cover ${showVideo ? '' : 'hidden'}`}
+      />
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+
+      {!showVideo && (
+        <div className="flex flex-col items-center justify-center gap-2 p-4 text-center">
+          <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full overflow-hidden border-2 border-[#A63D46]/60 bg-[#2E3036]">
+            <img src={avatarSrc} alt={participant.name} className="h-full w-full object-cover" />
+          </div>
+          <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[160px]">
+            {participant.name}
+          </span>
+          <span className="text-[10px] text-[#8A8D93]">
+            {participant.status === 'invited'
+              ? 'Ringing...'
+              : participant.isVideoOff
+              ? 'Camera Off'
+              : stream
+              ? 'Audio Connected'
+              : 'Connecting...'}
+          </span>
+        </div>
+      )}
+
+      {/* Bottom overlay name + mute/camera badges */}
+      <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
+        <span className="px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-xs text-[11px] font-semibold text-white truncate">
+          {participant.name}
+        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {participant.isMuted && (
+            <span className="h-6 w-6 rounded-full bg-[#A63D46]/90 text-white flex items-center justify-center">
+              <MicOff className="h-3 w-3" />
+            </span>
+          )}
+          {callType === 'video' && participant.isVideoOff && (
+            <span className="h-6 w-6 rounded-full bg-zinc-900/90 text-zinc-300 flex items-center justify-center">
+              <VideoOff className="h-3 w-3" />
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
+  const currentUserId = user?.id || (user as any)?._id || '';
 
+  const [callMode, setCallMode] = useState<CallMode>('none');
   const [callState, setCallState] = useState<CallState>('idle');
   const [callType, setCallType] = useState<'voice' | 'video'>('voice');
   const [callId, setCallId] = useState<string | null>(null);
   const [remoteUser, setRemoteUser] = useState<CallUser | null>(null);
 
+  // Group call state
+  const [groupRoom, setGroupRoom] = useState<GroupCallRoom | null>(null);
+  const [groupParticipants, setGroupParticipants] = useState<GroupCallParticipant[]>([]);
+  const [groupStreamTick, setGroupStreamTick] = useState(0);
+
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoDisabled, setIsVideoDisabled] = useState(false);
+  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+  const [audioSinkId, setAudioSinkId] = useState<string>('');
   const [callDuration, setCallDuration] = useState(0);
   const [connectionState, setConnectionState] = useState<string>('new');
   const [canSwitchCamera, setCanSwitchCamera] = useState(false);
@@ -84,17 +268,32 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [streamVersion, setStreamVersion] = useState(0);
 
-  // Refs to avoid stale closures in realtime listeners and PeerConnection callbacks
+  // Refs to avoid stale closures
+  const callModeRef = useRef<CallMode>('none');
   const callStateRef = useRef<CallState>('idle');
   const callIdRef = useRef<string | null>(null);
   const callTypeRef = useRef<'voice' | 'video'>('voice');
   const remoteUserRef = useRef<CallUser | null>(null);
   const callDurationRef = useRef<number>(0);
+  const groupRoomRef = useRef<GroupCallRoom | null>(null);
 
+  // 1-to-1 PeerConnection & streams
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const currentVideoDeviceIdRef = useRef<string | null>(null);
+
+  // Multi-participant WebRTC Mesh maps (peerUserId -> PC / remote stream / queued ICE)
+  const groupPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const groupRemoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const groupPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const groupProcessedSignalIdsRef = useRef<Set<string>>(new Set());
+  const groupLastSyncIsoRef = useRef<string>('');
+  const groupMakingOfferRef = useRef<Set<string>>(new Set());
+
+  // 1-to-1 polling dedupe
+  const seenDirectIceKeysRef = useRef<Set<string>>(new Set());
+  const dismissedIncomingIdsRef = useRef<Set<string>>(new Set());
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -114,21 +313,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const audioCtxRef = useRef<AudioContext | null>(null);
   const ringIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  useEffect(() => {
-    callStateRef.current = callState;
-  }, [callState]);
-  useEffect(() => {
-    callIdRef.current = callId;
-  }, [callId]);
-  useEffect(() => {
-    callTypeRef.current = callType;
-  }, [callType]);
-  useEffect(() => {
-    remoteUserRef.current = remoteUser;
-  }, [remoteUser]);
-  useEffect(() => {
-    callDurationRef.current = callDuration;
-  }, [callDuration]);
+  useEffect(() => { callModeRef.current = callMode; }, [callMode]);
+  useEffect(() => { callStateRef.current = callState; }, [callState]);
+  useEffect(() => { callIdRef.current = callId; }, [callId]);
+  useEffect(() => { callTypeRef.current = callType; }, [callType]);
+  useEffect(() => { remoteUserRef.current = remoteUser; }, [remoteUser]);
+  useEffect(() => { callDurationRef.current = callDuration; }, [callDuration]);
+  useEffect(() => { groupRoomRef.current = groupRoom; }, [groupRoom]);
 
   const showNotice = useCallback((msg: string) => {
     setStatusNotice(msg);
@@ -171,11 +362,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const gain = ctx.createGain();
 
           if (mode === 'incoming') {
-            // Soft melodic double-ringtone
             osc1.type = 'sine';
             osc2.type = 'triangle';
-            osc1.frequency.setValueAtTime(523.25, now); // C5
-            osc2.frequency.setValueAtTime(659.25, now); // E5
+            osc1.frequency.setValueAtTime(523.25, now);
+            osc2.frequency.setValueAtTime(659.25, now);
             gain.gain.setValueAtTime(0.001, now);
             gain.gain.exponentialRampToValueAtTime(0.12, now + 0.04);
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
@@ -187,11 +377,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             osc1.stop(now + 0.48);
             osc2.stop(now + 0.48);
 
-            // Second chime
             const osc3 = ctx.createOscillator();
             const gain2 = ctx.createGain();
             osc3.type = 'sine';
-            osc3.frequency.setValueAtTime(783.99, now + 0.55); // G5
+            osc3.frequency.setValueAtTime(783.99, now + 0.55);
             gain2.gain.setValueAtTime(0.001, now + 0.55);
             gain2.gain.exponentialRampToValueAtTime(0.1, now + 0.59);
             gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
@@ -200,7 +389,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             osc3.start(now + 0.55);
             osc3.stop(now + 1.08);
           } else {
-            // Outgoing ringback tone
             osc1.type = 'sine';
             osc2.type = 'sine';
             osc1.frequency.setValueAtTime(440, now);
@@ -237,8 +425,37 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, 1000);
   }, []);
 
+  const closeGroupPeer = useCallback((peerId: string) => {
+    const pc = groupPeersRef.current.get(peerId);
+    if (pc) {
+      try {
+        pc.onicecandidate = null;
+        pc.ontrack = null;
+        pc.onconnectionstatechange = null;
+        pc.oniceconnectionstatechange = null;
+        pc.close();
+      } catch {}
+      groupPeersRef.current.delete(peerId);
+    }
+    const stream = groupRemoteStreamsRef.current.get(peerId);
+    if (stream) {
+      stream.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      groupRemoteStreamsRef.current.delete(peerId);
+    }
+    groupPendingIceRef.current.delete(peerId);
+    groupMakingOfferRef.current.delete(peerId);
+    setGroupStreamTick((t) => t + 1);
+  }, []);
+
   const cleanupCall = useCallback(() => {
     stopRingtone();
+    const activeCallOrRoom = callIdRef.current || groupRoomRef.current?.roomId;
+    if (activeCallOrRoom) {
+      cancelNativeCallNotification(activeCallOrRoom).catch(() => {});
+      dismissServiceWorkerCallNotification(activeCallOrRoom).catch(() => {});
+    }
 
     if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
@@ -255,35 +472,21 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
+        try { track.stop(); } catch {}
       });
       localStreamRef.current = null;
     }
 
     if (remoteStreamRef.current) {
       remoteStreamRef.current.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // ignore
-        }
+        try { track.stop(); } catch {}
       });
       remoteStreamRef.current = null;
     }
 
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = null;
-    }
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = null;
-    }
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = null;
-    }
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
 
     if (pcRef.current) {
       try {
@@ -292,35 +495,52 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pcRef.current.oniceconnectionstatechange = null;
         pcRef.current.onconnectionstatechange = null;
         pcRef.current.close();
-      } catch {
-        // ignore
-      }
+      } catch {}
       pcRef.current = null;
     }
 
+    // Close all group mesh peer connections & streams
+    Array.from(groupPeersRef.current.keys()).forEach((peerId) => {
+      closeGroupPeer(peerId);
+    });
+    groupPeersRef.current.clear();
+    groupRemoteStreamsRef.current.clear();
+    groupPendingIceRef.current.clear();
+    groupProcessedSignalIdsRef.current.clear();
+    groupMakingOfferRef.current.clear();
+    groupLastSyncIsoRef.current = '';
+
     pendingOutgoingCandidatesRef.current = [];
     pendingIncomingCandidatesRef.current = [];
+    seenDirectIceKeysRef.current.clear();
     incomingOfferRef.current = null;
     iceRestartAttemptedRef.current = false;
     currentVideoDeviceIdRef.current = null;
 
+    callModeRef.current = 'none';
     callStateRef.current = 'idle';
     callIdRef.current = null;
     remoteUserRef.current = null;
+    groupRoomRef.current = null;
     callDurationRef.current = 0;
 
+    setCallMode('none');
     setCallState('idle');
     setCallId(null);
     setRemoteUser(null);
+    setGroupRoom(null);
+    setGroupParticipants([]);
     setIsMuted(false);
     setIsVideoDisabled(false);
+    setIsSpeakerOn(true);
     setCallDuration(0);
     setConnectionState('new');
     setCanSwitchCamera(false);
     setStreamVersion((v) => v + 1);
-  }, [stopRingtone]);
+    setGroupStreamTick((t) => t + 1);
+  }, [stopRingtone, closeGroupPeer]);
 
-  // Attach MediaStreams to mounted <video> and <audio> elements whenever state or tracks update
+  // Attach MediaStreams to mounted <video> and <audio> elements
   useEffect(() => {
     if (callState === 'idle') return;
 
@@ -331,29 +551,36 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localVideoRef.current.play().catch(() => {});
     }
 
-    if (remoteStreamRef.current) {
+    if (callMode === 'direct' && remoteStreamRef.current) {
       if (callType === 'video' && remoteVideoRef.current) {
         if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
           remoteVideoRef.current.srcObject = remoteStreamRef.current;
         }
         remoteVideoRef.current.muted = false;
+        remoteVideoRef.current.volume = isSpeakerOn ? 1 : 0.35;
+        if (audioSinkId && typeof (remoteVideoRef.current as any).setSinkId === 'function') {
+          (remoteVideoRef.current as any).setSinkId(audioSinkId).catch(() => {});
+        }
         remoteVideoRef.current.play().catch(() => {});
       }
 
       if (remoteAudioRef.current) {
-        // For voice calls, play through <audio>. For video calls, mute <audio> if <video> is playing to avoid echo.
         if (callType === 'voice') {
           if (remoteAudioRef.current.srcObject !== remoteStreamRef.current) {
             remoteAudioRef.current.srcObject = remoteStreamRef.current;
           }
           remoteAudioRef.current.muted = false;
+          remoteAudioRef.current.volume = isSpeakerOn ? 1 : 0.35;
+          if (audioSinkId && typeof (remoteAudioRef.current as any).setSinkId === 'function') {
+            (remoteAudioRef.current as any).setSinkId(audioSinkId).catch(() => {});
+          }
           remoteAudioRef.current.play().catch(() => {});
         } else {
           remoteAudioRef.current.srcObject = null;
         }
       }
     }
-  }, [callState, callType, streamVersion, isVideoDisabled]);
+  }, [callMode, callState, callType, streamVersion, isVideoDisabled, isSpeakerOn, audioSinkId]);
 
   const flushIncomingCandidates = useCallback(async (pc: RTCPeerConnection) => {
     if (!pc.remoteDescription || pendingIncomingCandidatesRef.current.length === 0) return;
@@ -370,10 +597,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const detectCameras = useCallback(async () => {
     try {
-      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const isTouchMobile =
+        typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+      if (!navigator.mediaDevices?.enumerateDevices) {
+        setCanSwitchCamera(isTouchMobile);
+        return;
+      }
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoInputs = devices.filter((d) => d.kind === 'videoinput');
-      setCanSwitchCamera(videoInputs.length > 1);
+      setCanSwitchCamera(videoInputs.length > 1 || isTouchMobile);
     } catch {
       setCanSwitchCamera(false);
     }
@@ -425,7 +657,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setCallState('connected');
           }
         } else if (state === 'disconnected') {
-          // Give ICE 5s to recover; attempt ICE restart once if still disconnected
           if (disconnectTimerRef.current) clearTimeout(disconnectTimerRef.current);
           disconnectTimerRef.current = setTimeout(async () => {
             if (!pcRef.current || pcRef.current !== pc) return;
@@ -439,7 +670,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 await callService.renegotiateCall(callIdRef.current, { offer: restartOffer });
                 return;
               } catch {
-                // fall through to disconnect
+                // fall through
               }
             }
             const activeId = callIdRef.current;
@@ -475,47 +706,242 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [cleanupCall, showNotice]
   );
 
-  // Realtime signaling listener
+  // --- MULTI-PARTICIPANT GROUP CALL MESH HELPERS ---
+
+  const getOrCreateGroupPeerConnection = useCallback(
+    async (roomId: string, peerUserId: string): Promise<RTCPeerConnection> => {
+      const existing = groupPeersRef.current.get(peerUserId);
+      if (existing && existing.signalingState !== 'closed') {
+        return existing;
+      }
+
+      const iceConfig = await callService.getIceConfig();
+      const pc = new RTCPeerConnection({
+        iceServers: iceConfig.iceServers,
+        iceCandidatePoolSize: iceConfig.iceCandidatePoolSize ?? 4,
+      });
+      groupPeersRef.current.set(peerUserId, pc);
+
+      const peerRemoteStream = new MediaStream();
+      groupRemoteStreamsRef.current.set(peerUserId, peerRemoteStream);
+
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((track) => {
+          pc.addTrack(track, localStreamRef.current!);
+        });
+      }
+
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        callService.sendGroupCallSignal(roomId, peerUserId, 'ice', event.candidate).catch(() => {});
+      };
+
+      pc.ontrack = (event) => {
+        if (event.streams && event.streams[0]) {
+          groupRemoteStreamsRef.current.set(peerUserId, event.streams[0]);
+        } else if (event.track) {
+          const s = groupRemoteStreamsRef.current.get(peerUserId) || new MediaStream();
+          s.addTrack(event.track);
+          groupRemoteStreamsRef.current.set(peerUserId, s);
+        }
+        setGroupStreamTick((t) => t + 1);
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          setConnectionState('connected');
+        } else if (pc.connectionState === 'failed') {
+          closeGroupPeer(peerUserId);
+        }
+      };
+
+      return pc;
+    },
+    [closeGroupPeer]
+  );
+
+  const flushGroupPeerIce = useCallback(async (peerUserId: string, pc: RTCPeerConnection) => {
+    if (!pc.remoteDescription) return;
+    const queued = groupPendingIceRef.current.get(peerUserId);
+    if (!queued || queued.length === 0) return;
+    groupPendingIceRef.current.delete(peerUserId);
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {}
+    }
+  }, []);
+
+  const handleGroupSignal = useCallback(
+    async (signal: { signalId?: string; from: string; type: 'offer' | 'answer' | 'ice'; payload: any }) => {
+      const activeRoom = groupRoomRef.current;
+      if (!activeRoom || callModeRef.current !== 'group' || callStateRef.current !== 'connected') return;
+      if (!signal.from || signal.from === currentUserId) return;
+      if (signal.signalId && groupProcessedSignalIdsRef.current.has(signal.signalId)) return;
+      if (signal.signalId) groupProcessedSignalIdsRef.current.add(signal.signalId);
+
+      try {
+        const pc = await getOrCreateGroupPeerConnection(activeRoom.roomId, signal.from);
+        if (signal.type === 'offer') {
+          if (pc.signalingState !== 'stable') {
+            await Promise.all([
+              pc.setLocalDescription({ type: 'rollback' } as any).catch(() => {}),
+              pc.setRemoteDescription(new RTCSessionDescription(signal.payload)),
+            ]);
+          } else {
+            await pc.setRemoteDescription(new RTCSessionDescription(signal.payload));
+          }
+          await flushGroupPeerIce(signal.from, pc);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await callService.sendGroupCallSignal(activeRoom.roomId, signal.from, 'answer', answer);
+        } else if (signal.type === 'answer') {
+          if (pc.signalingState === 'have-local-offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(signal.payload));
+            await flushGroupPeerIce(signal.from, pc);
+          }
+        } else if (signal.type === 'ice') {
+          if (pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(signal.payload)).catch(() => {});
+          } else {
+            const list = groupPendingIceRef.current.get(signal.from) || [];
+            list.push(signal.payload);
+            groupPendingIceRef.current.set(signal.from, list);
+          }
+        }
+      } catch (err) {
+        console.warn('[GroupCall] Signal processing warning:', err);
+      }
+    },
+    [currentUserId, getOrCreateGroupPeerConnection, flushGroupPeerIce]
+  );
+
+  const reconcileGroupPeers = useCallback(
+    async (roomId: string, participants: GroupCallParticipant[]) => {
+      if (!currentUserId || callModeRef.current !== 'group' || callStateRef.current !== 'connected') return;
+
+      const joinedPeers = participants.filter(
+        (p) => p.status === 'joined' && p.userId !== currentUserId
+      );
+      const joinedPeerIds = new Set(joinedPeers.map((p) => p.userId));
+
+      // Remove peers that left
+      Array.from(groupPeersRef.current.keys()).forEach((peerId) => {
+        if (!joinedPeerIds.has(peerId)) {
+          closeGroupPeer(peerId);
+        }
+      });
+
+      // Deterministic initiator rule: lexicographically larger userId creates the offer (prevents glare)
+      for (const peer of joinedPeers) {
+        const shouldInitiate = currentUserId > peer.userId;
+        const existingPc = groupPeersRef.current.get(peer.userId);
+        if (shouldInitiate && !existingPc && !groupMakingOfferRef.current.has(peer.userId)) {
+          groupMakingOfferRef.current.add(peer.userId);
+          try {
+            const pc = await getOrCreateGroupPeerConnection(roomId, peer.userId);
+            const offer = await pc.createOffer({
+              offerToReceiveAudio: true,
+              offerToReceiveVideo: callTypeRef.current === 'video',
+            });
+            await pc.setLocalDescription(offer);
+            await callService.sendGroupCallSignal(roomId, peer.userId, 'offer', offer);
+          } catch (err) {
+            console.warn('[GroupCall] Offer creation failed for peer:', peer.userId, err);
+          } finally {
+            groupMakingOfferRef.current.delete(peer.userId);
+          }
+        }
+      }
+    },
+    [currentUserId, closeGroupPeer, getOrCreateGroupPeerConnection]
+  );
+
+  const handleIncomingDirectCallPayload = useCallback(
+    (data: any) => {
+      if (!data?.callId || !data?.caller) return;
+      if (dismissedIncomingIdsRef.current.has(data.callId)) return;
+      if (callIdRef.current === data.callId) return;
+
+      if (callStateRef.current !== 'idle') {
+        callService.rejectCall(data.callId, 'busy').catch(() => {});
+        return;
+      }
+
+      callModeRef.current = 'direct';
+      callIdRef.current = data.callId;
+      callTypeRef.current = data.callType === 'video' ? 'video' : 'voice';
+      remoteUserRef.current = data.caller;
+      incomingOfferRef.current = data.offer;
+      pendingIncomingCandidatesRef.current = Array.isArray(data.remoteCandidates)
+        ? [...data.remoteCandidates]
+        : [];
+      seenDirectIceKeysRef.current.clear();
+      for (const c of pendingIncomingCandidatesRef.current) {
+        seenDirectIceKeysRef.current.add(JSON.stringify(c));
+      }
+      callStateRef.current = 'incoming';
+
+      setCallMode('direct');
+      setCallId(data.callId);
+      setCallType(callTypeRef.current);
+      setRemoteUser(data.caller);
+      setCallState('incoming');
+      startRingtone('incoming');
+
+      scheduleNativeCallNotification({
+        callId: data.callId,
+        callerName: data.caller?.name || 'GoReflexa User',
+        callType: callTypeRef.current,
+        callerAvatar: data.caller?.avatar,
+      });
+    },
+    [startRingtone]
+  );
+
+  const handleIncomingGroupCallPayload = useCallback(
+    (room: GroupCallRoom) => {
+      if (!room?.roomId) return;
+      if (dismissedIncomingIdsRef.current.has(room.roomId)) return;
+      if (groupRoomRef.current?.roomId === room.roomId) return;
+      if (callStateRef.current !== 'idle') return;
+
+      callModeRef.current = 'group';
+      callTypeRef.current = room.callType === 'video' ? 'video' : 'voice';
+      groupRoomRef.current = room;
+      callStateRef.current = 'incoming';
+
+      setCallMode('group');
+      setCallType(callTypeRef.current);
+      setGroupRoom(room);
+      setGroupParticipants(room.participants || []);
+      setRemoteUser(room.host || { _id: '', name: room.title });
+      setCallState('incoming');
+      startRingtone('incoming');
+
+      scheduleNativeCallNotification({
+        callId: room.roomId,
+        roomId: room.roomId,
+        isGroupCall: true,
+        callerName: room.host?.name || room.title,
+        callType: callTypeRef.current,
+        callerAvatar: room.host?.avatar,
+      });
+    },
+    [startRingtone]
+  );
+
+  // Realtime signaling listener (Pusher / SSE)
   useEffect(() => {
-    const myId = user?.id || (user as any)?._id;
-    if (!isAuthenticated || !myId || typeof window === 'undefined') return;
+    if (!isAuthenticated || !currentUserId || typeof window === 'undefined') return;
 
     const token = localStorage.getItem('token');
     if (!token) return;
-    const sub = createRealtimeSubscription(myId, token);
+    const sub = createRealtimeSubscription(currentUserId, token);
 
     sub.on('call_incoming', (data: any) => {
       try {
-        if (!data?.callId || !data?.caller) return;
-
-        // Ignore duplicate incoming event for same call
-        if (callIdRef.current === data.callId) return;
-
-        // If already busy in another call, reject as busy without disrupting current call
-        if (callStateRef.current !== 'idle') {
-          callService.rejectCall(data.callId, 'busy').catch(() => {});
-          return;
-        }
-
-        callIdRef.current = data.callId;
-        callTypeRef.current = data.callType === 'video' ? 'video' : 'voice';
-        remoteUserRef.current = data.caller;
-        incomingOfferRef.current = data.offer;
-        pendingIncomingCandidatesRef.current = [];
-        callStateRef.current = 'incoming';
-
-        setCallId(data.callId);
-        setCallType(callTypeRef.current);
-        setRemoteUser(data.caller);
-        setCallState('incoming');
-        startRingtone('incoming');
-
-        scheduleNativeCallNotification({
-          callId: data.callId,
-          callerName: data.caller?.name || 'GoReflexa User',
-          callType: callTypeRef.current,
-          callerAvatar: data.caller?.avatar,
-        });
+        handleIncomingDirectCallPayload(data);
       } catch (err) {
         console.error('[CallContext] Error handling call_incoming:', err);
       }
@@ -535,9 +961,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await pcRef.current.setRemoteDescription(new RTCSessionDescription(data.answer));
             await flushIncomingCandidates(pcRef.current);
           }
-          callStateRef.current = 'connected';
-          setCallState('connected');
-          startTimer();
+          if (callStateRef.current !== 'connected') {
+            callStateRef.current = 'connected';
+            setCallState('connected');
+            startTimer();
+          }
           setStreamVersion((v) => v + 1);
         }
       } catch (err) {
@@ -549,28 +977,23 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (data?.callId && callIdRef.current && callIdRef.current !== data.callId) return;
       const reason = data?.reason || 'declined';
       cleanupCall();
-      if (reason === 'busy') {
-        showNotice('User is busy on another call.');
-      } else {
-        showNotice('Call was declined.');
-      }
+      showNotice(reason === 'busy' ? 'User is busy on another call.' : 'Call was declined.');
     });
 
     sub.on('call_ended', (data: any) => {
       if (data?.callId && callIdRef.current && callIdRef.current !== data.callId) return;
       const wasIncoming = callStateRef.current === 'incoming';
       cleanupCall();
-      if (wasIncoming) {
-        showNotice('Caller cancelled the call.');
-      } else {
-        showNotice('Call ended.');
-      }
+      showNotice(wasIncoming ? 'Caller cancelled the call.' : 'Call ended.');
     });
 
     sub.on('ice_candidate', async (data: any) => {
       try {
         if (!data?.candidate) return;
         if (data.callId && callIdRef.current && data.callId !== callIdRef.current) return;
+        const key = JSON.stringify(data.candidate);
+        if (seenDirectIceKeysRef.current.has(key)) return;
+        seenDirectIceKeysRef.current.add(key);
 
         if (pcRef.current && pcRef.current.remoteDescription) {
           await pcRef.current.addIceCandidate(new RTCIceCandidate(data.candidate));
@@ -598,38 +1021,235 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
+    // Group Call realtime events
+    sub.on('group_call_incoming', (room: GroupCallRoom) => {
+      handleIncomingGroupCallPayload(room);
+    });
+
+    sub.on('group_call_participant_joined', (data: any) => {
+      if (!groupRoomRef.current || data?.roomId !== groupRoomRef.current.roomId) return;
+      if (Array.isArray(data.participants)) {
+        setGroupParticipants(data.participants);
+        reconcileGroupPeers(data.roomId, data.participants);
+      }
+    });
+
+    sub.on('group_call_participant_left', (data: any) => {
+      if (!groupRoomRef.current || data?.roomId !== groupRoomRef.current.roomId) return;
+      if (data.userId) closeGroupPeer(data.userId);
+      if (Array.isArray(data.participants)) {
+        setGroupParticipants(data.participants);
+      }
+    });
+
+    sub.on('group_call_updated', (data: any) => {
+      if (!groupRoomRef.current || data?.roomId !== groupRoomRef.current.roomId) return;
+      if (Array.isArray(data.participants)) {
+        setGroupParticipants(data.participants);
+      }
+    });
+
+    sub.on('group_call_signal', (sig: any) => {
+      if (!groupRoomRef.current || sig?.roomId !== groupRoomRef.current.roomId) return;
+      handleGroupSignal(sig);
+    });
+
+    sub.on('group_call_ended', (data: any) => {
+      if (!groupRoomRef.current || data?.roomId !== groupRoomRef.current.roomId) return;
+      cleanupCall();
+      showNotice('Group call ended.');
+    });
+
     return () => {
       sub.disconnect();
     };
-  }, [isAuthenticated, user?.id, (user as any)?._id, cleanupCall, flushIncomingCandidates, showNotice, startRingtone, startTimer, stopRingtone]);
+  }, [
+    isAuthenticated,
+    currentUserId,
+    cleanupCall,
+    closeGroupPeer,
+    flushIncomingCandidates,
+    handleGroupSignal,
+    handleIncomingDirectCallPayload,
+    handleIncomingGroupCallPayload,
+    reconcileGroupPeers,
+    showNotice,
+    startTimer,
+    stopRingtone,
+  ]);
+
+  // Serverless-safe MongoDB signaling sync (guarantees 1-to-1 and 3+ Group Calls work reliably on Vercel without Pusher)
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled) return;
+      try {
+        if (callStateRef.current === 'idle') {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          const [directRes, groupRes] = await Promise.all([
+            callService.getIncomingCalls().catch(() => null),
+            callService.getActiveGroupCalls().catch(() => null),
+          ]);
+          if (cancelled || callStateRef.current !== 'idle') return;
+          if (directRes?.incomingCall) {
+            handleIncomingDirectCallPayload(directRes.incomingCall);
+            return;
+          }
+          const incomingGroup = (groupRes?.groupCalls || []).find((g) =>
+            (g.participants || []).some((p) => p.userId === currentUserId && p.status === 'invited')
+          );
+          if (incomingGroup) {
+            handleIncomingGroupCallPayload(incomingGroup);
+          }
+        } else if (callModeRef.current === 'direct' && callIdRef.current) {
+          const activeId = callIdRef.current;
+          const stateRes = await callService.getCallState(activeId).catch(() => null);
+          const callDoc = stateRes?.call;
+          if (!callDoc || cancelled || callIdRef.current !== activeId) return;
+
+          if (['completed', 'missed', 'cancelled', 'failed'].includes(callDoc.status)) {
+            const wasIncoming = callStateRef.current === 'incoming';
+            cleanupCall();
+            showNotice(wasIncoming ? 'Caller cancelled the call.' : 'Call ended.');
+            return;
+          }
+          if (callDoc.status === 'rejected' || callDoc.status === 'busy') {
+            cleanupCall();
+            showNotice(callDoc.status === 'busy' ? 'User is busy on another call.' : 'Call was declined.');
+            return;
+          }
+
+          // If caller and receiver accepted, apply remote answer
+          if (
+            callDoc.status === 'connected' &&
+            callDoc.answer &&
+            pcRef.current &&
+            pcRef.current.signalingState === 'have-local-offer'
+          ) {
+            if (ringTimeoutRef.current) {
+              clearTimeout(ringTimeoutRef.current);
+              ringTimeoutRef.current = null;
+            }
+            stopRingtone();
+            await pcRef.current.setRemoteDescription(new RTCSessionDescription(callDoc.answer));
+            await flushIncomingCandidates(pcRef.current);
+            if (callStateRef.current !== 'connected') {
+              callStateRef.current = 'connected';
+              setCallState('connected');
+              startTimer();
+            }
+            setStreamVersion((v) => v + 1);
+          }
+
+          // Drain remote ICE candidates buffered in MongoDB
+          const remoteCands = (callDoc.iceCandidates || [])
+            .filter((c: any) => c.senderId !== currentUserId)
+            .map((c: any) => c.candidate);
+
+          for (const cand of remoteCands) {
+            const key = JSON.stringify(cand);
+            if (seenDirectIceKeysRef.current.has(key)) continue;
+            seenDirectIceKeysRef.current.add(key);
+            if (pcRef.current && pcRef.current.remoteDescription) {
+              await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+            } else {
+              pendingIncomingCandidatesRef.current.push(cand);
+            }
+          }
+        } else if (callModeRef.current === 'group' && groupRoomRef.current) {
+          const roomId = groupRoomRef.current.roomId;
+          const state = await callService
+            .getGroupCallState(roomId, groupLastSyncIsoRef.current || undefined)
+            .catch(() => null);
+          if (!state || cancelled || groupRoomRef.current?.roomId !== roomId) return;
+
+          if (state.status === 'ended') {
+            cleanupCall();
+            showNotice('Group call ended.');
+            return;
+          }
+
+          if (Array.isArray(state.participants)) {
+            setGroupParticipants(state.participants);
+            if (callStateRef.current === 'connected') {
+              await reconcileGroupPeers(roomId, state.participants);
+            }
+          }
+
+          if (callStateRef.current === 'connected' && Array.isArray(state.signals)) {
+            for (const sig of state.signals) {
+              await handleGroupSignal(sig);
+            }
+          }
+
+          if (state.serverTime) {
+            groupLastSyncIsoRef.current = state.serverTime;
+          }
+        }
+      } catch {
+        // non-fatal poll failure
+      }
+    };
+
+    const intervalMs = callState === 'idle' ? 2600 : 1200;
+    const timer = setInterval(poll, intervalMs);
+    if (callState !== 'idle') {
+      poll();
+    }
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [
+    isAuthenticated,
+    currentUserId,
+    callState,
+    cleanupCall,
+    flushIncomingCandidates,
+    handleGroupSignal,
+    handleIncomingDirectCallPayload,
+    handleIncomingGroupCallPayload,
+    reconcileGroupPeers,
+    showNotice,
+    startTimer,
+    stopRingtone,
+  ]);
 
   // Cleanly end active call if browser tab closes
   useEffect(() => {
     const handleUnload = () => {
-      const activeId = callIdRef.current;
-      if (activeId && callStateRef.current !== 'idle') {
-        const token = localStorage.getItem('token');
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-        try {
-          fetch(`${apiUrl}/calls/end`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify({ callId: activeId, duration: callDurationRef.current }),
-            keepalive: true,
-          }).catch(() => {});
-        } catch {
-          // ignore
-        }
+      const token = localStorage.getItem('token');
+      const apiUrl = resolveProdSafeApiUrl();
+      if (callModeRef.current === 'direct' && callIdRef.current && callStateRef.current !== 'idle') {
+        fetch(`${apiUrl}/calls/end`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ callId: callIdRef.current, duration: callDurationRef.current }),
+          keepalive: true,
+        }).catch(() => {});
+      } else if (callModeRef.current === 'group' && groupRoomRef.current && callStateRef.current === 'connected') {
+        fetch(`${apiUrl}/calls/group/${groupRoomRef.current.roomId}/leave`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ endForAll: false }),
+          keepalive: true,
+        }).catch(() => {});
       }
     };
     window.addEventListener('beforeunload', handleUnload);
     return () => window.removeEventListener('beforeunload', handleUnload);
   }, []);
 
-  // Start outgoing call
+  // --- 1-TO-1 CALL ACTIONS ---
+
   const startCall = useCallback(
     async (target: CallUser, type: 'voice' | 'video') => {
       if (callStateRef.current !== 'idle') {
@@ -642,12 +1262,15 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       try {
+        callModeRef.current = 'direct';
         remoteUserRef.current = target;
         callTypeRef.current = type;
         callStateRef.current = 'calling';
         pendingOutgoingCandidatesRef.current = [];
         pendingIncomingCandidatesRef.current = [];
+        seenDirectIceKeysRef.current.clear();
 
+        setCallMode('direct');
         setRemoteUser(target);
         setCallType(type);
         setCallState('calling');
@@ -674,7 +1297,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         setStreamVersion((v) => v + 1);
 
-        // Create PeerConnection and wire handlers BEFORE setLocalDescription so no ICE candidates are lost
         const pc = await createPeerConnection(target._id);
         stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
@@ -693,7 +1315,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         callIdRef.current = res.callId;
         setCallId(res.callId);
 
-        // Flush any ICE candidates gathered while initiateCall was in flight
         if (pendingOutgoingCandidatesRef.current.length > 0) {
           const queued = [...pendingOutgoingCandidatesRef.current];
           pendingOutgoingCandidatesRef.current = [];
@@ -704,7 +1325,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         startRingtone('outgoing');
 
-        // Auto-cancel unanswered call after 45s (marks missed)
         ringTimeoutRef.current = setTimeout(async () => {
           if (callStateRef.current === 'calling' && callIdRef.current === res.callId) {
             const activeId = callIdRef.current;
@@ -731,8 +1351,12 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [cleanupCall, createPeerConnection, detectCameras, showNotice, startRingtone]
   );
 
-  // Accept incoming call
   const acceptIncomingCall = useCallback(async () => {
+    if (callModeRef.current === 'group' && groupRoomRef.current) {
+      await joinGroupCall(groupRoomRef.current.roomId);
+      return;
+    }
+
     const activeCallId = callIdRef.current;
     const caller = remoteUserRef.current;
     const type = callTypeRef.current;
@@ -745,6 +1369,8 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     stopRingtone();
+    cancelNativeCallNotification(activeCallId).catch(() => {});
+    dismissServiceWorkerCallNotification(activeCallId).catch(() => {});
     callStateRef.current = 'connecting';
     setCallState('connecting');
 
@@ -778,10 +1404,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const acceptRes = await callService.acceptCall(activeCallId, answer);
 
-      // Drain any caller ICE candidates buffered on the backend before we accepted
       if (acceptRes?.remoteCandidates && Array.isArray(acceptRes.remoteCandidates)) {
         for (const c of acceptRes.remoteCandidates) {
-          pendingIncomingCandidatesRef.current.push(c);
+          const key = JSON.stringify(c);
+          if (!seenDirectIceKeysRef.current.has(key)) {
+            seenDirectIceKeysRef.current.add(key);
+            pendingIncomingCandidatesRef.current.push(c);
+          }
         }
       }
       await flushIncomingCandidates(pc);
@@ -803,39 +1432,240 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [cleanupCall, createPeerConnection, detectCameras, flushIncomingCandidates, showNotice, startTimer, stopRingtone]);
 
-  // Auto-answer if opened via notification deep link with action=answer
+  // --- MULTI-PARTICIPANT GROUP CALL ACTIONS ---
+
+  const startGroupCall = useCallback(
+    async (params: {
+      participantIds?: string[];
+      communityId?: string;
+      callType: 'voice' | 'video';
+      title?: string;
+    }) => {
+      if (callStateRef.current !== 'idle') {
+        showNotice('You are already in a call.');
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showNotice('Microphone/camera access requires HTTPS or localhost.');
+        return;
+      }
+
+      try {
+        callModeRef.current = 'group';
+        callTypeRef.current = params.callType;
+        callStateRef.current = 'connecting';
+        setCallMode('group');
+        setCallType(params.callType);
+        setCallState('connecting');
+        setIsMuted(false);
+        setIsVideoDisabled(params.callType !== 'video');
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video:
+            params.callType === 'video'
+              ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
+              : false,
+        });
+
+        localStreamRef.current = stream;
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          currentVideoDeviceIdRef.current = videoTrack.getSettings().deviceId || null;
+          detectCameras();
+        }
+        setStreamVersion((v) => v + 1);
+
+        const room = await callService.startGroupCall(params);
+        groupRoomRef.current = room;
+        groupLastSyncIsoRef.current = '';
+        callStateRef.current = 'connected';
+
+        setGroupRoom(room);
+        setGroupParticipants(room.participants || []);
+        setCallState('connected');
+        startTimer();
+        await reconcileGroupPeers(room.roomId, room.participants || []);
+      } catch (err: any) {
+        console.error('[GroupCall] Failed starting group call:', err);
+        const msg =
+          err?.response?.data?.message ||
+          (err?.name === 'NotAllowedError'
+            ? 'Microphone or camera permission denied.'
+            : 'Could not start group call.');
+        cleanupCall();
+        showNotice(msg);
+      }
+    },
+    [cleanupCall, detectCameras, reconcileGroupPeers, showNotice, startTimer]
+  );
+
+  const joinGroupCall = useCallback(
+    async (roomId: string) => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showNotice('Microphone/camera access requires HTTPS or localhost.');
+        return;
+      }
+
+      stopRingtone();
+      cancelNativeCallNotification(roomId).catch(() => {});
+      dismissServiceWorkerCallNotification(roomId).catch(() => {});
+
+      try {
+        callModeRef.current = 'group';
+        callStateRef.current = 'connecting';
+        setCallMode('group');
+        setCallState('connecting');
+
+        const joined = await callService.joinGroupCall(roomId);
+        const resolvedType: 'voice' | 'video' = joined.callType === 'video' ? 'video' : 'voice';
+        callTypeRef.current = resolvedType;
+        setCallType(resolvedType);
+        setIsMuted(false);
+        setIsVideoDisabled(resolvedType !== 'video');
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video:
+            resolvedType === 'video'
+              ? { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 } }
+              : false,
+        });
+
+        localStreamRef.current = stream;
+        const videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+          currentVideoDeviceIdRef.current = videoTrack.getSettings().deviceId || null;
+          detectCameras();
+        }
+        setStreamVersion((v) => v + 1);
+
+        groupRoomRef.current = joined;
+        groupLastSyncIsoRef.current = '';
+        callStateRef.current = 'connected';
+
+        setGroupRoom(joined);
+        setGroupParticipants(joined.participants || []);
+        setCallState('connected');
+        startTimer();
+        await reconcileGroupPeers(joined.roomId, joined.participants || []);
+      } catch (err: any) {
+        console.error('[GroupCall] Failed joining group call:', err);
+        cleanupCall();
+        showNotice(err?.response?.data?.message || 'Could not join group call.');
+      }
+    },
+    [cleanupCall, detectCameras, reconcileGroupPeers, showNotice, startTimer, stopRingtone]
+  );
+
+  const declineGroupCall = useCallback(
+    async (targetRoomId?: string) => {
+      const rid = targetRoomId || groupRoomRef.current?.roomId;
+      if (rid) dismissedIncomingIdsRef.current.add(rid);
+      cleanupCall();
+      if (rid) {
+        await callService.declineGroupCall(rid).catch(() => {});
+      }
+    },
+    [cleanupCall]
+  );
+
+  const leaveGroupCall = useCallback(
+    async (endForAll = false) => {
+      const rid = groupRoomRef.current?.roomId;
+      if (rid) dismissedIncomingIdsRef.current.add(rid);
+      cleanupCall();
+      if (rid) {
+        await callService.leaveGroupCall(rid, endForAll).catch(() => {});
+      }
+    },
+    [cleanupCall]
+  );
+
+  // Deep-link auto-join from background/Android notification (?callId=...&action=answer OR ?groupRoomId=...&action=join)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!isAuthenticated || typeof window === 'undefined') return;
     const urlParams = new URLSearchParams(window.location.search);
     const action = urlParams.get('action');
     const paramCallId = urlParams.get('callId');
+    const paramGroupRoomId = urlParams.get('groupRoomId');
 
-    if (action === 'answer' && callState === 'incoming' && (!paramCallId || paramCallId === callId)) {
-      acceptIncomingCall();
+    if (action === 'join' && paramGroupRoomId && callState === 'idle') {
       window.history.replaceState({}, '', window.location.pathname);
+      joinGroupCall(paramGroupRoomId);
+      return;
     }
-  }, [callState, callId, acceptIncomingCall]);
 
-  // Reject incoming call
+    if (action === 'answer' && paramCallId) {
+      if (callState === 'incoming' && callId === paramCallId) {
+        window.history.replaceState({}, '', window.location.pathname);
+        acceptIncomingCall();
+      } else if (callState === 'idle') {
+        window.history.replaceState({}, '', window.location.pathname);
+        callService
+          .getCallState(paramCallId)
+          .then((res) => {
+            const c = res?.call;
+            if (c && c.status === 'ringing' && c.offer) {
+              handleIncomingDirectCallPayload({
+                callId: c._id,
+                callType: c.callType,
+                offer: c.offer,
+                caller: c.caller,
+                remoteCandidates: (c.iceCandidates || [])
+                  .filter((ic: any) => ic.senderId !== currentUserId)
+                  .map((ic: any) => ic.candidate),
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  }, [
+    isAuthenticated,
+    callState,
+    callId,
+    currentUserId,
+    acceptIncomingCall,
+    joinGroupCall,
+    handleIncomingDirectCallPayload,
+  ]);
+
   const rejectIncomingCall = useCallback(async () => {
+    if (callModeRef.current === 'group') {
+      await declineGroupCall();
+      return;
+    }
     const activeId = callIdRef.current;
+    if (activeId) dismissedIncomingIdsRef.current.add(activeId);
     cleanupCall();
     if (activeId) {
       await callService.rejectCall(activeId, 'declined').catch(() => {});
     }
-  }, [cleanupCall]);
+  }, [cleanupCall, declineGroupCall]);
 
-  // End active/outgoing call
   const endActiveCall = useCallback(async () => {
+    if (callModeRef.current === 'group') {
+      await leaveGroupCall(false);
+      return;
+    }
     const activeId = callIdRef.current;
     const duration = callDurationRef.current;
+    if (activeId) dismissedIncomingIdsRef.current.add(activeId);
     cleanupCall();
     if (activeId) {
       await callService.endCall(activeId, duration).catch(() => {});
     }
-  }, [cleanupCall]);
+  }, [cleanupCall, leaveGroupCall]);
 
-  // Toggle microphone mute/unmute
   const toggleMute = useCallback(() => {
     if (!localStreamRef.current) return;
     const audioTracks = localStreamRef.current.getAudioTracks();
@@ -845,9 +1675,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       t.enabled = !nextMuted;
     });
     setIsMuted(nextMuted);
+    if (callModeRef.current === 'group' && groupRoomRef.current) {
+      callService
+        .updateGroupCallMediaState(groupRoomRef.current.roomId, { isMuted: nextMuted })
+        .catch(() => {});
+    }
   }, [isMuted]);
 
-  // Toggle camera on/off
   const toggleVideo = useCallback(() => {
     if (!localStreamRef.current) return;
     const videoTracks = localStreamRef.current.getVideoTracks();
@@ -857,11 +1691,37 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       t.enabled = !nextDisabled;
     });
     setIsVideoDisabled(nextDisabled);
+    if (callModeRef.current === 'group' && groupRoomRef.current) {
+      callService
+        .updateGroupCallMediaState(groupRoomRef.current.roomId, { isVideoOff: nextDisabled })
+        .catch(() => {});
+    }
   }, [isVideoDisabled]);
 
-  // Switch between available cameras (front/back or multiple webcams)
+  // Speaker / audio output routing toggle (cycles setSinkId audiooutput devices where supported + adjusts output level)
+  const toggleSpeaker = useCallback(async () => {
+    const nextSpeaker = !isSpeakerOn;
+    setIsSpeakerOn(nextSpeaker);
+
+    try {
+      if (navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioOutputs = devices.filter((d) => d.kind === 'audiooutput' && d.deviceId);
+        if (audioOutputs.length > 1) {
+          const currentIdx = audioOutputs.findIndex((d) => d.deviceId === audioSinkId);
+          const nextDevice = audioOutputs[(currentIdx + 1) % audioOutputs.length];
+          if (nextDevice) {
+            setAudioSinkId(nextDevice.deviceId);
+          }
+        }
+      }
+    } catch {
+      // Graceful fallback using volume routing
+    }
+  }, [isSpeakerOn, audioSinkId]);
+
   const switchCamera = useCallback(async () => {
-    if (callTypeRef.current !== 'video' || !localStreamRef.current || !pcRef.current) return;
+    if (callTypeRef.current !== 'video' || !localStreamRef.current) return;
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoInputs = devices.filter((d) => d.kind === 'videoinput');
@@ -884,9 +1744,16 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       newVideoTrack.enabled = !isVideoDisabled;
 
-      const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
-      if (sender) {
-        await sender.replaceTrack(newVideoTrack);
+      // Replace track on 1-to-1 PeerConnection
+      if (pcRef.current) {
+        const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) await sender.replaceTrack(newVideoTrack);
+      }
+
+      // Replace track on ALL active Group Call Mesh PeerConnections
+      for (const pc of Array.from(groupPeersRef.current.values())) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) await sender.replaceTrack(newVideoTrack).catch(() => {});
       }
 
       const oldVideoTracks = localStreamRef.current.getVideoTracks();
@@ -912,6 +1779,17 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ? getMediaUrl(remoteUser.avatar)
     : getDefaultAvatar(remoteUser?.name);
 
+  const otherGroupParticipants = groupParticipants.filter(
+    (p) => p.userId !== currentUserId && (p.status === 'joined' || p.status === 'invited')
+  );
+  const joinedGroupCount = groupParticipants.filter((p) => p.status === 'joined').length;
+  const isGroupHost =
+    callMode === 'group' &&
+    Boolean(
+      groupRoom &&
+        (groupRoom.host?._id === currentUserId || groupRoom.hostId === currentUserId)
+    );
+
   return (
     <CallContext.Provider
       value={{
@@ -919,21 +1797,29 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         endActiveCall,
         acceptIncomingCall,
         rejectIncomingCall,
+        startGroupCall,
+        joinGroupCall,
+        declineGroupCall,
+        leaveGroupCall,
         toggleMute,
         toggleVideo,
+        toggleSpeaker,
         switchCamera,
         isInCall: callState !== 'idle',
+        callMode,
         callState,
         callType,
         callDuration,
         isMuted,
         isVideoDisabled,
+        isSpeakerOn,
         connectionState,
+        groupRoom,
       }}
     >
       {children}
 
-      {/* Hidden dedicated audio playback element for voice calls */}
+      {/* Hidden dedicated audio playback element for 1-to-1 voice calls */}
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" data-testid="remote-audio" />
 
       {/* Non-blocking Call Status Toast */}
@@ -954,17 +1840,22 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         </div>
       )}
 
-      {/* CALL MODAL OVERLAY */}
+      {/* CALL MODAL OVERLAY (1-to-1 Direct & Multi-Participant Group Calls) */}
       {callState !== 'idle' && (
         <div
           data-testid="call-overlay"
+          data-call-mode={callMode}
           data-call-state={callState}
           data-call-type={callType}
           data-connection-state={connectionState}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4"
         >
-          <div className="relative w-full max-w-lg max-h-[95dvh] overflow-hidden rounded-2xl sm:rounded-3xl bg-[#16171C] border border-zinc-800 shadow-2xl text-white">
-            {/* INCOMING CALL SCREEN */}
+          <div
+            className={`relative w-full ${
+              callMode === 'group' && callState === 'connected' ? 'max-w-4xl' : 'max-w-lg'
+            } max-h-[95dvh] overflow-hidden rounded-2xl sm:rounded-3xl bg-[#16171C] border border-zinc-800 shadow-2xl text-white`}
+          >
+            {/* INCOMING CALL SCREEN (Direct or Group) */}
             {callState === 'incoming' && (
               <div className="flex flex-col items-center justify-center p-8 text-center space-y-6">
                 <div className="relative">
@@ -980,10 +1871,14 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
                 <div>
                   <h3 className="text-2xl font-bold" data-testid="call-remote-name">
-                    {remoteUser?.name}
+                    {callMode === 'group' ? groupRoom?.title || 'Group Call' : remoteUser?.name}
                   </h3>
                   <p className="text-emerald-400 font-medium text-sm mt-1 animate-pulse">
-                    Incoming {callType === 'video' ? 'Video' : 'Audio'} Call...
+                    {callMode === 'group'
+                      ? `Incoming Group ${callType === 'video' ? 'Video' : 'Audio'} Call from ${
+                          groupRoom?.host?.name || 'Friend'
+                        }...`
+                      : `Incoming ${callType === 'video' ? 'Video' : 'Audio'} Call...`}
                   </p>
                 </div>
 
@@ -991,18 +1886,18 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   <button
                     onClick={rejectIncomingCall}
                     data-testid="call-reject-btn"
-                    className="flex flex-col items-center gap-2 group"
+                    className="flex flex-col items-center gap-2 group cursor-pointer"
                   >
                     <div className="h-16 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] flex items-center justify-center shadow-lg transition-transform active:scale-95">
                       <PhoneOff className="h-7 w-7 text-white" />
                     </div>
-                    <span className="text-xs text-zinc-400 group-hover:text-zinc-200">Reject</span>
+                    <span className="text-xs text-zinc-400 group-hover:text-zinc-200">Decline</span>
                   </button>
 
                   <button
                     onClick={acceptIncomingCall}
                     data-testid="call-accept-btn"
-                    className="flex flex-col items-center gap-2 group"
+                    className="flex flex-col items-center gap-2 group cursor-pointer"
                   >
                     <div className="h-16 w-16 rounded-full bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center shadow-lg transition-transform active:scale-95">
                       {callType === 'video' ? (
@@ -1011,7 +1906,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         <Phone className="h-7 w-7 text-white" />
                       )}
                     </div>
-                    <span className="text-xs text-zinc-400 group-hover:text-emerald-400">Accept</span>
+                    <span className="text-xs text-zinc-400 group-hover:text-emerald-400">
+                      {callMode === 'group' ? 'Join' : 'Accept'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1033,7 +1930,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
                 <div>
                   <h3 className="text-2xl font-bold" data-testid="call-remote-name">
-                    {remoteUser?.name}
+                    {callMode === 'group' ? groupRoom?.title || 'Starting Group Call' : remoteUser?.name}
                   </h3>
                   <p className="text-[#C77D84] font-medium text-sm mt-1 animate-pulse">
                     {callState === 'connecting'
@@ -1046,7 +1943,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   <button
                     onClick={endActiveCall}
                     data-testid="call-cancel-btn"
-                    className="flex flex-col items-center gap-2 group"
+                    className="flex flex-col items-center gap-2 group cursor-pointer"
                   >
                     <div className="h-16 w-16 rounded-full bg-[#A63D46] hover:bg-[#B64B54] flex items-center justify-center shadow-lg transition-transform active:scale-95">
                       <PhoneOff className="h-7 w-7 text-white" />
@@ -1059,89 +1956,183 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             {/* CONNECTED / ACTIVE CALL SCREEN */}
             {callState === 'connected' && (
-              <div className="relative flex flex-col h-[min(82dvh,540px)] sm:h-[500px]">
-                <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
-                  {callType === 'video' ? (
-                    <>
-                      {/* Remote Video Stream */}
-                      <video
-                        ref={remoteVideoRef}
-                        data-testid="remote-video"
-                        autoPlay
-                        playsInline
-                        className="w-full h-full object-cover"
-                      />
+              <div className="relative flex flex-col h-[min(86dvh,640px)]">
+                {/* GROUP CALL MULTI-PARTICIPANT GRID */}
+                {callMode === 'group' ? (
+                  <div className="relative flex-1 min-h-0 bg-[#0B0B0C] p-3 sm:p-4 overflow-y-auto flex flex-col gap-3">
+                    {/* Group Header Bar */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#141416] border border-[#2C2D31] px-3 py-1 text-xs font-bold text-white">
+                          <Users className="h-3.5 w-3.5 text-[#A63D46]" />
+                          <span className="truncate max-w-[200px]">{groupRoom?.title || 'Group Call'}</span>
+                        </span>
+                        <span
+                          data-testid="group-participant-count"
+                          className="rounded-full bg-[#A63D46]/15 border border-[#A63D46]/30 px-2.5 py-1 text-[11px] font-bold text-[#E5A3A9]"
+                        >
+                          {joinedGroupCount} joined
+                        </span>
+                      </div>
+                      <div className="bg-black/60 px-3 py-1 rounded-full border border-white/10 flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="text-xs font-mono font-medium" data-testid="call-duration">
+                          {formatTimer(callDuration)}
+                        </span>
+                      </div>
+                    </div>
 
-                      {/* Local Video Picture-in-Picture */}
-                      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 w-24 h-32 sm:w-32 sm:h-44 rounded-xl sm:rounded-2xl overflow-hidden border border-white/20 bg-zinc-900 shadow-xl">
+                    {/* Multi-Participant Media Grid (Local + All Remote Peers) */}
+                    <div
+                      data-testid="group-call-grid"
+                      data-stream-tick={groupStreamTick}
+                      className={`grid flex-1 gap-3 ${
+                        otherGroupParticipants.length <= 1
+                          ? 'grid-cols-1 sm:grid-cols-2'
+                          : otherGroupParticipants.length === 2
+                          ? 'grid-cols-1 sm:grid-cols-3'
+                          : 'grid-cols-2 sm:grid-cols-3'
+                      }`}
+                    >
+                      {/* Local Participant Tile */}
+                      <div
+                        data-testid="group-local-tile"
+                        className="relative rounded-2xl overflow-hidden bg-[#141416] border border-[#A63D46]/50 flex items-center justify-center min-h-[160px] sm:min-h-[210px]"
+                      >
                         <video
                           ref={localVideoRef}
                           data-testid="local-video"
                           autoPlay
                           playsInline
                           muted
-                          className={`w-full h-full object-cover ${isVideoDisabled ? 'hidden' : ''}`}
+                          className={`w-full h-full object-cover ${
+                            callType === 'video' && !isVideoDisabled ? '' : 'hidden'
+                          }`}
                         />
-                        {isVideoDisabled && (
-                          <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-800 text-xs text-zinc-400 gap-1">
-                            <VideoOff className="h-5 w-5" />
-                            <span>Camera Off</span>
+                        {(callType !== 'video' || isVideoDisabled) && (
+                          <div className="flex flex-col items-center justify-center gap-2 p-4">
+                            <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-full overflow-hidden border-2 border-[#A63D46] bg-[#2E3036]">
+                              <img
+                                src={getMediaUrl(user?.avatar) || getDefaultAvatar(user?.name || 'You')}
+                                alt={user?.name || 'You'}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                            <span className="text-xs font-bold text-white">You</span>
+                            {callType === 'video' && isVideoDisabled && (
+                              <span className="text-[10px] text-[#8A8D93]">Camera Off</span>
+                            )}
                           </div>
                         )}
+                        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
+                          <span className="px-2.5 py-1 rounded-lg bg-black/65 text-[11px] font-semibold text-white">
+                            You {isGroupHost ? '(Host)' : ''}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {isMuted && (
+                              <span className="h-6 w-6 rounded-full bg-[#A63D46]/90 text-white flex items-center justify-center">
+                                <MicOff className="h-3 w-3" />
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </>
-                  ) : (
-                    /* Audio Call Layout */
-                    <div className="flex flex-col items-center justify-center space-y-4">
-                      <div className="h-28 w-28 rounded-full overflow-hidden border-2 border-[#A63D46]/60 bg-[#2E3036] flex items-center justify-center shadow-2xl">
-                        <img
-                          src={remoteAvatarUrl}
-                          alt={remoteUser?.name || 'User'}
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <h4 className="text-xl font-bold" data-testid="call-remote-name">
-                        {remoteUser?.name}
-                      </h4>
-                      <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-                        {connectionState === 'disconnected' ? (
-                          <>
-                            <WifiOff className="h-3.5 w-3.5 text-amber-400" />
-                            <span className="text-amber-300">Reconnecting...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="h-3.5 w-3.5 animate-pulse" />
-                            <span>Audio Connected</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  )}
 
-                  {/* Top-left duration pill */}
-                  <div className="absolute top-4 left-4 bg-black/50 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10 flex items-center gap-2">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        connectionState === 'disconnected'
-                          ? 'bg-amber-400 animate-ping'
-                          : 'bg-emerald-500 animate-pulse'
-                      }`}
-                    />
-                    <span className="text-xs font-mono font-medium" data-testid="call-duration">
-                      {formatTimer(callDuration)}
-                    </span>
+                      {/* Remote Peer Tiles */}
+                      {otherGroupParticipants.map((p) => (
+                        <RemotePeerTile
+                          key={p.userId}
+                          participant={p}
+                          stream={groupRemoteStreamsRef.current.get(p.userId)}
+                          callType={callType}
+                          isSpeakerOn={isSpeakerOn}
+                          sinkId={audioSinkId}
+                        />
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  /* 1-TO-1 DIRECT AUDIO / VIDEO CALL VIEW */
+                  <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+                    {callType === 'video' ? (
+                      <>
+                        <video
+                          ref={remoteVideoRef}
+                          data-testid="remote-video"
+                          autoPlay
+                          playsInline
+                          className="w-full h-full object-cover"
+                        />
+
+                        <div className="absolute top-3 right-3 sm:top-4 sm:right-4 w-24 h-32 sm:w-32 sm:h-44 rounded-xl sm:rounded-2xl overflow-hidden border border-white/20 bg-zinc-900 shadow-xl">
+                          <video
+                            ref={localVideoRef}
+                            data-testid="local-video"
+                            autoPlay
+                            playsInline
+                            muted
+                            className={`w-full h-full object-cover ${isVideoDisabled ? 'hidden' : ''}`}
+                          />
+                          {isVideoDisabled && (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-zinc-800 text-xs text-zinc-400 gap-1">
+                              <VideoOff className="h-5 w-5" />
+                              <span>Camera Off</span>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center space-y-4">
+                        <div className="h-28 w-28 rounded-full overflow-hidden border-2 border-[#A63D46]/60 bg-[#2E3036] flex items-center justify-center shadow-2xl">
+                          <img
+                            src={remoteAvatarUrl}
+                            alt={remoteUser?.name || 'User'}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <h4 className="text-xl font-bold" data-testid="call-remote-name">
+                          {remoteUser?.name}
+                        </h4>
+                        <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
+                          {connectionState === 'disconnected' ? (
+                            <>
+                              <WifiOff className="h-3.5 w-3.5 text-amber-400" />
+                              <span className="text-amber-300">Reconnecting...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3.5 w-3.5 animate-pulse" />
+                              <span>{isSpeakerOn ? 'Speaker Audio Connected' : 'Earpiece Audio Connected'}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Top-left duration pill */}
+                    <div className="absolute top-4 left-4 bg-black/50 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10 flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          connectionState === 'disconnected'
+                            ? 'bg-amber-400 animate-ping'
+                            : 'bg-emerald-500 animate-pulse'
+                        }`}
+                      />
+                      <span className="text-xs font-mono font-medium" data-testid="call-duration">
+                        {formatTimer(callDuration)}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* BOTTOM CONTROLS BAR */}
-                <div className="bg-[#16171C] border-t border-zinc-800 p-3 sm:p-4 flex items-center justify-center gap-3 sm:gap-5 flex-wrap shrink-0">
+                <div className="bg-[#16171C] border-t border-zinc-800 p-3 sm:p-4 flex items-center justify-center gap-3 sm:gap-4 flex-wrap shrink-0">
                   {/* Mic mute/unmute */}
                   <button
                     onClick={toggleMute}
                     data-testid="call-mute-btn"
                     title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-                    className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 ${
+                    className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
                       isMuted
                         ? 'bg-[#A63D46]/20 border-[#A63D46]/50 text-[#D48A90]'
                         : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
@@ -1150,13 +2141,27 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
                   </button>
 
+                  {/* Speaker / Audio Output Routing */}
+                  <button
+                    onClick={toggleSpeaker}
+                    data-testid="call-speaker-btn"
+                    title={isSpeakerOn ? 'Switch audio output (Speaker On)' : 'Switch audio output (Speaker Off)'}
+                    className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
+                      isSpeakerOn
+                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                        : 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700'
+                    }`}
+                  >
+                    {isSpeakerOn ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+                  </button>
+
                   {/* Camera toggle (video call) */}
                   {callType === 'video' && (
                     <button
                       onClick={toggleVideo}
                       data-testid="call-video-btn"
                       title={isVideoDisabled ? 'Turn camera on' : 'Turn camera off'}
-                      className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 ${
+                      className={`h-12 w-12 rounded-full flex items-center justify-center border transition active:scale-95 cursor-pointer ${
                         isVideoDisabled
                           ? 'bg-[#A63D46]/20 border-[#A63D46]/50 text-[#D48A90]'
                           : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
@@ -1166,27 +2171,39 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                     </button>
                   )}
 
-                  {/* Switch Camera (video call when multiple cameras or mobile supported) */}
+                  {/* Switch Camera (front/back) */}
                   {callType === 'video' && canSwitchCamera && (
                     <button
                       onClick={switchCamera}
                       data-testid="call-switch-camera-btn"
                       title="Switch camera"
-                      className="h-12 w-12 rounded-full flex items-center justify-center border bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700 transition active:scale-95"
+                      className="h-12 w-12 rounded-full flex items-center justify-center border bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700 transition active:scale-95 cursor-pointer"
                     >
                       <SwitchCamera className="h-5 w-5" />
                     </button>
                   )}
 
-                  {/* End Call */}
+                  {/* Leave / End Call */}
                   <button
                     onClick={endActiveCall}
                     data-testid="call-end-btn"
-                    title="End call"
-                    className="h-14 w-14 rounded-full bg-[#A63D46] hover:bg-[#B64B54] text-white flex items-center justify-center shadow-lg transition-transform active:scale-95"
+                    title={callMode === 'group' ? 'Leave group call' : 'End call'}
+                    className="h-14 w-14 rounded-full bg-[#A63D46] hover:bg-[#B64B54] text-white flex items-center justify-center shadow-lg transition-transform active:scale-95 cursor-pointer"
                   >
                     <PhoneOff className="h-6 w-6" />
                   </button>
+
+                  {/* End Call for All (Group Call Host Only) */}
+                  {callMode === 'group' && isGroupHost && (
+                    <button
+                      onClick={() => leaveGroupCall(true)}
+                      data-testid="group-end-all-btn"
+                      title="End group call for everyone"
+                      className="px-3.5 py-2.5 rounded-xl bg-[#A63D46]/20 border border-[#A63D46]/50 hover:bg-[#A63D46] text-xs font-bold text-[#E5A3A9] hover:text-white transition cursor-pointer"
+                    >
+                      End All
+                    </button>
+                  )}
                 </div>
               </div>
             )}

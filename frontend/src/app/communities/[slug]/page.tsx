@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
+import { useCall } from '../../../context/CallContext';
 import { Navbar } from '../../../components/Navbar';
 import { Sidebar } from '../../../components/Sidebar';
 import LoadingScreen from '../../../components/LoadingScreen';
@@ -52,6 +53,8 @@ import {
   Lock,
   Sparkles,
   Star,
+  Phone,
+  Video,
 } from 'lucide-react';
 
 const EMOJI_LIST = ['❤️', '👍', '🔥', '👏', '🎉', '💡', '🙌', '💪'];
@@ -99,6 +102,7 @@ function normalizePostsResponse(response: any): CommunityPost[] {
 
 function CommunityHubContent() {
   const { user, isAuthenticated, isLoading } = useAuth();
+  const { startGroupCall } = useCall();
   const router = useRouter();
   const params = useParams();
   const slug = params?.slug as string;
@@ -622,6 +626,43 @@ function CommunityHubContent() {
             >
               <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" />
             </Link>
+
+            {community.isMember && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="huddle-group-audio-call-btn"
+                  onClick={() =>
+                    startGroupCall({
+                      communityId: community._id,
+                      callType: 'voice',
+                      title: `${community.name} Audio Call`,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] text-xs font-bold text-white transition cursor-pointer"
+                  title="Start Huddle Group Audio Call"
+                >
+                  <Phone className="h-3.5 w-3.5 text-[#A63D46]" />
+                  <span className="hidden sm:inline">Group Audio</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="huddle-group-video-call-btn"
+                  onClick={() =>
+                    startGroupCall({
+                      communityId: community._id,
+                      callType: 'video',
+                      title: `${community.name} Video Call`,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-xs font-bold text-white transition cursor-pointer"
+                  title="Start Huddle Group Video Call"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Group Video</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* HUDDLE HEADER CARD */}

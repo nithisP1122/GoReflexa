@@ -292,10 +292,17 @@ export const setupPushNotificationListeners = (router?: any): void => {
     };
 
     if (notificationType === 'incoming_call' || notificationType === 'voice_call' || notificationType === 'video_call') {
+      const isGroup = data.isGroupCall === 'true' || Boolean(data.roomId);
+      const roomId = data.roomId || callId;
       if (action.actionId === 'reject' || action.actionId === 'REJECT') {
-        if (callId) {
+        if (isGroup && roomId) {
+          api.post(`/calls/group/${roomId}/decline`, {}).catch(() => {});
+        } else if (callId) {
           api.post('/calls/reject', { callId, reason: 'declined' }).catch(() => {});
         }
+        cancelNativeCallNotification(roomId || callId).catch(() => {});
+      } else if (isGroup && roomId) {
+        navigateTo(`/messages?groupRoomId=${roomId}&action=join`);
       } else {
         navigateTo(`/messages?callId=${callId}&action=answer`);
       }
@@ -727,10 +734,17 @@ export const setupNotificationTapListener = (
     const extra = notificationAction.notification?.extra;
 
     if (extra?.type === 'incoming_call') {
+      const isGroup = extra?.isGroupCall === true || extra?.isGroupCall === 'true' || Boolean(extra?.roomId);
+      const roomId = extra?.roomId || extra?.callId;
       if (notificationAction.actionId === 'REJECT') {
-        if (extra?.callId) {
+        if (isGroup && roomId) {
+          api.post(`/calls/group/${roomId}/decline`, {}).catch(() => {});
+        } else if (extra?.callId) {
           api.post('/calls/reject', { callId: extra.callId, reason: 'declined' }).catch(() => {});
         }
+        cancelNativeCallNotification(roomId || extra?.callId).catch(() => {});
+      } else if (isGroup && roomId) {
+        router.push(`/messages?groupRoomId=${roomId}&action=join`);
       } else {
         router.push(`/messages?callId=${extra.callId}&action=answer`);
       }
@@ -774,22 +788,31 @@ export const scheduleNativeCallNotification = async (params: {
   callerName: string;
   callType: 'voice' | 'video';
   callerAvatar?: string;
+  isGroupCall?: boolean;
+  roomId?: string;
 }): Promise<void> => {
   if (!isNativeNotificationSupported()) return;
-  const numId = Math.abs(parseInt(params.callId.slice(-6), 16) || 999000);
+  const numId = Math.abs(parseInt((params.roomId || params.callId).slice(-6), 16) || 999000);
   try {
     await LocalNotifications.schedule({
       notifications: [
         {
           id: numId,
-          title: `Incoming ${params.callType === 'video' ? 'Video' : 'Voice'} Call`,
+          title: params.isGroupCall
+            ? `Incoming Group ${params.callType === 'video' ? 'Video' : 'Audio'} Call`
+            : `Incoming ${params.callType === 'video' ? 'Video' : 'Voice'} Call`,
           body: `${params.callerName} is calling you...`,
           channelId: params.callType === 'video' ? CHANNEL_ID_VIDEO_CALLS : CHANNEL_ID_CALLS,
           actionTypeId: 'CALL_ACTION',
+          ongoing: true,
+          autoCancel: false,
           extra: {
             callId: params.callId,
+            roomId: params.roomId || '',
+            isGroupCall: Boolean(params.isGroupCall),
             callType: params.callType,
             callerName: params.callerName,
+            callerAvatar: params.callerAvatar || '',
             type: 'incoming_call',
           },
           schedule: { at: new Date(Date.now() + 50) },
@@ -798,6 +821,33 @@ export const scheduleNativeCallNotification = async (params: {
     });
   } catch (err) {
     console.warn('[GoReflexa Notifications] scheduleNativeCallNotification:', err);
+  }
+};
+
+/**
+ * Dismisses any active native Android call notification once answered, declined, ended, or timed out.
+ */
+export const cancelNativeCallNotification = async (callOrRoomId?: string | null): Promise<void> => {
+  if (!callOrRoomId) return;
+  const numId = Math.abs(parseInt(callOrRoomId.slice(-6), 16) || 999000);
+  if (isNativeNotificationSupported()) {
+    try {
+      await LocalNotifications.cancel({ notifications: [{ id: numId }] });
+      await LocalNotifications.removeDeliveredNotifications({
+        notifications: [{ id: numId, title: '', body: '' }],
+      }).catch(() => {});
+    } catch {}
+  }
+  if (isNativePushSupported()) {
+    try {
+      const delivered = await PushNotifications.getDeliveredNotifications();
+      const matching = (delivered?.notifications || []).filter(
+        (n) => n.data?.callId === callOrRoomId || n.data?.roomId === callOrRoomId
+      );
+      if (matching.length > 0) {
+        await PushNotifications.removeDeliveredNotifications({ notifications: matching });
+      }
+    } catch {}
   }
 };
 

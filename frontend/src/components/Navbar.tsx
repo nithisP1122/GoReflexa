@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useAuth } from '../context/AuthContext';
 import { Bell, Award, Menu, X, User as UserIcon, LogOut, Sparkles, Settings } from 'lucide-react';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
-import { ThemeToggle } from './ThemeToggle';
 import { BrandLogo } from './BrandLogo';
 import api from '../services/api';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
@@ -113,9 +112,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
             <span className="sm:hidden text-[10px] text-[#8A8D93]">HP</span>
           </div>
 
-          {/* Theme Toggle in Header */}
-          <ThemeToggle variant="icon" />
-
           {/* Notifications Link */}
           <Link
             href="/notifications"
@@ -188,7 +184,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
                     className="flex items-center space-x-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#8A8D93] hover:bg-[#1A1A1D] hover:text-white transition"
                   >
                     <Settings className="h-4 w-4 text-[#5A5D64]" />
-                    <span>Settings &amp; Theme</span>
+                    <span>Settings</span>
                   </Link>
                 </div>
 
@@ -207,7 +203,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
         </div>
       ) : (
         <div className="flex items-center space-x-3">
-          <ThemeToggle variant="icon" />
           <Link
             href="/login"
             className="rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-[#8A8D93] hover:text-white hover:bg-[#1A1A1D] transition"

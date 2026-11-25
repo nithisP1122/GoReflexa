@@ -4,7 +4,6 @@ import React from 'react';
 import Link from 'next/link';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { Menu, X, ExternalLink } from 'lucide-react';
-import { ThemeToggle } from './ThemeToggle';
 import { BrandLogo } from './BrandLogo';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
 
@@ -35,9 +34,6 @@ export const AdminNavbar: React.FC<AdminNavbarProps> = ({ onMenuToggle, isSideba
 
       {/* Admin Profile & Actions */}
       <div className="flex items-center space-x-3 sm:space-x-4">
-        {/* Admin Theme Toggle */}
-        <ThemeToggle variant="icon" />
-
         {isAuthenticated && admin ? (
           <>
             <a

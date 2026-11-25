@@ -6,6 +6,30 @@ export interface IceConfigResponse {
   iceCandidatePoolSize?: number;
 }
 
+export interface GroupCallParticipant {
+  userId: string;
+  name: string;
+  username: string;
+  avatar?: string;
+  status: 'invited' | 'joined' | 'left' | 'declined';
+  isMuted: boolean;
+  isVideoOff: boolean;
+  joinedAt?: string | null;
+  leftAt?: string | null;
+}
+
+export interface GroupCallRoom {
+  roomId: string;
+  title: string;
+  callType: 'voice' | 'video';
+  status?: 'active' | 'ended';
+  communityId?: string | null;
+  host?: { _id: string; name: string; username?: string; avatar?: string } | null;
+  hostId?: string;
+  participants: GroupCallParticipant[];
+  startedAt?: string;
+}
+
 export const callService = {
   async getIceConfig(): Promise<IceConfigResponse> {
     try {
@@ -23,6 +47,13 @@ export const callService = {
         iceCandidatePoolSize: 4,
       };
     }
+  },
+
+  async getIncomingCalls(): Promise<{ incomingCall: any | null }> {
+    const res = await api.get('/calls/incoming', {
+      headers: { 'x-skip-cache': 'true' },
+    });
+    return res.data.data;
   },
 
   async initiateCall(
@@ -114,6 +145,75 @@ export const callService = {
     const res = await api.get('/calls/history', {
       params: { page, limit },
     });
+    return res.data.data;
+  },
+
+  // --- Multi-Participant Group Audio/Video Calls ---
+
+  async startGroupCall(params: {
+    participantIds?: string[];
+    communityId?: string;
+    callType: 'voice' | 'video';
+    title?: string;
+  }): Promise<GroupCallRoom> {
+    const res = await api.post('/calls/group/start', params);
+    return res.data.data;
+  },
+
+  async getActiveGroupCalls(): Promise<{ groupCalls: GroupCallRoom[] }> {
+    const res = await api.get('/calls/group/active', {
+      headers: { 'x-skip-cache': 'true' },
+    });
+    return res.data.data;
+  },
+
+  async joinGroupCall(roomId: string): Promise<GroupCallRoom & { serverTime?: string }> {
+    const res = await api.post(`/calls/group/${roomId}/join`);
+    return res.data.data;
+  },
+
+  async declineGroupCall(roomId: string): Promise<any> {
+    const res = await api.post(`/calls/group/${roomId}/decline`);
+    return res.data;
+  },
+
+  async sendGroupCallSignal(
+    roomId: string,
+    targetUserId: string,
+    type: 'offer' | 'answer' | 'ice',
+    payload: any
+  ): Promise<any> {
+    const cleanPayload =
+      type === 'ice' && payload && typeof payload.toJSON === 'function' ? payload.toJSON() : payload;
+    const res = await api.post(`/calls/group/${roomId}/signal`, {
+      targetUserId,
+      type,
+      payload: cleanPayload,
+    });
+    return res.data;
+  },
+
+  async getGroupCallState(
+    roomId: string,
+    since?: string
+  ): Promise<GroupCallRoom & { signals: any[]; serverTime: string }> {
+    const res = await api.get(`/calls/group/${roomId}/state`, {
+      params: since ? { since } : undefined,
+      headers: { 'x-skip-cache': 'true' },
+    });
+    return res.data.data;
+  },
+
+  async updateGroupCallMediaState(
+    roomId: string,
+    state: { isMuted?: boolean; isVideoOff?: boolean }
+  ): Promise<any> {
+    const res = await api.patch(`/calls/group/${roomId}/media-state`, state);
+    return res.data.data;
+  },
+
+  async leaveGroupCall(roomId: string, endForAll = false): Promise<any> {
+    const res = await api.post(`/calls/group/${roomId}/leave`, { endForAll });
     return res.data.data;
   },
 };

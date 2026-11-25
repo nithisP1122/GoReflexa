@@ -13,9 +13,8 @@ import {
   Image as ImageIcon,
   Video as VideoIcon,
   StickyNote,
-  Trash2,
 } from 'lucide-react';
-import { socialService, Post, FeedNoteItem } from '../../services/socialService';
+import { socialService, Post } from '../../services/socialService';
 import { habitService } from '../../services/habitService';
 import { Habit } from '../../types';
 import { ImageCropperModal } from '../common/ImageCropperModal';
@@ -27,9 +26,6 @@ interface CreatePostModalProps {
   onClose: () => void;
   onPostCreated: (newPost: Post) => void;
   initialPostType?: CreatePostType;
-  existingNote?: FeedNoteItem | null;
-  onNoteSaved?: (note: FeedNoteItem) => void;
-  onNoteDeleted?: (noteId: string) => void;
 }
 
 const NOTE_MOOD_OPTIONS = ['', '🔥', '💪', '🎯', '✨', '📚', '🧘', '🚀'];
@@ -45,16 +41,12 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   onClose,
   onPostCreated,
   initialPostType = 'photo',
-  existingNote = null,
-  onNoteSaved,
-  onNoteDeleted,
 }) => {
   const [postType, setPostType] = useState<CreatePostType>(initialPostType);
   const [mediaEntries, setMediaEntries] = useState<MediaEntry[]>([]);
   const [caption, setCaption] = useState('');
   const [noteText, setNoteText] = useState('');
   const [noteMood, setNoteMood] = useState('');
-  const [deletingNote, setDeletingNote] = useState(false);
   const [location, setLocation] = useState('');
   const [selectedHabitId, setSelectedHabitId] = useState<string>('');
   const [userHabits, setUserHabits] = useState<Habit[]>([]);
@@ -74,8 +66,6 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setPostType(initialPostType);
-      setNoteText(existingNote?.text || '');
-      setNoteMood(existingNote?.mood || '');
       setError(null);
       habitService
         .getMyHabits()
@@ -86,7 +76,7 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
         })
         .catch(() => {});
     }
-  }, [isOpen, initialPostType, existingNote]);
+  }, [isOpen, initialPostType]);
 
   // Open cropper automatically for queued newly selected images
   useEffect(() => {
@@ -116,21 +106,6 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
     }
     setError(null);
     setPostType(nextType);
-  };
-
-  const handleDeleteExistingNote = async () => {
-    if (!existingNote) return;
-    try {
-      setDeletingNote(true);
-      setError(null);
-      await socialService.deleteNote(existingNote._id);
-      onNoteDeleted?.(existingNote._id);
-      handleClose();
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Failed to delete note');
-    } finally {
-      setDeletingNote(false);
-    }
   };
 
   const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -216,13 +191,19 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
       try {
         setIsSubmitting(true);
         setError(null);
-        const res = await socialService.createNote(trimmed, noteMood);
-        if (res.success && res.data?.note) {
-          onNoteSaved?.(res.data.note);
+        const finalCaption = noteMood ? `${noteMood} ${trimmed}` : trimmed;
+        const formData = new FormData();
+        formData.append('postType', 'note');
+        formData.append('caption', finalCaption);
+        if (location) formData.append('location', location.trim());
+        if (selectedHabitId) formData.append('habitRef', selectedHabitId);
+        const res = await socialService.createPost(formData);
+        if (res.success && res.data?.post) {
+          onPostCreated(res.data.post);
           handleClose();
         }
       } catch (err: any) {
-        setError(err.response?.data?.message || err.message || 'Failed to post note');
+        setError(err.response?.data?.message || err.message || 'Failed to publish note');
       } finally {
         setIsSubmitting(false);
       }
@@ -369,23 +350,23 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             {postType === 'note' ? (
               <>
-                {/* Note Editor (appears in Social Feed Notes section for 24h, friends only, never in Profile gallery) */}
+                {/* Permanent Friends-Only Note Editor */}
                 <div>
                   <label className="block text-xs font-bold text-white mb-1.5">
-                    Share a 24-hour Note with your friends
+                    Write a Note for your friends
                   </label>
                   <textarea
-                    rows={4}
+                    rows={5}
                     value={noteText}
                     onChange={(e) => setNoteText(e.target.value)}
                     data-testid="create-note-textarea"
-                    placeholder="Write a quick thought, habit check-in, or status update for your friends..."
+                    placeholder="Share a thought, reflection, habit milestone, or update with your accepted friends..."
                     className="w-full px-3.5 py-2.5 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] text-sm text-white placeholder-[#8A8D93] focus:outline-none focus:ring-1 focus:ring-[#A63D46] focus:border-[#A63D46]"
-                    maxLength={120}
+                    maxLength={2200}
                   />
                   <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#8A8D93]">
-                    <span>Appears in the Social Feed Notes section (expires in 24h)</span>
-                    <span className="font-mono">{noteText.length}/120</span>
+                    <span>Publishes permanently to your friends-only Social Feed</span>
+                    <span className="font-mono">{noteText.length}/2200</span>
                   </div>
                 </div>
 
@@ -415,25 +396,11 @@ export const CreatePostModal: React.FC<CreatePostModalProps> = ({
                 {/* Friends-only informational note */}
                 <div className="flex items-center gap-2 rounded-xl bg-[#0B0B0C] border border-[#2C2D31] px-3 py-2 text-[11px] text-[#8A8D93]">
                   <Users className="h-3.5 w-3.5 text-[#A63D46] shrink-0" />
-                  <span>Notes are visible to accepted friends only and never appear in your Profile media gallery.</span>
+                  <span>Automatically visible to your accepted friends only.</span>
                 </div>
 
                 {/* Note Footer Actions */}
-                <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#2C2D31]">
-                  {existingNote ? (
-                    <button
-                      type="button"
-                      onClick={handleDeleteExistingNote}
-                      disabled={deletingNote || isSubmitting}
-                      data-testid="delete-note-btn"
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] hover:border-[#A63D46] text-xs font-semibold text-[#E5A3A9] transition cursor-pointer disabled:opacity-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{deletingNote ? 'Deleting...' : 'Delete Note'}</span>
-                    </button>
-                  ) : (
-                    <div />
-                  )}
+                <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#2C2D31]">
                   <div className="flex items-center space-x-2">
                     <button
                       type="button"

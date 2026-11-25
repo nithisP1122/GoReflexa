@@ -72,7 +72,7 @@ function MessagesContent() {
   const targetConvParam = searchParams.get('conversationId');
   const targetMsgParam = searchParams.get('messageId');
 
-  const { startCall } = useCall();
+  const { startCall, startGroupCall } = useCall();
 
   // Conversations & Active Chat
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -174,6 +174,9 @@ function MessagesContent() {
 
   // New Chat with Accepted Friends modal + Exact 8-digit User ID search
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false);
+  const [isGroupCallModalOpen, setIsGroupCallModalOpen] = useState(false);
+  const [selectedGroupFriendIds, setSelectedGroupFriendIds] = useState<string[]>([]);
+  const [groupCallTitle, setGroupCallTitle] = useState('');
   const [acceptedFriends, setAcceptedFriends] = useState<any[]>([]);
   const [loadingFriends, setLoadingFriends] = useState(false);
   const [friendSearchQuery, setFriendSearchQuery] = useState('');
@@ -214,11 +217,7 @@ function MessagesContent() {
     }
   }, [isLoading, isAuthenticated, router]);
 
-  const handleOpenNewChatModal = async () => {
-    setIsNewChatModalOpen(true);
-    setFriendSearchQuery('');
-    setExactUserIdMatch(null);
-    setExactUserIdStatus(null);
+  const loadAcceptedFriends = async () => {
     setLoadingFriends(true);
     try {
       const res = await friendService.getFriends();
@@ -228,11 +227,49 @@ function MessagesContent() {
         ? (res as any).data
         : (res as any)?.friends || [];
       setAcceptedFriends(list);
+      return list;
     } catch {
       setAcceptedFriends([]);
+      return [];
     } finally {
       setLoadingFriends(false);
     }
+  };
+
+  const handleOpenNewChatModal = async () => {
+    setIsNewChatModalOpen(true);
+    setFriendSearchQuery('');
+    setExactUserIdMatch(null);
+    setExactUserIdStatus(null);
+    await loadAcceptedFriends();
+  };
+
+  const handleOpenGroupCallModal = async () => {
+    setIsGroupCallModalOpen(true);
+    setSelectedGroupFriendIds([]);
+    setGroupCallTitle('');
+    if (acceptedFriends.length === 0) {
+      await loadAcceptedFriends();
+    }
+  };
+
+  const toggleGroupFriendSelection = (friendId: string) => {
+    setSelectedGroupFriendIds((prev) =>
+      prev.includes(friendId) ? prev.filter((id) => id !== friendId) : [...prev, friendId]
+    );
+  };
+
+  const handleLaunchGroupCall = async (type: 'voice' | 'video') => {
+    if (selectedGroupFriendIds.length === 0) {
+      showToast('Select at least one accepted friend to start a group call.');
+      return;
+    }
+    setIsGroupCallModalOpen(false);
+    await startGroupCall({
+      participantIds: selectedGroupFriendIds,
+      callType: type,
+      title: groupCallTitle.trim() || undefined,
+    });
   };
 
   const handleNewChatSearchChange = async (val: string) => {
@@ -421,6 +458,7 @@ function MessagesContent() {
 
   useEffect(() => {
     if (isAuthenticated) {
+      loadAcceptedFriends();
       loadCommunitiesData();
       loadConversations().then(async (list) => {
         // Check for one-time pending notification intent in sessionStorage
@@ -1014,15 +1052,33 @@ function MessagesContent() {
     );
   };
 
-  // Sidebar filter
+  // Sidebar filter (matches conversations by name, username, or 8-digit User ID)
   const filteredConversations = useMemo(() => {
+    const query = sidebarSearch.toLowerCase().trim();
     return conversations.filter((c) => {
+      if (!query) return true;
       const name = c.otherUser?.name?.toLowerCase() || '';
       const username = c.otherUser?.username?.toLowerCase() || '';
-      const query = sidebarSearch.toLowerCase();
-      return name.includes(query) || username.includes(query);
+      const displayId = String((c.otherUser as any)?.displayId || '').toLowerCase();
+      return name.includes(query) || username.includes(query) || displayId.includes(query);
     });
   }, [conversations, sidebarSearch]);
+
+  // Accepted friends not already listed in filteredConversations (always searchable & visible in Messages)
+  const filteredAcceptedFriends = useMemo(() => {
+    const query = sidebarSearch.toLowerCase().trim();
+    const convUserIds = new Set(
+      filteredConversations.map((c) => c.otherUser?._id).filter(Boolean)
+    );
+    return acceptedFriends.filter((f) => {
+      if (!f?._id || convUserIds.has(f._id)) return false;
+      if (!query) return true;
+      const name = (f.name || '').toLowerCase();
+      const username = (f.username || '').toLowerCase();
+      const displayId = String(f.displayId || '').toLowerCase();
+      return name.includes(query) || username.includes(query) || displayId.includes(query);
+    });
+  }, [acceptedFriends, filteredConversations, sidebarSearch]);
 
   // In-Chat Search Matches
   const searchMatches = useMemo(() => {
@@ -1174,6 +1230,15 @@ function MessagesContent() {
               </button>
               <button
                 type="button"
+                onClick={handleOpenGroupCallModal}
+                data-testid="messages-group-call-btn"
+                className="h-8 w-8 rounded-xl bg-[#141416] hover:bg-[#1A1A1D] text-[#A63D46] hover:text-white border border-[#2C2D31] flex items-center justify-center transition cursor-pointer"
+                title="Start a Group Audio or Video Call"
+              >
+                <Users className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
                 onClick={handleOpenNewChatModal}
                 className="h-8 w-8 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white flex items-center justify-center transition shadow-glow cursor-pointer"
                 title="Start a conversation with an accepted friend"
@@ -1183,13 +1248,14 @@ function MessagesContent() {
             </div>
           </div>
 
-          {/* 2. SEARCH BAR */}
+          {/* 2. SEARCH BAR (Searches both existing DMs and all accepted friends) */}
           <div className="p-3 border-b border-[#2C2D31] bg-[#141416]">
             <div className="relative">
               <Search className="h-4 w-4 text-[#8A8D93] absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Search conversations..."
+                data-testid="messages-sidebar-search"
+                placeholder="Search friends or conversations..."
                 value={sidebarSearch}
                 onChange={(e) => setSidebarSearch(e.target.value)}
                 className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-9 pr-8 py-1.5 text-xs text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:bg-[#141416] outline-none"
@@ -1206,95 +1272,142 @@ function MessagesContent() {
             </div>
           </div>
 
-          {/* 3. EXISTING INDIVIDUAL CONVERSATIONS */}
+          {/* 3. EXISTING INDIVIDUAL CONVERSATIONS + ACCEPTED FRIENDS */}
           <div className="flex-1 overflow-y-auto divide-y divide-[#2C2D31]">
-            {filteredConversations.length === 0 ? (
+            {filteredConversations.length === 0 && filteredAcceptedFriends.length === 0 ? (
               <div className="p-8 text-center text-[#8A8D93] text-xs">
                 <Compass className="h-8 w-8 mx-auto mb-2 opacity-30 text-[#A63D46]" />
                 {sidebarSearch ? (
-                  <>No conversations match &ldquo;{sidebarSearch}&rdquo;</>
+                  <>No friends or conversations match &ldquo;{sidebarSearch}&rdquo;</>
                 ) : (
                   <>
-                    No active conversations.
+                    No active conversations yet.
                     <br />
-                    Start chatting with your friends!
+                    Add friends to start chatting!
                   </>
                 )}
               </div>
             ) : (
-              filteredConversations.map((conv) => {
-                const isSelected = activeNav === 'messages' && activeConversation?._id === conv._id;
-                const isOnline = conv.otherUser?.isOnline;
-                const avatarSrc =
-                  getMediaUrl(conv.otherUser?.avatar) || getDefaultAvatar(conv.otherUser?.name);
+              <>
+                {filteredConversations.map((conv) => {
+                  const isSelected = activeNav === 'messages' && activeConversation?._id === conv._id;
+                  const isOnline = conv.otherUser?.isOnline;
+                  const avatarSrc =
+                    getMediaUrl(conv.otherUser?.avatar) || getDefaultAvatar(conv.otherUser?.name);
 
-                return (
-                  <button
-                    key={conv._id}
-                    onClick={() => {
-                      setActiveNav('messages');
-                      setActiveConversation(conv);
-                    }}
-                    className={`w-full text-left p-3.5 flex items-center gap-3 transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#1A1A1D] border-r-4 border-[#A63D46]'
-                        : 'hover:bg-[#1A1A1D]'
-                    }`}
-                  >
-                    {/* Avatar */}
-                    <div className="relative flex-shrink-0">
-                      <div className="h-11 w-11 rounded-full overflow-hidden bg-[#141416] border border-[#2C2D31] flex items-center justify-center">
-                        <img
-                          src={avatarSrc}
-                          alt={conv.otherUser?.name || 'User'}
-                          className="h-full w-full object-cover"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(
-                              conv.otherUser?.name
-                            );
-                          }}
-                        />
+                  return (
+                    <button
+                      key={conv._id}
+                      data-testid={`conversation-row-${conv.otherUser?._id || conv._id}`}
+                      onClick={() => {
+                        setActiveNav('messages');
+                        setActiveConversation(conv);
+                      }}
+                      className={`w-full text-left p-3.5 flex items-center gap-3 transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#1A1A1D] border-r-4 border-[#A63D46]'
+                          : 'hover:bg-[#1A1A1D]'
+                      }`}
+                    >
+                      {/* Avatar */}
+                      <div className="relative flex-shrink-0">
+                        <div className="h-11 w-11 rounded-full overflow-hidden bg-[#141416] border border-[#2C2D31] flex items-center justify-center">
+                          <img
+                            src={avatarSrc}
+                            alt={conv.otherUser?.name || 'User'}
+                            className="h-full w-full object-cover"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(
+                                conv.otherUser?.name
+                              );
+                            }}
+                          />
+                        </div>
+                        {isOnline && (
+                          <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-[#A63D46] border-2 border-white dark:border-[#141416]" />
+                        )}
                       </div>
-                      {isOnline && (
-                        <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-[#A63D46] border-2 border-white dark:border-[#141416]" />
-                      )}
-                    </div>
 
-                    {/* Info */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between mb-0.5">
-                        <h4 className="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1">
-                          <span className="truncate">{conv.otherUser?.name || 'GoReflexa User'}</span>
-                          {conv.isMuted && (
-                            <span title="Muted">
-                              <BellOff className="h-3 w-3 text-[#8A8D93] flex-shrink-0" />
+                      {/* Info */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between mb-0.5">
+                          <h4 className="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1">
+                            <span className="truncate">{conv.otherUser?.name || 'GoReflexa User'}</span>
+                            {conv.isMuted && (
+                              <span title="Muted">
+                                <BellOff className="h-3 w-3 text-[#8A8D93] flex-shrink-0" />
+                              </span>
+                            )}
+                          </h4>
+                          {conv.lastMessage?.createdAt && (
+                            <span className="text-[10px] text-[#8A8D93] flex-shrink-0">
+                              {new Date(conv.lastMessage.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
                             </span>
                           )}
-                        </h4>
-                        {conv.lastMessage?.createdAt && (
-                          <span className="text-[10px] text-[#8A8D93] flex-shrink-0">
-                            {new Date(conv.lastMessage.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        )}
-                      </div>
+                        </div>
 
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs text-[#8A8D93] truncate max-w-[170px]">
-                          {conv.lastMessage?.text || 'Started a conversation'}
-                        </p>
-                        {conv.unreadCount > 0 && (
-                          <span className="h-4 min-w-[16px] px-1 rounded-full bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white text-[10px] font-bold flex items-center justify-center">
-                            {conv.unreadCount}
-                          </span>
-                        )}
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs text-[#8A8D93] truncate max-w-[170px]">
+                            {conv.lastMessage?.text || 'Started a conversation'}
+                          </p>
+                          {conv.unreadCount > 0 && (
+                            <span className="h-4 min-w-[16px] px-1 rounded-full bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white text-[10px] font-bold flex items-center justify-center">
+                              {conv.unreadCount}
+                            </span>
+                          )}
+                        </div>
                       </div>
+                    </button>
+                  );
+                })}
+
+                {filteredAcceptedFriends.length > 0 && (
+                  <div data-testid="messages-accepted-friends-section" className="divide-y divide-[#2C2D31]">
+                    <div className="px-3.5 py-2 bg-[#0B0B0C]/70 text-[10px] font-extrabold uppercase tracking-wider text-[#8A8D93]">
+                      Friends ({filteredAcceptedFriends.length})
                     </div>
-                  </button>
-                );
-              })
+                    {filteredAcceptedFriends.map((friend) => {
+                      const avatarSrc =
+                        getMediaUrl(friend.avatar) || getDefaultAvatar(friend.name);
+                      return (
+                        <button
+                          key={friend._id}
+                          type="button"
+                          data-testid={`messages-friend-row-${friend._id}`}
+                          onClick={() => handleStartFriendChat(friend._id)}
+                          className="w-full text-left p-3.5 flex items-center gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                        >
+                          <div className="h-10 w-10 rounded-full overflow-hidden bg-[#141416] border border-[#2C2D31] flex items-center justify-center shrink-0">
+                            <img
+                              src={avatarSrc}
+                              alt={friend.name}
+                              className="h-full w-full object-cover"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(friend.name);
+                              }}
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-white truncate">
+                              {friend.name}
+                            </p>
+                            <p className="text-[11px] text-[#8A8D93] truncate">
+                              @{friend.username}
+                              {friend.displayId ? ` • ${friend.displayId}` : ''}
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#C77D84] px-2 py-1 rounded-lg bg-[#A63D46]/15 border border-[#A63D46]/30 shrink-0">
+                            Message
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -3031,7 +3144,8 @@ function MessagesContent() {
                     if (!q) return true;
                     return (
                       (f.name || '').toLowerCase().includes(q) ||
-                      (f.username || '').toLowerCase().includes(q)
+                      (f.username || '').toLowerCase().includes(q) ||
+                      String(f.displayId || '').includes(q)
                     );
                   })
                   .map((friend) => (
@@ -3054,6 +3168,116 @@ function MessagesContent() {
                     </button>
                   ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* START GROUP CALL MODAL (Multi-Participant Audio / Video) */}
+      {isGroupCallModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#141416] border border-[#2C2D31] rounded-3xl max-w-md w-full max-h-[82vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[#2C2D31] flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Users className="h-4 w-4 text-[#A63D46]" />
+                  <span>Start Group Call</span>
+                </h3>
+                <p className="text-[11px] text-[#8A8D93]">
+                  Select accepted friends to join a live multi-participant call
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsGroupCallModalOpen(false)}
+                className="p-1.5 rounded-xl text-[#8A8D93] hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-[#2C2D31]">
+              <input
+                type="text"
+                value={groupCallTitle}
+                onChange={(e) => setGroupCallTitle(e.target.value)}
+                placeholder="Call name (optional)"
+                className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-xs text-white placeholder-[#8A8D93] focus:border-[#A63D46] outline-none"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-[#2C2D31] p-2">
+              {loadingFriends ? (
+                <div className="py-8 flex justify-center">
+                  <Loader2 className="h-5 w-5 animate-spin text-[#A63D46]" />
+                </div>
+              ) : acceptedFriends.length === 0 ? (
+                <p className="py-8 text-center text-xs text-[#8A8D93]">
+                  Add accepted friends first to start a group call.
+                </p>
+              ) : (
+                acceptedFriends.map((friend) => {
+                  const selected = selectedGroupFriendIds.includes(friend._id);
+                  return (
+                    <button
+                      key={friend._id}
+                      type="button"
+                      data-testid={`group-select-friend-${friend._id}`}
+                      onClick={() => toggleGroupFriendSelection(friend._id)}
+                      className={`w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition cursor-pointer ${
+                        selected ? 'bg-[#A63D46]/15 border border-[#A63D46]/40' : 'hover:bg-[#1A1A1D]'
+                      }`}
+                    >
+                      <img
+                        src={getMediaUrl(friend.avatar) || getDefaultAvatar(friend.name)}
+                        alt={friend.name}
+                        className="h-9 w-9 rounded-full object-cover border border-[#2C2D31]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-white truncate">{friend.name}</p>
+                        <p className="text-[11px] text-[#8A8D93] truncate">@{friend.username}</p>
+                      </div>
+                      <div
+                        className={`h-5 w-5 rounded-md border flex items-center justify-center ${
+                          selected
+                            ? 'bg-[#A63D46] border-[#A63D46] text-white'
+                            : 'border-[#2C2D31] bg-[#0B0B0C]'
+                        }`}
+                      >
+                        {selected && <Check className="h-3.5 w-3.5" />}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="p-3.5 border-t border-[#2C2D31] flex items-center justify-between gap-2 bg-[#141416]">
+              <span className="text-[11px] text-[#8A8D93]">
+                {selectedGroupFriendIds.length} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={selectedGroupFriendIds.length === 0}
+                  data-testid="launch-group-voice-btn"
+                  onClick={() => handleLaunchGroupCall('voice')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] text-xs font-bold text-white disabled:opacity-40 cursor-pointer transition"
+                >
+                  <Phone className="h-3.5 w-3.5 text-[#A63D46]" />
+                  <span>Audio</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedGroupFriendIds.length === 0}
+                  data-testid="launch-group-video-btn"
+                  onClick={() => handleLaunchGroupCall('video')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-xs font-bold text-white disabled:opacity-40 cursor-pointer transition"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span>Video Call</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

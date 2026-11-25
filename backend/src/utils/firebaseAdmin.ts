@@ -177,7 +177,12 @@ export const sendNativePush = async (
 
   try {
     const channelId = payload.channelId || 'goreflexa_messages_v2';
-    const isCall = payload.data?.notificationType === 'incoming_call';
+    const isCall =
+      payload.data?.notificationType === 'incoming_call' ||
+      payload.data?.type === 'incoming_call';
+    const isMissedOrEndedCall =
+      payload.data?.notificationType === 'missed_call' ||
+      payload.data?.notificationType === 'call_cancelled';
 
     // Format all data fields as strings for FCM compliance
     const stringifiedData: { [key: string]: string } = {};
@@ -188,6 +193,15 @@ export const sendNativePush = async (
         }
       }
     }
+
+    const resolvedTag =
+      isCall || isMissedOrEndedCall
+        ? payload.data?.callId
+          ? `call-${payload.data.callId}`
+          : payload.data?.roomId
+          ? `group-call-${payload.data.roomId}`
+          : undefined
+        : payload.data?.conversationId || payload.data?.callId || undefined;
 
     const message: admin.messaging.MulticastMessage = {
       tokens: uniqueTokens,
@@ -200,18 +214,24 @@ export const sendNativePush = async (
         ...stringifiedData,
         title: payload.title,
         body: payload.body,
+        channelId,
+        ...(isCall ? { fullScreenIntent: 'true', actions: 'answer,reject' } : {}),
       },
       android: {
         priority: 'high',
+        ttl: isCall ? 45_000 : 3600_000,
+        collapseKey: resolvedTag,
         notification: {
           channelId: channelId,
-          sound: 'default',
-          defaultSound: true,
+          sound: isCall ? 'ringtone' : 'default',
+          defaultSound: !isCall,
           defaultVibrateTimings: true,
           priority: isCall ? 'max' : 'high',
+          visibility: 'public',
           icon: 'ic_launcher',
-          color: '#203D30',
-          tag: payload.data?.conversationId || payload.data?.callId || undefined,
+          color: '#A63D46',
+          tag: resolvedTag,
+          clickAction: isCall ? 'GOREFLEXA_INCOMING_CALL' : 'GOREFLEXA_OPEN_CHAT',
         },
       },
     };

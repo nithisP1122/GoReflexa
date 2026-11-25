@@ -197,10 +197,11 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
       : true;
 
     if (allowCallPush) {
-      sendPushToUser(receiverId.toString(), {
+      await sendPushToUser(receiverId.toString(), {
         title: notifTitle,
         body: notifMsg,
         icon: caller.avatar || '/icon-192.png',
+        image: caller.avatar || undefined,
         tag: `call-${callLog._id}`,
         requireInteraction: true,
         channelId: callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
@@ -217,6 +218,8 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
           notificationType: 'incoming_call',
           callerId: caller._id.toString(),
           callerName: caller.name,
+          callerAvatar: caller.avatar || '',
+          fullScreenIntent: 'true',
           recipientId: receiverId.toString(),
         },
       }).catch((err) => console.warn('[CallController] Call push error:', err.message));
@@ -229,6 +232,51 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
     });
   } catch (error: any) {
     sendError(res, error.message || 'Error initiating call', 500);
+  }
+};
+
+// GET /api/calls/incoming - Poll active ringing incoming call (guarantees delivery on Vercel Serverless without Pusher)
+export const getIncomingCalls = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!._id;
+    const cutoff = new Date(Date.now() - STALE_RINGING_MS);
+
+    const incoming = await CallLog.findOne({
+      receiver: userId,
+      status: 'ringing',
+      createdAt: { $gte: cutoff },
+    })
+      .populate('caller', 'name username avatar')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (!incoming) {
+      sendSuccess(res, 'No active incoming calls', { incomingCall: null });
+      return;
+    }
+
+    const caller: any = incoming.caller;
+    const callerCandidates = (incoming.iceCandidates || [])
+      .filter((c: any) => c.senderId === caller?._id?.toString())
+      .map((c: any) => c.candidate);
+
+    sendSuccess(res, 'Incoming call found', {
+      incomingCall: {
+        callId: incoming._id.toString(),
+        callType: incoming.callType,
+        offer: incoming.offer,
+        caller: {
+          _id: caller?._id?.toString() || '',
+          name: caller?.name || 'GoReflexa User',
+          username: caller?.username || '',
+          avatar: caller?.avatar || '',
+        },
+        remoteCandidates: callerCandidates,
+        createdAt: incoming.createdAt,
+      },
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Error fetching incoming calls', 500);
   }
 };
 
