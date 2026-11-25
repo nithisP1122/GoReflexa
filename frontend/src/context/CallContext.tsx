@@ -198,7 +198,7 @@ const RemotePeerTile: React.FC<RemotePeerTileProps> = ({
         data-testid={`group-remote-video-${participant.userId}`}
         autoPlay
         playsInline
-        className={`w-full h-full object-cover ${showVideo ? '' : 'hidden'}`}
+        className={`w-full h-full object-cover ${showVideo ? '' : 'opacity-0 pointer-events-none absolute inset-0'}`}
       />
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
 
@@ -287,11 +287,13 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Multi-participant WebRTC Mesh maps (peerUserId -> PC / remote stream / queued ICE)
   const groupPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const groupPeerInitPromisesRef = useRef<Map<string, Promise<RTCPeerConnection>>>(new Map());
   const groupRemoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const groupPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const groupProcessedSignalIdsRef = useRef<Set<string>>(new Set());
   const groupLastSyncIsoRef = useRef<string>('');
   const groupMakingOfferRef = useRef<Set<string>>(new Set());
+  const iceConfigCacheRef = useRef<{ iceServers: RTCIceServer[]; iceCandidatePoolSize?: number } | null>(null);
 
   // 1-to-1 polling dedupe
   const seenDirectIceKeysRef = useRef<Set<string>>(new Set());
@@ -447,6 +449,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       groupRemoteStreamsRef.current.delete(peerId);
     }
     groupPendingIceRef.current.delete(peerId);
+    groupPeerInitPromisesRef.current.delete(peerId);
     groupMakingOfferRef.current.delete(peerId);
     setGroupStreamTick((t) => t + 1);
   }, []);
@@ -506,6 +509,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       closeGroupPeer(peerId);
     });
     groupPeersRef.current.clear();
+    groupPeerInitPromisesRef.current.clear();
     groupRemoteStreamsRef.current.clear();
     groupPendingIceRef.current.clear();
     groupProcessedSignalIdsRef.current.clear();
@@ -717,47 +721,70 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return existing;
       }
 
-      const iceConfig = await callService.getIceConfig();
-      const pc = new RTCPeerConnection({
-        iceServers: iceConfig.iceServers,
-        iceCandidatePoolSize: iceConfig.iceCandidatePoolSize ?? 4,
-      });
-      groupPeersRef.current.set(peerUserId, pc);
-
-      const peerRemoteStream = new MediaStream();
-      groupRemoteStreamsRef.current.set(peerUserId, peerRemoteStream);
-
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((track) => {
-          pc.addTrack(track, localStreamRef.current!);
-        });
+      const inFlightPromise = groupPeerInitPromisesRef.current.get(peerUserId);
+      if (inFlightPromise) {
+        return inFlightPromise;
       }
 
-      pc.onicecandidate = (event) => {
-        if (!event.candidate) return;
-        callService.sendGroupCallSignal(roomId, peerUserId, 'ice', event.candidate).catch(() => {});
-      };
-
-      pc.ontrack = (event) => {
-        if (event.streams && event.streams[0]) {
-          groupRemoteStreamsRef.current.set(peerUserId, event.streams[0]);
-        } else if (event.track) {
-          const s = groupRemoteStreamsRef.current.get(peerUserId) || new MediaStream();
-          s.addTrack(event.track);
-          groupRemoteStreamsRef.current.set(peerUserId, s);
+      const initPromise = (async () => {
+        let iceConfig = iceConfigCacheRef.current;
+        if (!iceConfig) {
+          iceConfig = await callService.getIceConfig();
+          iceConfigCacheRef.current = iceConfig;
         }
-        setGroupStreamTick((t) => t + 1);
-      };
 
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'connected') {
-          setConnectionState('connected');
-        } else if (pc.connectionState === 'failed') {
-          closeGroupPeer(peerUserId);
+        const rechecked = groupPeersRef.current.get(peerUserId);
+        if (rechecked && rechecked.signalingState !== 'closed') {
+          return rechecked;
         }
-      };
 
-      return pc;
+        const pc = new RTCPeerConnection({
+          iceServers: iceConfig.iceServers,
+          iceCandidatePoolSize: iceConfig.iceCandidatePoolSize ?? 4,
+        });
+        groupPeersRef.current.set(peerUserId, pc);
+
+        if (!groupRemoteStreamsRef.current.has(peerUserId)) {
+          groupRemoteStreamsRef.current.set(peerUserId, new MediaStream());
+        }
+
+        if (localStreamRef.current) {
+          localStreamRef.current.getTracks().forEach((track) => {
+            pc.addTrack(track, localStreamRef.current!);
+          });
+        }
+
+        pc.onicecandidate = (event) => {
+          if (!event.candidate) return;
+          callService.sendGroupCallSignal(roomId, peerUserId, 'ice', event.candidate).catch(() => {});
+        };
+
+        pc.ontrack = (event) => {
+          if (event.streams && event.streams[0]) {
+            groupRemoteStreamsRef.current.set(peerUserId, event.streams[0]);
+          } else if (event.track) {
+            const s = groupRemoteStreamsRef.current.get(peerUserId) || new MediaStream();
+            s.addTrack(event.track);
+            groupRemoteStreamsRef.current.set(peerUserId, s);
+          }
+          setGroupStreamTick((t) => t + 1);
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === 'connected') {
+            setConnectionState('connected');
+          } else if (pc.connectionState === 'failed') {
+            closeGroupPeer(peerUserId);
+          }
+        };
+
+        return pc;
+      })().finally(() => {
+        groupPeerInitPromisesRef.current.delete(peerUserId);
+      });
+
+      groupPeerInitPromisesRef.current.set(peerUserId, initPromise);
+      return initPromise;
     },
     [closeGroupPeer]
   );
@@ -1085,8 +1112,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!isAuthenticated || !currentUserId) return;
 
     let cancelled = false;
+    let pollInFlight = false;
     const poll = async () => {
-      if (cancelled) return;
+      if (cancelled || pollInFlight) return;
+      pollInFlight = true;
       try {
         if (callStateRef.current === 'idle') {
           const [directRes, groupRes] = await Promise.all([
@@ -1180,7 +1209,11 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           if (callStateRef.current === 'connected' && Array.isArray(state.signals)) {
-            for (const sig of state.signals) {
+            const priority: Record<string, number> = { offer: 0, answer: 1, ice: 2 };
+            const orderedSignals = [...state.signals].sort(
+              (a: any, b: any) => (priority[a.type] ?? 9) - (priority[b.type] ?? 9)
+            );
+            for (const sig of orderedSignals) {
               await handleGroupSignal(sig);
             }
           }
@@ -1191,8 +1224,20 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch {
         // non-fatal poll failure
+      } finally {
+        pollInFlight = false;
       }
     };
+
+    const handleResume = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        poll();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleResume);
+      document.addEventListener('visibilitychange', handleResume);
+    }
 
     const intervalMs = callState === 'idle' ? 1600 : 900;
     const timer = setInterval(poll, intervalMs);
@@ -1200,6 +1245,10 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       cancelled = true;
       clearInterval(timer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleResume);
+        document.removeEventListener('visibilitychange', handleResume);
+      }
     };
   }, [
     isAuthenticated,
