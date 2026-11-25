@@ -1,0 +1,109 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* GoReflexa Official Brand System: Jet Black, Smoke Grey, Cherry Red */
+  --primary: #A63D46;
+  --primary-hover: #B64B54;
+  --primary-sage: #8A8D93;
+  --secondary: #8A8D93;
+  --bg-main: #0B0B0C;
+  --bg-secondary: #141416;
+  --card-bg: #141416;
+  --card-secondary: #1A1A1D;
+  --header-bg: #0B0B0C;
+  --sidebar-bg: #0B0B0C;
+  --text-primary: #FFFFFF;
+  --text-secondary: #8A8D93;
+  --text-muted: #8A8D93;
+  --border-color: #2C2D31;
+  --btn-primary: #A63D46;
+  --btn-primary-text: #FFFFFF;
+  --success: #32D296;
+  --warning: #FFB547;
+  --danger: #A63D46;
+  --cherry-red: #A63D46;
+  --smoke-grey: #8A8D93;
+  --jet-black: #0B0B0C;
+}
+
+.dark, [data-theme='dark'] {
+  --primary: #A63D46;
+  --primary-hover: #B64B54;
+  --primary-sage: #8A8D93;
+  --secondary: #8A8D93;
+  --bg-main: #0B0B0C;
+  --bg-secondary: #141416;
+  --card-bg: #141416;
+  --card-secondary: #1A1A1D;
+  --header-bg: #0B0B0C;
+  --sidebar-bg: #0B0B0C;
+  --text-primary: #FFFFFF;
+  --text-secondary: #8A8D93;
+  --text-muted: #8A8D93;
+  --border-color: #2C2D31;
+  --btn-primary: #A63D46;
+  --btn-primary-text: #FFFFFF;
+  --success: #32D296;
+  --warning: #FFB547;
+  --danger: #A63D46;
+  --cherry-red: #A63D46;
+  --smoke-grey: #8A8D93;
+  --jet-black: #0B0B0C;
+}
+
+body {
+  color: var(--text-primary);
+  background-color: var(--bg-main);
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  min-height: 100vh;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Custom Scrollbar - Jet Black & Smoke Grey Style */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0B0C;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2C2D31;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8A8D93;
+}
+
+/* Card Glow Effect - Cherry Red Glow */
+.card-glow {
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.6), 0 2px 6px -1px rgba(166, 61, 70, 0.15);
+}
+
+.card-glow:hover {
+  box-shadow: 0 8px 30px -4px rgba(0, 0, 0, 0.8), 0 4px 10px -2px rgba(166, 61, 70, 0.18);
+}
+
+/* Subtle border utility */
+.border-subtle {
+  border-color: var(--border-color);
+}
+
+/* Custom transitions */
+.transition-card {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Header blur */
+.header-blur {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}

@@ -43,3 +43,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# GoReflexa monorepo subfolder ignores
+**/node_modules/
+**/.next/
+**/dist/
+**/.vercel/
+**/uploads/
+**/.env
+**/.env.*
+!**/.env.example
+*.log

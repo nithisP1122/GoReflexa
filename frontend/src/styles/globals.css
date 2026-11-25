@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --primary: #A63D46;
+  --primary-hover: #B64B54;
+  --secondary: #8A8D93;
+  --bg-main: #0B0B0C;
+  --card-bg: #141416;
+  --card-secondary: #1A1A1D;
+  --text-primary: #FFFFFF;
+  --text-secondary: #8A8D93;
+  --text-muted: #5A5D64;
+  --border-color: #2C2D31;
+}
+
+body {
+  color: var(--text-primary);
+  background: var(--bg-main);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  min-height: 100vh;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0B0C;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2C2D31;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #A63D46;
+}
+
+.glass-panel {
+  background: rgba(20, 20, 22, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid #2C2D31;
+}
+
+.gradient-brand {
+  background: linear-gradient(135deg, #A63D46 0%, #8A3038 50%, #141416 100%);
+}
+
+.gradient-accent {
+  background: linear-gradient(135deg, #A63D46 0%, #B64B54 100%);
+}

@@ -1,0 +1,1012 @@
+import { Request, Response } from 'express';
+import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import { User, IUser } from '../models/User';
+import { sendOtpEmail, EmailDeliveryError } from '../config/mailer';
+import { sendSuccess, sendError } from '../utils/responseHandler';
+import { AuthenticatedRequest } from '../middleware/authMiddleware';
+import { generate8DigitId } from '../utils/idGenerator';
+import { uploadBufferToStorage } from '../utils/cloudStorage';
+import {
+  recordFailedInvitationAttempt,
+  resetInvitationAttempts,
+} from '../middleware/invitationRateLimiter';
+import { isSubscriptionBypassed, isDeveloper, isSuperAdmin } from '../utils/roleUtils';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const USERNAME_REGEX = /^[a-z0-9_]{3,30}$/;
+const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
+const OTP_MAX_RESENDS_PER_HOUR = 5;
+const OTP_MAX_FAILED_ATTEMPTS = 5;
+const OTP_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+
+// In-memory IP abuse protection for OTP requests (sliding 15-min window, max 20 requests/IP)
+const ipOtpTracker = new Map<string, { count: number; resetAt: number }>();
+
+const checkIpOtpRateLimit = (req: Request): { allowed: boolean; retryAfterSeconds?: number } => {
+  const ip =
+    (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+    req.socket?.remoteAddress ||
+    'unknown';
+  const now = Date.now();
+  const entry = ipOtpTracker.get(ip);
+  if (!entry || now > entry.resetAt) {
+    ipOtpTracker.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return { allowed: true };
+  }
+  if (entry.count >= 25) {
+    return { allowed: false, retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  entry.count += 1;
+  return { allowed: true };
+};
+
+const generateOtpCode = (): string => {
+  return crypto.randomInt(100000, 1000000).toString();
+};
+
+const hashOtp = (otp: string): string => {
+  return crypto.createHash('sha256').update(otp.trim()).digest('hex');
+};
+
+const timingSafeHashEqual = (a?: string, b?: string): boolean => {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+};
+
+const generateToken = (user: IUser): string => {
+  const secret = process.env.JWT_SECRET || 'goreflexa_super_secret_jwt_key_2026_xyz123!';
+  return jwt.sign({ id: user._id, role: user.role }, secret, { expiresIn: '7d' });
+};
+
+const checkUserOtpResendAllowed = (
+  user: any
+): { allowed: boolean; message?: string; retryAfterSeconds?: number } => {
+  const now = Date.now();
+  if (user.otpLockedUntil && new Date(user.otpLockedUntil).getTime() > now) {
+    const secs = Math.ceil((new Date(user.otpLockedUntil).getTime() - now) / 1000);
+    return {
+      allowed: false,
+      message: `Too many OTP attempts. Please try again in ${Math.ceil(secs / 60)} minute(s).`,
+      retryAfterSeconds: secs,
+    };
+  }
+  if (user.otpLastSentAt) {
+    const elapsed = now - new Date(user.otpLastSentAt).getTime();
+    if (elapsed < OTP_RESEND_COOLDOWN_MS) {
+      const wait = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000);
+      return {
+        allowed: false,
+        message: `Please wait ${wait} seconds before requesting another OTP.`,
+        retryAfterSeconds: wait,
+      };
+    }
+    // Reset hourly counter if more than 1 hour has passed
+    if (elapsed > 60 * 60 * 1000) {
+      user.otpResendCount = 0;
+    }
+  }
+  if ((user.otpResendCount || 0) >= OTP_MAX_RESENDS_PER_HOUR) {
+    return {
+      allowed: false,
+      message: 'Maximum OTP resend limit reached for this hour. Please try again later.',
+      retryAfterSeconds: 3600,
+    };
+  }
+  return { allowed: true };
+};
+
+const formatUserPayload = (user: IUser) => {
+  const bypassed = isSubscriptionBypassed(user);
+  return {
+    id: user._id,
+    displayId: user.displayId,
+    name: user.name,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    avatar: user.avatar,
+    gender: user.gender,
+    avatarPreference: user.avatarPreference || '',
+    companionSettings: user.companionSettings || { enabled: true },
+    bio: user.bio,
+    xp: user.xp,
+    level: user.level,
+    honorPoints: user.honorPoints,
+    hpPoints: user.hpPoints || user.honorPoints || 0,
+    isEmailVerified: user.isEmailVerified !== false,
+    subscriptionStatus: bypassed ? 'active' : user.subscriptionStatus,
+    subscriptionPlan: isDeveloper(user)
+      ? 'Developer Unlimited Access'
+      : isSuperAdmin(user)
+      ? 'Super Admin Full Access'
+      : user.subscriptionPlan,
+    subscriptionPrice: user.subscriptionPrice,
+    subscriptionCurrency: user.subscriptionCurrency,
+    subscriptionStartDate: user.subscriptionStartDate,
+    subscriptionEndDate: user.subscriptionEndDate,
+    isBypassed: bypassed,
+    createdAt: user.createdAt,
+  };
+};
+
+// POST /api/auth/register - Register new account and dispatch email verification OTP
+export const register = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ipCheck = checkIpOtpRateLimit(req);
+    if (!ipCheck.allowed) {
+      res.status(429).json({
+        success: false,
+        message: 'Too many registration requests from this network. Please try again later.',
+        retryAfterSeconds: ipCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const { name, username, email, password, termsAccepted, privacyAccepted } = req.body;
+
+    if (!name || !username || !email || !password) {
+      sendError(res, 'Please provide name, username, email, and password', 400);
+      return;
+    }
+
+    const cleanName = String(name).trim();
+    const cleanUsername = String(username).toLowerCase().trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+
+    if (cleanName.length < 2 || cleanName.length > 60) {
+      sendError(res, 'Full name must be between 2 and 60 characters', 400);
+      return;
+    }
+
+    if (!USERNAME_REGEX.test(cleanUsername)) {
+      sendError(res, 'Username must be 3-30 characters using lowercase letters, numbers, or underscores', 400);
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      sendError(res, 'Please provide a valid email address', 400);
+      return;
+    }
+
+    if (String(password).length < 6) {
+      sendError(res, 'Password must be at least 6 characters long', 400);
+      return;
+    }
+
+    const existingEmail = await User.findOne({ email: cleanEmail }).select(
+      '+otpLastSentAt +otpResendCount +otpLockedUntil +isEmailVerified'
+    );
+
+    if (existingEmail) {
+      // If account already verified, reject duplicate email
+      if (existingEmail.isEmailVerified !== false) {
+        sendError(res, 'An account with this email address already exists', 409);
+        return;
+      }
+
+      // Unverified pending account: allow re-sending OTP with cooldown protection
+      const resendCheck = checkUserOtpResendAllowed(existingEmail);
+      if (!resendCheck.allowed) {
+        res.status(429).json({
+          success: false,
+          message: resendCheck.message,
+          retryAfterSeconds: resendCheck.retryAfterSeconds,
+        });
+        return;
+      }
+
+      const prevLastSentAt = existingEmail.otpLastSentAt;
+      const prevResendCount = existingEmail.otpResendCount || 0;
+      const otp = generateOtpCode();
+      existingEmail.name = cleanName;
+      existingEmail.password = password;
+      existingEmail.emailVerificationOtp = hashOtp(otp);
+      existingEmail.emailVerificationOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+      existingEmail.otpLastSentAt = new Date();
+      existingEmail.otpResendCount = prevResendCount + 1;
+      existingEmail.otpFailedAttempts = 0;
+      await existingEmail.save();
+
+      try {
+        await sendOtpEmail({
+          to: existingEmail.email,
+          otp,
+          purpose: 'Account Verification',
+          expiresMinutes: 10,
+        });
+      } catch (mailErr: any) {
+        existingEmail.emailVerificationOtp = undefined;
+        existingEmail.emailVerificationOtpExpires = undefined;
+        existingEmail.otpLastSentAt = prevLastSentAt;
+        existingEmail.otpResendCount = prevResendCount;
+        await existingEmail.save().catch(() => {});
+
+        const statusCode = mailErr instanceof EmailDeliveryError ? mailErr.statusCode : 502;
+        const code = mailErr instanceof EmailDeliveryError ? mailErr.code : 'SMTP_DELIVERY_FAILED';
+        res.status(statusCode).json({
+          success: false,
+          code,
+          message: mailErr?.message || 'Failed to send verification OTP email.',
+        });
+        return;
+      }
+
+      sendSuccess(
+        res,
+        'Verification OTP sent to your email. Please enter the 6-digit code to activate your account.',
+        {
+          requiresVerification: true,
+          email: existingEmail.email,
+          otpExpiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+          resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+        },
+        201
+      );
+      return;
+    }
+
+    const existingUsername = await User.findOne({ username: cleanUsername });
+    if (existingUsername) {
+      sendError(res, 'This username is already taken. Please choose another.', 409);
+      return;
+    }
+
+    const hasAgreed = Boolean(termsAccepted && privacyAccepted);
+    const displayId = await generate8DigitId();
+    const otp = generateOtpCode();
+
+    const newUser = await User.create({
+      name: cleanName,
+      username: cleanUsername,
+      email: cleanEmail,
+      password,
+      role: 'user',
+      displayId,
+      isEmailVerified: false,
+      emailVerificationOtp: hashOtp(otp),
+      emailVerificationOtpExpires: new Date(Date.now() + OTP_EXPIRY_MS),
+      otpLastSentAt: new Date(),
+      otpResendCount: 1,
+      otpFailedAttempts: 0,
+      termsAccepted: Boolean(termsAccepted),
+      privacyAccepted: Boolean(privacyAccepted),
+      consentTimestamp: hasAgreed ? new Date() : null,
+      subscriptionStatus: 'active',
+      subscriptionPlan: 'Open Community Access',
+      privacySettings: {
+        isPrivateProfile: true,
+        isPublicProfile: false,
+        whoCanMessage: 'friends',
+        whoCanSendFriendRequests: 'everyone',
+      },
+    });
+
+    try {
+      await sendOtpEmail({
+        to: newUser.email,
+        otp,
+        purpose: 'Account Verification',
+        expiresMinutes: 10,
+      });
+    } catch (mailErr: any) {
+      // Remove the brand-new unverified user so failed SMTP delivery does not lock their email/username
+      await User.findByIdAndDelete(newUser._id).catch(() => {});
+      const statusCode = mailErr instanceof EmailDeliveryError ? mailErr.statusCode : 502;
+      const code = mailErr instanceof EmailDeliveryError ? mailErr.code : 'SMTP_DELIVERY_FAILED';
+      res.status(statusCode).json({
+        success: false,
+        code,
+        message: mailErr?.message || 'Failed to send verification OTP email.',
+      });
+      return;
+    }
+
+    sendSuccess(
+      res,
+      'Verification OTP sent to your email. Please verify your email address to activate your account.',
+      {
+        requiresVerification: true,
+        email: newUser.email,
+        otpExpiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+        resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+      },
+      201
+    );
+  } catch (error: any) {
+    sendError(res, error.message || 'Registration failed', 500);
+  }
+};
+
+// POST /api/auth/verify-email - Verify registration OTP and activate account
+export const verifyEmailOtp = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp) {
+      sendError(res, 'Please provide both email and 6-digit OTP code', 400);
+      return;
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const cleanOtp = String(otp).trim();
+
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      sendError(res, 'OTP must be a valid 6-digit numeric code', 400);
+      return;
+    }
+
+    const user = await User.findOne({ email: cleanEmail }).select(
+      '+emailVerificationOtp +emailVerificationOtpExpires +otpFailedAttempts +otpLockedUntil +role'
+    );
+
+    if (!user) {
+      sendError(res, 'Account not found for this email address', 404);
+      return;
+    }
+
+    if (user.isEmailVerified !== false) {
+      sendSuccess(res, 'Email is already verified. Please sign in to continue.', {
+        verified: true,
+        emailVerified: true,
+        email: user.email,
+      });
+      return;
+    }
+
+    const now = Date.now();
+    if (user.otpLockedUntil && new Date(user.otpLockedUntil).getTime() > now) {
+      const waitMins = Math.ceil((new Date(user.otpLockedUntil).getTime() - now) / 60000);
+      res.status(429).json({
+        success: false,
+        message: `Too many failed verification attempts. Please wait ${waitMins} minute(s) and request a new code.`,
+      });
+      return;
+    }
+
+    if (!user.emailVerificationOtpExpires || new Date(user.emailVerificationOtpExpires).getTime() < now) {
+      sendError(res, 'Verification OTP has expired. Please request a new code.', 400);
+      return;
+    }
+
+    const providedHash = hashOtp(cleanOtp);
+    if (!timingSafeHashEqual(user.emailVerificationOtp, providedHash)) {
+      const attempts = (user.otpFailedAttempts || 0) + 1;
+      user.otpFailedAttempts = attempts;
+      if (attempts >= OTP_MAX_FAILED_ATTEMPTS) {
+        user.otpLockedUntil = new Date(now + OTP_LOCKOUT_MS);
+        user.emailVerificationOtp = undefined;
+        user.emailVerificationOtpExpires = undefined;
+      }
+      await user.save();
+
+      if (attempts >= OTP_MAX_FAILED_ATTEMPTS) {
+        res.status(429).json({
+          success: false,
+          message: 'Too many invalid OTP attempts. Verification locked for 15 minutes.',
+        });
+        return;
+      }
+
+      sendError(
+        res,
+        `Invalid OTP code. ${OTP_MAX_FAILED_ATTEMPTS - attempts} attempt(s) remaining.`,
+        400
+      );
+      return;
+    }
+
+    // Activate account — ONLY verify email; do NOT issue a JWT or create an authenticated session
+    user.isEmailVerified = true;
+    user.emailVerificationOtp = undefined;
+    user.emailVerificationOtpExpires = undefined;
+    user.otpFailedAttempts = 0;
+    user.otpLockedUntil = undefined;
+    user.otpLastSentAt = undefined;
+    user.otpResendCount = 0;
+    await user.save();
+
+    sendSuccess(res, 'Email verified successfully! Please sign in to continue.', {
+      verified: true,
+      emailVerified: true,
+      email: user.email,
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Email verification failed', 500);
+  }
+};
+
+// POST /api/auth/resend-verification-otp - Resend registration OTP with cooldown & abuse limits
+export const resendVerificationOtp = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ipCheck = checkIpOtpRateLimit(req);
+    if (!ipCheck.allowed) {
+      res.status(429).json({
+        success: false,
+        message: 'Too many OTP requests. Please try again later.',
+        retryAfterSeconds: ipCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const { email } = req.body;
+    if (!email || !EMAIL_REGEX.test(String(email).toLowerCase().trim())) {
+      sendError(res, 'Please provide a valid email address', 400);
+      return;
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: cleanEmail }).select(
+      '+otpLastSentAt +otpResendCount +otpLockedUntil +isEmailVerified'
+    );
+
+    if (!user) {
+      sendError(res, 'No pending registration found for this email', 404);
+      return;
+    }
+
+    if (user.isEmailVerified !== false) {
+      sendError(res, 'This email is already verified. You can sign in normally.', 400);
+      return;
+    }
+
+    const resendCheck = checkUserOtpResendAllowed(user);
+    if (!resendCheck.allowed) {
+      res.status(429).json({
+        success: false,
+        message: resendCheck.message,
+        retryAfterSeconds: resendCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const prevLastSentAt = user.otpLastSentAt;
+    const prevResendCount = user.otpResendCount || 0;
+    const otp = generateOtpCode();
+    user.emailVerificationOtp = hashOtp(otp);
+    user.emailVerificationOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+    user.otpLastSentAt = new Date();
+    user.otpResendCount = prevResendCount + 1;
+    user.otpFailedAttempts = 0;
+    await user.save();
+
+    try {
+      await sendOtpEmail({
+        to: user.email,
+        otp,
+        purpose: 'Account Verification',
+        expiresMinutes: 10,
+      });
+    } catch (mailErr: any) {
+      user.emailVerificationOtp = undefined;
+      user.emailVerificationOtpExpires = undefined;
+      user.otpLastSentAt = prevLastSentAt;
+      user.otpResendCount = prevResendCount;
+      await user.save().catch(() => {});
+
+      const statusCode = mailErr instanceof EmailDeliveryError ? mailErr.statusCode : 502;
+      const code = mailErr instanceof EmailDeliveryError ? mailErr.code : 'SMTP_DELIVERY_FAILED';
+      res.status(statusCode).json({
+        success: false,
+        code,
+        message: mailErr?.message || 'Failed to send verification OTP email.',
+      });
+      return;
+    }
+
+    sendSuccess(res, 'A new verification OTP has been sent to your email.', {
+      email: cleanEmail,
+      otpExpiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+      resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to resend verification OTP', 500);
+  }
+};
+
+export const login = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const rawIdentifier = req.body.emailOrUsername || req.body.email || req.body.username;
+    const password = req.body.password;
+
+    if (!rawIdentifier || !password) {
+      sendError(res, 'Please enter your email or username and password', 400);
+      return;
+    }
+
+    const identifier = String(rawIdentifier).toLowerCase().trim();
+    const user = await User.findOne({
+      $or: [{ email: identifier }, { username: identifier }],
+    }).select('+password +role');
+
+    if (!user) {
+      sendError(res, 'Invalid email or password. Please verify your credentials.', 401);
+      return;
+    }
+
+    if (!user.isActive) {
+      sendError(res, 'This account has been deactivated. Please contact support.', 403);
+      return;
+    }
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      sendError(res, 'Invalid email or password. Please verify your credentials.', 401);
+      return;
+    }
+
+    // Block unverified new registrations until email OTP verification completes
+    if (user.isEmailVerified === false) {
+      res.status(403).json({
+        success: false,
+        code: 'EMAIL_NOT_VERIFIED',
+        email: user.email,
+        message: 'Please verify your email address with the 6-digit OTP before signing in.',
+      });
+      return;
+    }
+
+    // Automatically elevate role if account email is configured as developer or super admin
+    if (isDeveloper(user) && user.role !== 'developer') {
+      user.role = 'developer';
+      await User.findByIdAndUpdate(user._id, { $set: { role: 'developer' } }).catch(() => {});
+    } else if (isSuperAdmin(user) && user.role !== 'super_admin' && user.role !== 'developer') {
+      user.role = 'super_admin';
+      await User.findByIdAndUpdate(user._id, { $set: { role: 'super_admin' } }).catch(() => {});
+    }
+
+    await User.findByIdAndUpdate(user._id, { lastActiveAt: new Date() }).catch(() => {});
+
+    const token = generateToken(user);
+
+    sendSuccess(res, 'Sign in successful!', {
+      token,
+      user: formatUserPayload(user),
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Sign in failed', 500);
+  }
+};
+
+export const forgotPassword = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const ipCheck = checkIpOtpRateLimit(req);
+    if (!ipCheck.allowed) {
+      res.status(429).json({
+        success: false,
+        message: 'Too many password reset requests. Please try again later.',
+        retryAfterSeconds: ipCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const { email } = req.body;
+
+    if (!email || !EMAIL_REGEX.test(String(email).toLowerCase().trim())) {
+      sendError(res, 'Please provide a valid registered email address', 400);
+      return;
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: cleanEmail }).select(
+      '+otpLastSentAt +otpResendCount +otpLockedUntil'
+    );
+
+    if (!user) {
+      // Generic message to prevent email enumeration
+      sendSuccess(
+        res,
+        'If that email exists in our records, a 6-digit OTP verification code has been dispatched.',
+        {
+          email: cleanEmail,
+          resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+        }
+      );
+      return;
+    }
+
+    const resendCheck = checkUserOtpResendAllowed(user);
+    if (!resendCheck.allowed) {
+      res.status(429).json({
+        success: false,
+        message: resendCheck.message,
+        retryAfterSeconds: resendCheck.retryAfterSeconds,
+      });
+      return;
+    }
+
+    const prevLastSentAt = user.otpLastSentAt;
+    const prevResendCount = user.otpResendCount || 0;
+    const otp = generateOtpCode();
+    user.resetPasswordOtp = hashOtp(otp);
+    user.resetPasswordOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+    user.resetOtpVerified = false;
+    user.resetOtpVerifiedUntil = undefined;
+    user.otpLastSentAt = new Date();
+    user.otpResendCount = prevResendCount + 1;
+    user.otpFailedAttempts = 0;
+    await user.save();
+
+    try {
+      await sendOtpEmail({
+        to: user.email,
+        otp,
+        purpose: 'Password Reset',
+        expiresMinutes: 10,
+      });
+    } catch (mailErr: any) {
+      user.resetPasswordOtp = undefined;
+      user.resetPasswordOtpExpires = undefined;
+      user.otpLastSentAt = prevLastSentAt;
+      user.otpResendCount = prevResendCount;
+      await user.save().catch(() => {});
+
+      const statusCode = mailErr instanceof EmailDeliveryError ? mailErr.statusCode : 502;
+      const code = mailErr instanceof EmailDeliveryError ? mailErr.code : 'SMTP_DELIVERY_FAILED';
+      res.status(statusCode).json({
+        success: false,
+        code,
+        message: mailErr?.message || 'Failed to send password reset OTP email.',
+      });
+      return;
+    }
+
+    sendSuccess(res, 'OTP verification code has been dispatched to your email address.', {
+      email: user.email,
+      otpExpiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+      resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Error processing forgot password request', 500);
+  }
+};
+
+export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp) {
+      sendError(res, 'Please provide both email and 6-digit OTP', 400);
+      return;
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const cleanOtp = String(otp).trim();
+
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      sendError(res, 'OTP must be a valid 6-digit numeric code', 400);
+      return;
+    }
+
+    const user = await User.findOne({ email: cleanEmail }).select(
+      '+resetPasswordOtp +resetPasswordOtpExpires +otpFailedAttempts +otpLockedUntil +resetOtpVerified +resetOtpVerifiedUntil'
+    );
+
+    if (!user) {
+      sendError(res, 'Invalid or expired OTP code. Please request a new code.', 400);
+      return;
+    }
+
+    const now = Date.now();
+    if (user.otpLockedUntil && new Date(user.otpLockedUntil).getTime() > now) {
+      const waitMins = Math.ceil((new Date(user.otpLockedUntil).getTime() - now) / 60000);
+      res.status(429).json({
+        success: false,
+        message: `Too many invalid OTP attempts. Please try again in ${waitMins} minute(s).`,
+      });
+      return;
+    }
+
+    if (!user.resetPasswordOtpExpires || new Date(user.resetPasswordOtpExpires).getTime() < now) {
+      sendError(res, 'OTP code has expired. Please request a new code.', 400);
+      return;
+    }
+
+    if (!timingSafeHashEqual(user.resetPasswordOtp, hashOtp(cleanOtp))) {
+      const attempts = (user.otpFailedAttempts || 0) + 1;
+      user.otpFailedAttempts = attempts;
+      if (attempts >= OTP_MAX_FAILED_ATTEMPTS) {
+        user.otpLockedUntil = new Date(now + OTP_LOCKOUT_MS);
+        user.resetPasswordOtp = undefined;
+        user.resetPasswordOtpExpires = undefined;
+        user.resetOtpVerified = false;
+      }
+      await user.save();
+
+      if (attempts >= OTP_MAX_FAILED_ATTEMPTS) {
+        res.status(429).json({
+          success: false,
+          message: 'Too many failed OTP attempts. Password reset locked for 15 minutes.',
+        });
+        return;
+      }
+
+      sendError(
+        res,
+        `Invalid OTP code. ${OTP_MAX_FAILED_ATTEMPTS - attempts} attempt(s) remaining.`,
+        400
+      );
+      return;
+    }
+
+    user.resetOtpVerified = true;
+    user.resetOtpVerifiedUntil = new Date(now + OTP_EXPIRY_MS);
+    user.otpFailedAttempts = 0;
+    await user.save();
+
+    sendSuccess(res, 'OTP code verified successfully!', { verified: true, email: user.email });
+  } catch (error: any) {
+    sendError(res, error.message || 'Error validating OTP', 500);
+  }
+};
+
+export const resetPassword = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, otp, newPassword } = req.body;
+
+    if (!email || !otp || !newPassword) {
+      sendError(res, 'Please provide email, OTP, and new password', 400);
+      return;
+    }
+
+    if (String(newPassword).length < 6) {
+      sendError(res, 'New password must be at least 6 characters', 400);
+      return;
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const cleanOtp = String(otp).trim();
+
+    const user = await User.findOne({ email: cleanEmail }).select(
+      '+resetPasswordOtp +resetPasswordOtpExpires +resetOtpVerified +resetOtpVerifiedUntil +otpLockedUntil'
+    );
+
+    if (!user) {
+      sendError(res, 'Invalid or expired OTP session. Please request a new code.', 400);
+      return;
+    }
+
+    const now = Date.now();
+    if (user.otpLockedUntil && new Date(user.otpLockedUntil).getTime() > now) {
+      res.status(429).json({
+        success: false,
+        message: 'Too many failed attempts. Please try again later.',
+      });
+      return;
+    }
+
+    // Require BOTH successful prior OTP verification AND matching unexpired OTP
+    if (
+      !user.resetOtpVerified ||
+      !user.resetOtpVerifiedUntil ||
+      new Date(user.resetOtpVerifiedUntil).getTime() < now
+    ) {
+      sendError(res, 'Please verify your OTP code before resetting your password.', 403);
+      return;
+    }
+
+    if (
+      !user.resetPasswordOtpExpires ||
+      new Date(user.resetPasswordOtpExpires).getTime() < now ||
+      !timingSafeHashEqual(user.resetPasswordOtp, hashOtp(cleanOtp))
+    ) {
+      sendError(res, 'Invalid or expired OTP session. Please request a new code.', 400);
+      return;
+    }
+
+    user.password = newPassword;
+    user.resetPasswordOtp = undefined;
+    user.resetPasswordOtpExpires = undefined;
+    user.resetOtpVerified = false;
+    user.resetOtpVerifiedUntil = undefined;
+    user.otpFailedAttempts = 0;
+    user.otpLockedUntil = undefined;
+    user.otpResendCount = 0;
+    await user.save();
+
+    sendSuccess(res, 'Password has been successfully reset! You can now log in with your new password.');
+  } catch (error: any) {
+    sendError(res, error.message || 'Error resetting password', 500);
+  }
+};
+
+export const getMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user || (await User.findById(req.user!._id));
+    if (!user) {
+      sendError(res, 'User not found', 404);
+      return;
+    }
+
+    if (isDeveloper(user) && user.role !== 'developer') {
+      user.role = 'developer';
+      await User.findByIdAndUpdate(user._id, { $set: { role: 'developer' } }).catch(() => {});
+    } else if (isSuperAdmin(user) && user.role !== 'super_admin' && user.role !== 'developer') {
+      user.role = 'super_admin';
+      await User.findByIdAndUpdate(user._id, { $set: { role: 'super_admin' } }).catch(() => {});
+    }
+
+    sendSuccess(res, 'Profile retrieved', {
+      user: {
+        ...formatUserPayload(user),
+        introductoryOfferUsed: user.introductoryOfferUsed,
+        introductoryEndDate: user.introductoryEndDate,
+        nextBillingAmount: user.nextBillingAmount || 199,
+        nextBillingDate: user.nextBillingDate || user.subscriptionEndDate,
+        autoRenewalConsent: user.autoRenewalConsent,
+        renewalMethod: user.renewalMethod,
+      },
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to retrieve profile', 500);
+  }
+};
+
+export const updateProfile = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { name, bio, avatar } = req.body;
+    const user = await User.findById(req.user!._id);
+
+    if (!user) {
+      sendError(res, 'User not found', 404);
+      return;
+    }
+
+    if (name) user.name = name;
+    if (bio !== undefined) user.bio = bio;
+    if (avatar !== undefined) user.avatar = avatar;
+
+    if (req.file) {
+      const uploadRes = await uploadBufferToStorage(req.file.buffer, {
+        folder: 'profiles',
+        filename: req.file.originalname,
+        mimetype: req.file.mimetype,
+      });
+      user.avatar = uploadRes.url;
+    }
+
+    await user.save();
+
+    sendSuccess(res, 'Profile updated successfully', {
+      user: formatUserPayload(user),
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to update profile', 500);
+  }
+};
+
+export const changePassword = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      sendError(res, 'Please provide both current and new passwords', 400);
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      sendError(res, 'New password must be at least 6 characters', 400);
+      return;
+    }
+
+    const user = await User.findById(req.user!._id).select('+password');
+    if (!user) {
+      sendError(res, 'User not found', 404);
+      return;
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      sendError(res, 'Current password does not match', 400);
+      return;
+    }
+
+    user.password = newPassword;
+    await user.save();
+
+    sendSuccess(res, 'Password changed successfully');
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to change password', 500);
+  }
+};
+
+export const adminRegister = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { email, password, confirmPassword, invitationCode } = req.body;
+
+    if (!email || !password || !confirmPassword || !invitationCode) {
+      sendError(res, 'Please provide email, password, confirm password, and invitation code', 400);
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(String(email).toLowerCase().trim())) {
+      sendError(res, 'Please provide a valid email address', 400);
+      return;
+    }
+
+    if (password.length < 6) {
+      sendError(res, 'Password must be at least 6 characters long', 400);
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      sendError(res, 'Passwords do not match. Please verify both password fields.', 400);
+      return;
+    }
+
+    const configuredCode = (process.env.ADMIN_INVITATION_CODE || 'GoReflexaAdmin2026!').trim();
+    const providedCode = String(invitationCode).trim();
+
+    const configuredBuf = Buffer.from(configuredCode);
+    const providedBuf = Buffer.from(providedCode);
+    const isCodeValid =
+      configuredBuf.length === providedBuf.length &&
+      crypto.timingSafeEqual(configuredBuf, providedBuf);
+
+    if (!isCodeValid) {
+      recordFailedInvitationAttempt(req);
+      sendError(res, 'Invalid administrator invitation code', 400);
+      return;
+    }
+
+    const cleanEmail = String(email).toLowerCase().trim();
+    const existingUser = await User.findOne({ email: cleanEmail });
+    if (existingUser) {
+      sendError(res, 'An account with this email address already exists', 400);
+      return;
+    }
+
+    resetInvitationAttempts(req);
+
+    const emailPrefix = cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'admin';
+    let candidateUsername = emailPrefix;
+    let counter = 1;
+    while (await User.findOne({ username: candidateUsername })) {
+      candidateUsername = `${emailPrefix}${counter}`;
+      counter++;
+    }
+
+    const displayName =
+      cleanEmail
+        .split('@')[0]
+        .split(/[._-]/)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ') || 'GoReflexa Administrator';
+
+    const displayId = await generate8DigitId();
+
+    const newAdmin = await User.create({
+      name: displayName,
+      username: candidateUsername,
+      email: cleanEmail,
+      password,
+      role: 'admin',
+      displayId,
+      isActive: true,
+      isEmailVerified: true,
+      termsAccepted: true,
+      privacyAccepted: true,
+      consentTimestamp: new Date(),
+      subscriptionStatus: 'active',
+      subscriptionPlan: 'pro',
+    });
+
+    const token = generateToken(newAdmin);
+
+    sendSuccess(
+      res,
+      'Administrator account created successfully!',
+      {
+        token,
+        user: formatUserPayload(newAdmin),
+      },
+      201
+    );
+  } catch (error: any) {
+    sendError(res, error.message || 'Admin registration failed', 500);
+  }
+};

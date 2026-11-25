@@ -1,0 +1,547 @@
+'use client';
+
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  AlarmClock,
+  Plus,
+  Edit3,
+  Trash2,
+  Volume2,
+  Calendar,
+  Clock,
+  X,
+  Check,
+  Loader2,
+  Repeat,
+} from 'lucide-react';
+import { alarmService, AlarmItem } from '../services/alarmService';
+import { playAlarmSoundPattern } from './AlarmManager';
+
+const DAY_OPTIONS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SOUND_OPTIONS: { value: 'gentle' | 'chime' | 'pulse' | 'classic'; label: string }[] = [
+  { value: 'gentle', label: 'Gentle Rise' },
+  { value: 'chime', label: 'Soft Chime' },
+  { value: 'pulse', label: 'Steady Pulse' },
+  { value: 'classic', label: 'Classic Beep' },
+];
+
+function pad2(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+function toLocalDateStr(date: Date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function toLocalTimeStr(date: Date) {
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+interface AlarmPanelProps {
+  onClose?: () => void;
+}
+
+export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
+  const [alarms, setAlarms] = useState<AlarmItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Create / Edit Modal state
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingAlarm, setEditingAlarm] = useState<AlarmItem | null>(null);
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+  const [dateStr, setDateStr] = useState('');
+  const [timeStr, setTimeStr] = useState('');
+  const [repeatDays, setRepeatDays] = useState<string[]>([]);
+  const [sound, setSound] = useState<'gentle' | 'chime' | 'pulse' | 'classic'>('gentle');
+  const [saving, setSaving] = useState(false);
+
+  const previewStopRef = useRef<(() => void) | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewStopRef.current) previewStopRef.current();
+    };
+  }, []);
+
+  const loadAlarms = async () => {
+    try {
+      setLoading(true);
+      const list = await alarmService.getAlarms();
+      setAlarms(list);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Failed to load alarms');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAlarms();
+    const onUpdated = () => loadAlarms();
+    window.addEventListener('goreflexa_alarms_updated', onUpdated);
+    return () => window.removeEventListener('goreflexa_alarms_updated', onUpdated);
+  }, []);
+
+  const notifyManager = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('goreflexa_alarms_updated'));
+    }
+  };
+
+  const openCreateModal = () => {
+    const defaultDate = new Date(Date.now() + 5 * 60 * 1000);
+    setEditingAlarm(null);
+    setTitle('');
+    setNote('');
+    setDateStr(toLocalDateStr(defaultDate));
+    setTimeStr(toLocalTimeStr(defaultDate));
+    setRepeatDays([]);
+    setSound('gentle');
+    setError(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (alarm: AlarmItem) => {
+    const d = new Date(alarm.scheduledAt);
+    setEditingAlarm(alarm);
+    setTitle(alarm.title);
+    setNote(alarm.note || '');
+    setDateStr(toLocalDateStr(d));
+    setTimeStr(toLocalTimeStr(d));
+    setRepeatDays(alarm.repeatDays || []);
+    setSound(alarm.sound || 'gentle');
+    setError(null);
+    setIsModalOpen(true);
+  };
+
+  const toggleRepeatDay = (day: string) => {
+    setRepeatDays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
+  };
+
+  const handleTestSound = (selectedSound: string) => {
+    if (previewStopRef.current) {
+      previewStopRef.current();
+      previewStopRef.current = null;
+    }
+    const stop = playAlarmSoundPattern(selectedSound);
+    previewStopRef.current = stop;
+    setTimeout(() => {
+      stop();
+      if (previewStopRef.current === stop) previewStopRef.current = null;
+    }, 1800);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setError('Please enter an alarm title.');
+      return;
+    }
+    if (!dateStr || !timeStr) {
+      setError('Please select a date and time.');
+      return;
+    }
+
+    const scheduledDate = new Date(`${dateStr}T${timeStr}:00`);
+    if (Number.isNaN(scheduledDate.getTime())) {
+      setError('Invalid date or time selected.');
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError(null);
+      if (editingAlarm) {
+        const updated = await alarmService.updateAlarm(editingAlarm._id, {
+          title: title.trim(),
+          note: note.trim(),
+          scheduledAt: scheduledDate.toISOString(),
+          repeatDays,
+          sound,
+        });
+        setAlarms((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
+        showToast('Alarm updated.');
+      } else {
+        const created = await alarmService.createAlarm({
+          title: title.trim(),
+          note: note.trim(),
+          scheduledAt: scheduledDate.toISOString(),
+          repeatDays,
+          sound,
+          isEnabled: true,
+        });
+        setAlarms((prev) =>
+          [...prev, created].sort(
+            (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()
+          )
+        );
+        showToast('Alarm created.');
+      }
+      setIsModalOpen(false);
+      notifyManager();
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Failed to save alarm');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggle = async (alarm: AlarmItem) => {
+    try {
+      const updated = await alarmService.toggleAlarm(alarm._id, !alarm.isEnabled);
+      setAlarms((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
+      notifyManager();
+    } catch {
+      showToast('Failed to update alarm state.');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await alarmService.deleteAlarm(id);
+      setAlarms((prev) => prev.filter((a) => a._id !== id));
+      showToast('Alarm deleted.');
+      notifyManager();
+    } catch {
+      showToast('Failed to delete alarm.');
+    }
+  };
+
+  return (
+    <section
+      data-testid="habits-alarm-panel"
+      className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-4 sm:p-6 shadow-card space-y-5"
+    >
+      {toast && (
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 rounded-2xl border border-[#A63D46]/40 bg-[#141416] px-4 py-2 text-xs font-semibold text-white shadow-lg flex items-center gap-2">
+          <Check className="h-4 w-4 text-[#A63D46]" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#2C2D31] pb-4">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] flex items-center justify-center text-[#A63D46] shrink-0">
+            <AlarmClock className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-base sm:text-lg font-bold font-serif text-white">Habit Alarms</h2>
+            <p className="text-xs text-[#8A8D93]">
+              Schedule mindful reminders with date, time, repeat days, and instant alerts.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={openCreateModal}
+            data-testid="create-alarm-btn"
+            className="px-3.5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Alarm</span>
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] text-[#8A8D93] hover:text-white transition cursor-pointer"
+              aria-label="Close Alarm Panel"
+              title="Close Alarm Panel"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Alarms List */}
+      {loading ? (
+        <div className="flex py-10 justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-[#A63D46]" />
+        </div>
+      ) : alarms.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#2C2D31] bg-[#0B0B0C]/60 p-8 text-center space-y-2.5">
+          <AlarmClock className="mx-auto h-10 w-10 text-[#8A8D93]/40" />
+          <h3 className="text-sm font-bold text-white">No alarms set</h3>
+          <p className="text-xs text-[#8A8D93] max-w-sm mx-auto">
+            Create an alarm to stay on top of daily habits, workouts, or focus sessions.
+          </p>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Create Alarm</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {alarms.map((alarm) => {
+            const dt = new Date(alarm.scheduledAt);
+            const isPast =
+              dt.getTime() < Date.now() && (!alarm.repeatDays || alarm.repeatDays.length === 0);
+            return (
+              <div
+                key={alarm._id}
+                data-testid={`alarm-card-${alarm._id}`}
+                className={`rounded-2xl border p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                  alarm.isEnabled
+                    ? 'border-[#2C2D31] bg-[#0B0B0C]'
+                    : 'border-[#2C2D31]/60 bg-[#0B0B0C]/50 opacity-70'
+                }`}
+              >
+                <div className="flex items-start gap-4 min-w-0">
+                  <div className="text-left shrink-0">
+                    <div className="text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
+                      {dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#8A8D93] mt-0.5">
+                      <Calendar className="h-3 w-3 text-[#A63D46]" />
+                      <span>
+                        {dt.toLocaleDateString([], {
+                          weekday: 'short',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 border-l border-[#2C2D31] pl-3.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-white truncate">{alarm.title}</h3>
+                      {isPast && !alarm.isEnabled && (
+                        <span className="rounded-md bg-[#1A1A1D] border border-[#2C2D31] px-1.5 py-0.5 text-[10px] font-semibold text-[#8A8D93]">
+                          Completed
+                        </span>
+                      )}
+                    </div>
+                    {alarm.note && (
+                      <p className="text-xs text-[#8A8D93] mt-0.5 line-clamp-2">{alarm.note}</p>
+                    )}
+                    <div className="flex items-center gap-3 mt-1.5 flex-wrap text-[11px] text-[#8A8D93]">
+                      <span className="inline-flex items-center gap-1">
+                        <Volume2 className="h-3 w-3 text-[#A63D46]" />
+                        <span className="capitalize">{alarm.sound || 'gentle'}</span>
+                      </span>
+                      {alarm.repeatDays && alarm.repeatDays.length > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <Repeat className="h-3 w-3 text-[#A63D46]" />
+                          <span>{alarm.repeatDays.join(', ')}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(alarm)}
+                    className="p-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] text-[#8A8D93] hover:text-white transition cursor-pointer"
+                    title="Edit alarm"
+                  >
+                    <Edit3 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(alarm._id)}
+                    className="p-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] text-[#8A8D93] hover:text-[#A63D46] transition cursor-pointer"
+                    title="Delete alarm"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={alarm.isEnabled}
+                    onClick={() => handleToggle(alarm)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition cursor-pointer ${
+                      alarm.isEnabled ? 'bg-[#A63D46]' : 'bg-[#2C2D31]'
+                    }`}
+                    title={alarm.isEnabled ? 'Disable alarm' : 'Enable alarm'}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${
+                        alarm.isEnabled ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* CREATE / EDIT ALARM MODAL */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+          <div className="w-full max-w-md rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-xl bg-[#A63D46]/15 text-[#A63D46] flex items-center justify-center">
+                  <AlarmClock className="h-4 w-4" />
+                </div>
+                <h2 className="text-base font-bold text-white">
+                  {editingAlarm ? 'Edit Alarm' : 'Create Alarm'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="p-1 rounded-full text-[#8A8D93] hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-[#A63D46]/40 bg-[#A63D46]/10 px-3 py-2 text-xs text-[#D97882]">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSave} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-white mb-1">Alarm Title</label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Morning Meditation"
+                  maxLength={100}
+                  required
+                  className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3.5 py-2 text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-white mb-1 flex items-center gap-1">
+                    <Calendar className="h-3.5 w-3.5 text-[#A63D46]" /> Date
+                  </label>
+                  <input
+                    type="date"
+                    value={dateStr}
+                    onChange={(e) => setDateStr(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-white mb-1 flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 text-[#A63D46]" /> Time
+                  </label>
+                  <input
+                    type="time"
+                    value={timeStr}
+                    onChange={(e) => setTimeStr(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-white mb-1.5">
+                  Repeat Days (optional)
+                </label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {DAY_OPTIONS.map((day) => {
+                    const active = repeatDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => toggleRepeatDay(day)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                          active
+                            ? 'bg-[#A63D46] text-white'
+                            : 'border border-[#2C2D31] bg-[#0B0B0C] text-[#8A8D93] hover:text-white'
+                        }`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-white mb-1">Alarm Sound</label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={sound}
+                    onChange={(e) => setSound(e.target.value as any)}
+                    className="flex-1 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-xs text-white focus:border-[#A63D46] focus:outline-none"
+                  >
+                    {SOUND_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleTestSound(sound)}
+                    className="px-3 py-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-xs font-semibold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-[#A63D46]" />
+                    Preview
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-white mb-1">
+                  Note (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={250}
+                  placeholder="Optional reminder details..."
+                  className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3.5 py-2 text-xs text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2C2D31]">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#8A8D93] hover:text-white cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-xs font-bold text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {editingAlarm ? 'Save Changes' : 'Save Alarm'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

@@ -1,0 +1,279 @@
+import { Response } from 'express';
+import mongoose from 'mongoose';
+import { AuthenticatedRequest } from '../middleware/authMiddleware';
+import { Alarm } from '../models/Alarm';
+import { sendSuccess, sendError } from '../utils/responseHandler';
+import { dispatchNotification } from '../utils/notificationDispatcher';
+
+const VALID_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const VALID_SOUNDS = ['chime', 'bell', 'pulse', 'gentle', 'classic'];
+
+const computeNextOccurrence = (dateStr: string | undefined, timeStr: string, repeatDays: string[]): Date => {
+  const [hoursStr, minsStr] = (timeStr || '08:00').split(':');
+  const hours = Math.min(23, Math.max(0, parseInt(hoursStr, 10) || 0));
+  const minutes = Math.min(59, Math.max(0, parseInt(minsStr, 10) || 0));
+
+  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+    return new Date(y, m - 1, d, hours, minutes, 0, 0);
+  }
+
+  const now = new Date();
+  const candidate = new Date(now);
+  candidate.setHours(hours, minutes, 0, 0);
+
+  if (repeatDays.length > 0) {
+    for (let offset = 0; offset < 8; offset++) {
+      const check = new Date(candidate.getTime() + offset * 24 * 60 * 60 * 1000);
+      const dayLabel = VALID_DAYS[check.getDay()];
+      if (repeatDays.includes(dayLabel) && check.getTime() > now.getTime()) {
+        return check;
+      }
+    }
+  }
+
+  if (candidate.getTime() <= now.getTime()) {
+    candidate.setDate(candidate.getDate() + 1);
+  }
+  return candidate;
+};
+
+// GET /api/alarms - List current user's alarms
+export const getAlarms = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const alarms = await Alarm.find({ user: req.user!._id })
+      .sort({ isEnabled: -1, scheduledAt: 1 })
+      .lean();
+    sendSuccess(res, 'Alarms retrieved successfully', { alarms });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to fetch alarms', 500);
+  }
+};
+
+// POST /api/alarms - Create a new alarm
+export const createAlarm = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { title, note = '', date = '', time, timezone, scheduledAt, repeatDays = [], isEnabled = true, sound = 'chime' } = req.body;
+    const cleanTimezone =
+      typeof timezone === 'string' && timezone.trim().length > 0
+        ? timezone.trim()
+        : (req.user as any)?.timezone || 'Asia/Kolkata';
+
+    if (!title || !String(title).trim()) {
+      sendError(res, 'Alarm title is required', 400);
+      return;
+    }
+
+    const cleanRepeat = Array.isArray(repeatDays)
+      ? repeatDays.filter((d: any) => VALID_DAYS.includes(String(d)))
+      : [];
+
+    const cleanSound = VALID_SOUNDS.includes(sound) ? sound : 'chime';
+
+    const hasValidScheduledAt = Boolean(scheduledAt && !isNaN(new Date(scheduledAt).getTime()));
+    let normalizedTime = time ? String(time).trim() : '';
+    let normalizedDate = date ? String(date).trim() : '';
+
+    if (!normalizedTime && hasValidScheduledAt) {
+      const dt = new Date(scheduledAt);
+      normalizedTime = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      if (!normalizedDate) {
+        normalizedDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      }
+    }
+
+    if (!normalizedTime || !/^\d{2}:\d{2}$/.test(normalizedTime)) {
+      sendError(res, 'Valid time in HH:mm format or scheduledAt timestamp is required', 400);
+      return;
+    }
+
+    let finalScheduledAt: Date;
+    if (hasValidScheduledAt) {
+      finalScheduledAt = new Date(scheduledAt);
+    } else {
+      finalScheduledAt = computeNextOccurrence(normalizedDate, normalizedTime, cleanRepeat);
+    }
+
+    const alarm = await Alarm.create({
+      user: req.user!._id,
+      title: String(title).trim().slice(0, 120),
+      note: String(note || '').trim().slice(0, 300),
+      date: normalizedDate,
+      time: normalizedTime,
+      timezone: cleanTimezone,
+      scheduledAt: finalScheduledAt,
+      repeatDays: cleanRepeat,
+      isEnabled: Boolean(isEnabled),
+      sound: cleanSound,
+    });
+
+    sendSuccess(res, 'Alarm created successfully', { alarm }, 201);
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to create alarm', 500);
+  }
+};
+
+// PUT /api/alarms/:id - Edit an existing alarm
+export const updateAlarm = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const alarmId = String(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(alarmId)) {
+      sendError(res, 'Invalid alarm ID', 400);
+      return;
+    }
+
+    const alarm = await Alarm.findOne({ _id: alarmId, user: req.user!._id });
+    if (!alarm) {
+      sendError(res, 'Alarm not found', 404);
+      return;
+    }
+
+    const { title, note, date, time, timezone, scheduledAt, repeatDays, isEnabled, sound } = req.body;
+
+    if (title !== undefined) {
+      if (!String(title).trim()) {
+        sendError(res, 'Alarm title cannot be empty', 400);
+        return;
+      }
+      alarm.title = String(title).trim().slice(0, 120);
+    }
+    if (note !== undefined) alarm.note = String(note || '').trim().slice(0, 300);
+    if (date !== undefined) alarm.date = String(date || '').trim();
+    if (time !== undefined) {
+      if (!/^\d{2}:\d{2}$/.test(String(time).trim())) {
+        sendError(res, 'Valid time in HH:mm format is required', 400);
+        return;
+      }
+      alarm.time = String(time).trim();
+    }
+    if (repeatDays !== undefined && Array.isArray(repeatDays)) {
+      alarm.repeatDays = repeatDays.filter((d: any) => VALID_DAYS.includes(String(d)));
+    }
+    if (sound !== undefined && VALID_SOUNDS.includes(sound)) {
+      alarm.sound = sound;
+    }
+    if (typeof timezone === 'string' && timezone.trim().length > 0) {
+      alarm.timezone = timezone.trim();
+    }
+    if (typeof isEnabled === 'boolean') {
+      alarm.isEnabled = isEnabled;
+    }
+
+    if (scheduledAt && !isNaN(new Date(scheduledAt).getTime())) {
+      alarm.scheduledAt = new Date(scheduledAt);
+    } else if (date !== undefined || time !== undefined || repeatDays !== undefined) {
+      alarm.scheduledAt = computeNextOccurrence(alarm.date, alarm.time, alarm.repeatDays);
+    }
+
+    await alarm.save();
+    sendSuccess(res, 'Alarm updated successfully', { alarm });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to update alarm', 500);
+  }
+};
+
+// PATCH /api/alarms/:id/toggle - Enable or disable an alarm
+export const toggleAlarm = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const alarmId = String(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(alarmId)) {
+      sendError(res, 'Invalid alarm ID', 400);
+      return;
+    }
+
+    const alarm = await Alarm.findOne({ _id: alarmId, user: req.user!._id });
+    if (!alarm) {
+      sendError(res, 'Alarm not found', 404);
+      return;
+    }
+
+    const nextEnabled =
+      typeof req.body?.isEnabled === 'boolean' ? req.body.isEnabled : !alarm.isEnabled;
+    alarm.isEnabled = nextEnabled;
+
+    // If re-enabling a past alarm, optionally accept new scheduledAt or advance it
+    if (nextEnabled && req.body?.scheduledAt && !isNaN(new Date(req.body.scheduledAt).getTime())) {
+      alarm.scheduledAt = new Date(req.body.scheduledAt);
+    } else if (nextEnabled && alarm.scheduledAt.getTime() < Date.now() && alarm.repeatDays.length > 0) {
+      alarm.scheduledAt = computeNextOccurrence('', alarm.time, alarm.repeatDays);
+    }
+
+    await alarm.save();
+    sendSuccess(res, `Alarm ${alarm.isEnabled ? 'enabled' : 'disabled'}`, { alarm });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to toggle alarm', 500);
+  }
+};
+
+// POST /api/alarms/:id/acknowledge - Mark triggered (and snooze or reschedule if recurring)
+export const acknowledgeAlarm = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const alarmId = String(req.params.id);
+    const { action = 'dismiss', snoozeMinutes = 5 } = req.body || {};
+
+    if (!mongoose.Types.ObjectId.isValid(alarmId)) {
+      sendError(res, 'Invalid alarm ID', 400);
+      return;
+    }
+
+    const alarm = await Alarm.findOne({ _id: alarmId, user: req.user!._id });
+    if (!alarm) {
+      sendError(res, 'Alarm not found', 404);
+      return;
+    }
+
+    alarm.lastTriggeredAt = new Date();
+
+    if (action === 'snooze') {
+      const mins = Math.min(60, Math.max(1, Number(snoozeMinutes) || 5));
+      alarm.scheduledAt = new Date(Date.now() + mins * 60 * 1000);
+      alarm.isEnabled = true;
+    } else if (alarm.repeatDays && alarm.repeatDays.length > 0) {
+      alarm.scheduledAt = computeNextOccurrence('', alarm.time, alarm.repeatDays);
+      alarm.isEnabled = true;
+    } else {
+      alarm.isEnabled = false;
+    }
+
+    await alarm.save();
+
+    // Record acknowledged alarm history (skipPush so dismissing/snoozing never fires a duplicate push)
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    await dispatchNotification({
+      userId: req.user!._id,
+      title: `Alarm: ${alarm.title}`,
+      message: alarm.note || `Scheduled alarm for ${alarm.time} acknowledged.`,
+      type: 'alarm',
+      url: '/habits?panel=alarms',
+      metadata: { alarmId: alarm._id.toString(), action },
+      dedupeKey: `alarm-${alarm._id}-${minuteBucket}`,
+      dedupeWindowMs: 60000,
+      skipPush: true,
+    });
+
+    sendSuccess(res, action === 'snooze' ? 'Alarm snoozed' : 'Alarm dismissed', { alarm });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to acknowledge alarm', 500);
+  }
+};
+
+// DELETE /api/alarms/:id - Delete an alarm
+export const deleteAlarm = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const alarmId = String(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(alarmId)) {
+      sendError(res, 'Invalid alarm ID', 400);
+      return;
+    }
+
+    const deleted = await Alarm.findOneAndDelete({ _id: alarmId, user: req.user!._id });
+    if (!deleted) {
+      sendError(res, 'Alarm not found', 404);
+      return;
+    }
+
+    sendSuccess(res, 'Alarm deleted successfully', { alarmId });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to delete alarm', 500);
+  }
+};
