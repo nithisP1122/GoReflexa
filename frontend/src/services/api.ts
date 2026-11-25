@@ -111,8 +111,15 @@ export const api = axios.create({
 
     const skipCache =
       config.headers?.['x-skip-cache'] === 'true' ||
+      config.headers?.['X-Skip-Cache'] === 'true' ||
       config.headers?.['cache-control'] === 'no-cache' ||
       isLiveEndpoint(config.url);
+
+    // Strip internal cache-control hints before sending over the network to avoid unnecessary CORS preflight failures
+    if (config.headers) {
+      delete config.headers['x-skip-cache'];
+      delete config.headers['X-Skip-Cache'];
+    }
 
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') || '' : '';
     const cacheKey = `${method}:${config.url}:${JSON.stringify(config.params || {})}:${token.slice(-10)}`;

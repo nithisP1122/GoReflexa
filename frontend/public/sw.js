@@ -1,5 +1,5 @@
 // GoReflexa Service Worker for Cross-Platform Web Push (Windows Chrome/Edge & iOS Safari PWA)
-const CACHE_NAME = 'goreflexa-static-v6';
+const CACHE_NAME = 'goreflexa-static-v7';
 
 const STATIC_ASSETS = [
   '/',

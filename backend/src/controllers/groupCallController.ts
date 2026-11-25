@@ -541,7 +541,7 @@ export const getGroupCallState = async (req: AuthenticatedRequest, res: Response
     const mySignals = (groupCall.signals || [])
       .filter((s: any) => {
         if (s.to.toString() !== userIdStr) return false;
-        if (validSince && new Date(s.createdAt).getTime() <= validSince.getTime()) return false;
+        if (validSince && new Date(s.createdAt).getTime() < validSince.getTime() - 3000) return false;
         return true;
       })
       .map((s: any) => ({

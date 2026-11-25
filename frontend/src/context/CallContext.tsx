@@ -135,6 +135,7 @@ async function dismissServiceWorkerCallNotification(callOrRoomId?: string | null
 interface RemotePeerTileProps {
   participant: GroupCallParticipant;
   stream: MediaStream | undefined;
+  streamTick: number;
   callType: 'voice' | 'video';
   isSpeakerOn: boolean;
   sinkId: string;
@@ -143,6 +144,7 @@ interface RemotePeerTileProps {
 const RemotePeerTile: React.FC<RemotePeerTileProps> = ({
   participant,
   stream,
+  streamTick,
   callType,
   isSpeakerOn,
   sinkId,
@@ -176,7 +178,7 @@ const RemotePeerTile: React.FC<RemotePeerTileProps> = ({
         audioRef.current.srcObject = null;
       }
     }
-  }, [stream, callType, isSpeakerOn, sinkId, participant.isVideoOff]);
+  }, [stream, streamTick, callType, isSpeakerOn, sinkId, participant.isVideoOff]);
 
   const avatarSrc = participant.avatar
     ? getMediaUrl(participant.avatar)
@@ -2041,6 +2043,7 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
                           key={p.userId}
                           participant={p}
                           stream={groupRemoteStreamsRef.current.get(p.userId)}
+                          streamTick={groupStreamTick}
                           callType={callType}
                           isSpeakerOn={isSpeakerOn}
                           sinkId={audioSinkId}

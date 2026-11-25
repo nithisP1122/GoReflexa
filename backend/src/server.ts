@@ -74,7 +74,15 @@ const corsOptions: cors.CorsOptions = {
     return callback(null, true); // Dev-friendly permissive
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+    'Accept',
+    'Origin',
+    'X-Skip-Cache',
+    'Cache-Control',
+  ],
   credentials: true,
   optionsSuccessStatus: 204,
   maxAge: 86400,
