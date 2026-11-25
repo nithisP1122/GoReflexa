@@ -1087,7 +1087,6 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (cancelled) return;
       try {
         if (callStateRef.current === 'idle') {
-          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
           const [directRes, groupRes] = await Promise.all([
             callService.getIncomingCalls().catch(() => null),
             callService.getActiveGroupCalls().catch(() => null),
@@ -1193,11 +1192,9 @@ export const CallProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
-    const intervalMs = callState === 'idle' ? 2600 : 1200;
+    const intervalMs = callState === 'idle' ? 1600 : 900;
     const timer = setInterval(poll, intervalMs);
-    if (callState !== 'idle') {
-      poll();
-    }
+    poll();
     return () => {
       cancelled = true;
       clearInterval(timer);

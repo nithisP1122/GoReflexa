@@ -221,13 +221,23 @@ function MessagesContent() {
     setLoadingFriends(true);
     try {
       const res = await friendService.getFriends();
-      const list = Array.isArray(res)
+      const rawList = Array.isArray(res)
         ? res
         : Array.isArray((res as any)?.data)
         ? (res as any).data
-        : (res as any)?.friends || [];
-      setAcceptedFriends(list);
-      return list;
+        : Array.isArray((res as any)?.data?.friends)
+        ? (res as any).data.friends
+        : Array.isArray((res as any)?.friends)
+        ? (res as any).friends
+        : [];
+      const normalized = rawList
+        .map((f: any) => ({
+          ...f,
+          _id: String(f._id || f.id || ''),
+        }))
+        .filter((f: any) => Boolean(f._id));
+      setAcceptedFriends(normalized);
+      return normalized;
     } catch {
       setAcceptedFriends([]);
       return [];
