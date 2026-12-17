@@ -11,5 +11,6 @@ frontend/.next
 frontend/.next_prod
 frontend/android
 frontend/tsconfig.tsbuildinfo
-admin-dashboard
+admin-dashboard/.next
+admin-dashboard/tsconfig.tsbuildinfo
 promotional-website
