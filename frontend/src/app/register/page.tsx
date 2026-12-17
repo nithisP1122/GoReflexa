@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import { Lock, Mail, User, ArrowRight } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
+import { PasswordInput } from '../../components/common/PasswordInput';
 
 export default function RegisterPage() {
   const [name, setName] = useState('');
@@ -153,16 +154,17 @@ export default function RegisterPage() {
             <div>
               <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Password</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center pl-3.5 text-[#8A8D93]">
                   <Lock className="h-4 w-4" />
                 </div>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  autoComplete="new-password"
+                  toggleTestId="register-password-toggle"
+                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
                 />
               </div>
             </div>
@@ -170,16 +172,17 @@ export default function RegisterPage() {
             <div>
               <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Confirm Password</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center pl-3.5 text-[#8A8D93]">
                   <Lock className="h-4 w-4" />
                 </div>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat your password"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  autoComplete="new-password"
+                  toggleTestId="register-confirm-password-toggle"
+                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
                 />
               </div>
             </div>
@@ -224,7 +227,7 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-2 flex items-center justify-center space-x-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] py-3 text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition active:scale-98 disabled:opacity-50 cursor-pointer"
+              className="w-full mt-2 flex items-center justify-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] py-3 text-xs sm:text-sm font-bold text-white shadow-sm transition active:scale-98 disabled:opacity-50 cursor-pointer"
             >
               <span>{isLoading ? 'Creating Account...' : 'Complete Registration'}</span>
               <ArrowRight className="h-4 w-4 text-white" />

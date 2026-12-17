@@ -34,6 +34,19 @@ export const profileService = {
     return res.data.data;
   },
 
+  async checkUsername(username: string): Promise<{
+    available: boolean;
+    normalized: string;
+    isCurrent?: boolean;
+    reason?: string;
+  }> {
+    const res = await api.get('/profile/check-username', {
+      params: { username },
+      headers: { 'x-skip-cache': 'true' },
+    });
+    return res.data.data;
+  },
+
   async updateProfile(data: any): Promise<any> {
     const res = await api.put('/profile', data);
     return res.data.data;

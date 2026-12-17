@@ -5,8 +5,10 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import zlib from 'zlib';
 import { connectDB } from './config/db';
 import { getMailerConfigSummary } from './config/mailer';
+import { assertJwtSecretConfigured } from './config/jwtConfig';
 import { errorHandler } from './middleware/errorMiddleware';
 import authRoutes from './routes/authRoutes';
 import habitRoutes from './routes/habitRoutes';
@@ -37,15 +39,48 @@ import { startScheduler } from './utils/scheduler';
 import { ensureAllUsersHaveDisplayId } from './utils/idGenerator';
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 5000;
 
+// Lightweight zero-dependency gzip response compression for JSON/text payloads >= 1KB
+// Automatically skips SSE streams (/api/realtime) and already-compressed responses.
+app.use((req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip') || req.path.startsWith('/api/realtime')) {
+    return next();
+  }
+
+  const originalJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    try {
+      if (res.headersSent) return originalJson(body);
+      const serialized = JSON.stringify(body);
+      if (!serialized || Buffer.byteLength(serialized, 'utf8') < 1024) {
+        return originalJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(serialized, 'utf8'), { level: 6 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      return res.send(compressed);
+    } catch {
+      return originalJson(body);
+    }
+  }) as any;
+
+  next();
+});
+
 // Configure CORS
+const normalizeOrigin = (o?: string) => (o ? o.trim().replace(/\/+$/, '') : '');
 const customCorsOrigins = process.env.CORS_ALLOWED_ORIGINS
-  ? process.env.CORS_ALLOWED_ORIGINS.split(',').map((o) => o.trim())
+  ? process.env.CORS_ALLOWED_ORIGINS.split(',').map((o) => normalizeOrigin(o))
   : [];
 
 const allowedOrigins = [
   'https://app.goreflexa.com',
+  'https://admin.goreflexa.com',
   'https://goreflexa.com',
   'capacitor://localhost',
   'http://localhost',
@@ -53,8 +88,8 @@ const allowedOrigins = [
   'http://localhost:3001',
   'http://127.0.0.1:3000',
   'http://127.0.0.1:3001',
-  process.env.CLIENT_URL,
-  process.env.ADMIN_URL,
+  normalizeOrigin(process.env.CLIENT_URL),
+  normalizeOrigin(process.env.ADMIN_URL),
   ...customCorsOrigins,
 ].filter(Boolean) as string[];
 
@@ -122,7 +157,14 @@ if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
   });
 }
 
-app.use(express.json({ limit: '10mb' }));
+app.use(
+  express.json({
+    limit: '10mb',
+    verify: (req, _res, buf) => {
+      (req as any).rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Legacy /uploads serving: serve local file if exists (dev); otherwise provide brand SVG fallback for profiles/covers
@@ -220,6 +262,12 @@ app.use(errorHandler);
 
 let server: any;
 if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL && require.main === module) {
+  try {
+    assertJwtSecretConfigured();
+  } catch (err: any) {
+    console.error(`[GoReflexa Backend] Startup configuration error: ${err?.message || 'JWT_SECRET is missing.'}`);
+    process.exit(1);
+  }
   server = app.listen(PORT, () => {
     const mailerSummary = getMailerConfigSummary();
     console.log(`\n🚀 [GoReflexa Backend] API server listening on http://localhost:${PORT}`);

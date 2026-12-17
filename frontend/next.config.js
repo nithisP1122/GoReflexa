@@ -2,8 +2,13 @@
 const nextConfig = {
   distDir: '.next',
   reactStrictMode: true,
+  compress: true,
+  poweredByHeader: false,
   eslint: {
     ignoreDuringBuilds: true,
+  },
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'recharts'],
   },
   images: {
     remotePatterns: [

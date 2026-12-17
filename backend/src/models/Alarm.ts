@@ -28,6 +28,8 @@ export interface IAlarm extends Document {
   repeatDays: string[]; // e.g. ['Mon', 'Tue', ...] or empty for one-time
   isEnabled: boolean;
   sound: AlarmSoundId;
+  customSoundUri?: string;
+  customSoundName?: string;
   volume?: number; // 0.1 to 1.0
   vibrate?: boolean;
   lastTriggeredAt?: Date | null;
@@ -104,6 +106,18 @@ const AlarmSchema = new Schema<IAlarm>(
         'classic',
       ],
       default: 'morning_horizon',
+    },
+    customSoundUri: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 1024,
+    },
+    customSoundName: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 200,
     },
     volume: {
       type: Number,

@@ -6,7 +6,12 @@ import { useAuth } from '../context/AuthContext';
 import { alarmService, AlarmItem } from '../services/alarmService';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
 import { playToneSound, loadCachedSoundPreferences, getToneMeta } from '../utils/soundLibrary';
-import { scheduleNativeHabitAlarm, cancelNativeHabitAlarm } from '../utils/nativeNotifications';
+import {
+  syncNativeHabitAlarms,
+  cancelNativeHabitAlarm,
+  stopNativeRingingAlarm,
+  consumePendingNativeAlarmActions,
+} from '../utils/nativeNotifications';
 
 export function playAlarmSoundPattern(
   sound: string = 'morning_horizon',
@@ -14,7 +19,7 @@ export function playAlarmSoundPattern(
   vibrate?: boolean
 ): () => void {
   const cached = loadCachedSoundPreferences();
-  const resolvedVol = typeof volume === 'number' ? Math.max(0.1, Math.min(1, volume)) : cached.alarmVolume;
+  const resolvedVol = typeof volume === 'number' ? Math.max(0, Math.min(1, volume)) : cached.alarmVolume;
   const resolvedVib = typeof vibrate === 'boolean' ? vibrate : cached.alarmVibrate;
   return playToneSound({
     toneId: sound || cached.alarmSound,
@@ -42,38 +47,103 @@ export const AlarmManager: React.FC = () => {
     }
   }, []);
 
+  const syncAlarmsToNative = useCallback((list: AlarmItem[]) => {
+    const mapped = (list || [])
+      .filter((a) => a && a._id && a.scheduledAt)
+      .map((a) => ({
+        alarmId: a._id,
+        title: a.title,
+        note: a.note || "It's time for your scheduled habit.",
+        sound: a.sound || 'morning_horizon',
+        customSoundUri: a.customSoundUri || '',
+        customSoundName: a.customSoundName || '',
+        volume: typeof a.volume === 'number' ? a.volume : 1.0,
+        vibrate: a.vibrate !== false,
+        isEnabled: a.isEnabled !== false,
+        repeatDays: Array.isArray(a.repeatDays) ? a.repeatDays : [],
+        time: a.time,
+        timezone: a.timezone,
+        scheduledAt: new Date(a.scheduledAt),
+      }));
+    syncNativeHabitAlarms(mapped)
+      .then((res) => {
+        if (!res.ok && typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('goreflexa_alarm_sync_error', {
+              detail: { error: res.error || 'Failed to synchronize alarms with device scheduler.' },
+            })
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn('[AlarmManager] Native alarm sync failed:', err?.message || err);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('goreflexa_alarm_sync_error', {
+              detail: { error: 'Failed to synchronize alarms with device scheduler.' },
+            })
+          );
+        }
+      });
+  }, []);
+
   const fetchAlarms = useCallback(async () => {
     if (!isAuthenticated) {
       setAlarms([]);
+      syncNativeHabitAlarms([]).catch(() => {});
       return;
     }
     try {
+      // Reconcile any Snooze/Dismiss actions performed on the Android lock screen while app was closed
+      const pendingNativeActions = consumePendingNativeAlarmActions();
+      if (pendingNativeActions.length > 0) {
+        for (const item of pendingNativeActions) {
+          if (item?.alarmId && (item.action === 'snooze' || item.action === 'dismiss')) {
+            await alarmService.acknowledgeAlarm(item.alarmId, item.action, 5).catch(() => {});
+          }
+        }
+      }
+
       const list = await alarmService.getAlarms();
       setAlarms(list);
+      // Pre-schedule every enabled future alarm in Android's native AlarmManager (lock-screen/closed-app safe)
+      syncAlarmsToNative(list);
     } catch {
       // non-blocking
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, syncAlarmsToNative]);
 
   const triggerAlarmUI = useCallback(
     (alarm: AlarmItem) => {
-      const key = `${alarm._id}:${alarm.scheduledAt}`;
+      const scheduledMs = new Date(alarm.scheduledAt).getTime();
+      const key = `${alarm._id}:${Number.isNaN(scheduledMs) ? alarm.scheduledAt : Math.floor(scheduledMs / 60000)}`;
       if (triggeredKeysRef.current.has(key)) return;
       triggeredKeysRef.current.add(key);
 
       stopRingingSound();
       setRingingAlarm(alarm);
-      stopSoundRef.current = playAlarmSoundPattern(
-        alarm.sound || 'morning_horizon',
-        typeof alarm.volume === 'number' ? alarm.volume : undefined,
-        typeof alarm.vibrate === 'boolean' ? alarm.vibrate : undefined
-      );
 
-      // Show persistent notification while alarm is active
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      // Avoid double audio when native Android AlarmManager/RingtonePlayerManager is already playing
+      const hasNativeBridge =
+        typeof window !== 'undefined' && Boolean((window as any).GoReflexaNative);
+      if (!hasNativeBridge) {
+        stopSoundRef.current = playAlarmSoundPattern(
+          alarm.sound || 'morning_horizon',
+          typeof alarm.volume === 'number' ? alarm.volume : undefined,
+          typeof alarm.vibrate === 'boolean' ? alarm.vibrate : undefined
+        );
+      }
+
+      // Show persistent notification while alarm is active (web browsers)
+      if (
+        !hasNativeBridge &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
         try {
-          const n = new Notification(`Alarm: ${alarm.title}`, {
-            body: alarm.note || `Your GoReflexa habit alarm (${getToneMeta(alarm.sound, 'morning_horizon').name}) is ringing.`,
+          const n = new Notification(`Habit Alarm: ${alarm.title}`, {
+            body: alarm.note || `It's time for your scheduled habit (${getToneMeta(alarm.sound, 'morning_horizon').name}).`,
             icon: '/icon-192.png',
             tag: `goreflexa-alarm-${alarm._id}`,
             requireInteraction: true,
@@ -86,15 +156,6 @@ export const AlarmManager: React.FC = () => {
           // ignore notification API errors
         }
       }
-
-      // Schedule native Android exact alarm notification if on Capacitor
-      scheduleNativeHabitAlarm({
-        alarmId: alarm._id,
-        title: alarm.title,
-        note: alarm.note || 'Habit alarm ringing',
-        sound: alarm.sound || 'morning_horizon',
-        scheduledAt: new Date(Date.now() + 50),
-      }).catch(() => {});
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('goreflexa_alarm_ringing', { detail: { alarm } }));
@@ -112,15 +173,42 @@ export const AlarmManager: React.FC = () => {
       return;
     }
 
-    fetchAlarms();
-    const syncTimer = setInterval(fetchAlarms, 30000);
+    // Defer initial alarm fetch so it does not compete with first usable screen render
+    let lastSyncAt = 0;
+    const syncAlarmsIfStale = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastSyncAt < 15000) return;
+      lastSyncAt = now;
+      fetchAlarms();
+    };
 
-    const onUpdated = () => fetchAlarms();
+    const initialTimer = setTimeout(() => {
+      syncAlarmsIfStale(true);
+    }, 1200);
+
+    // Alarms change infrequently and fire locally on the 1s timer + realtime alarm_triggered;
+    // use a 3-minute visible-tab resync + immediate sync on focus/visibility/local mutation.
+    const syncTimer = setInterval(() => {
+      syncAlarmsIfStale(false);
+    }, 180000);
+
+    const onUpdated = () => syncAlarmsIfStale(true);
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        syncAlarmsIfStale(false);
+      }
+    };
     window.addEventListener('goreflexa_alarms_updated', onUpdated);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
 
     return () => {
+      clearTimeout(initialTimer);
       clearInterval(syncTimer);
       window.removeEventListener('goreflexa_alarms_updated', onUpdated);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [isAuthenticated, fetchAlarms, stopRingingSound]);
 
@@ -136,12 +224,16 @@ export const AlarmManager: React.FC = () => {
       const alarm: AlarmItem = payload?.alarm || {
         _id: payload?.alarmId || String(Date.now()),
         userId: uid,
-        title: payload?.title || 'Alarm',
+        title: payload?.title || 'Habit Alarm',
         note: payload?.note || '',
         scheduledAt: payload?.scheduledAt || new Date().toISOString(),
         repeatDays: payload?.repeatDays || [],
         isEnabled: true,
-        sound: payload?.sound || 'gentle',
+        sound: payload?.sound || 'morning_horizon',
+        volume: typeof payload?.volume === 'number' ? payload.volume : undefined,
+        vibrate: typeof payload?.vibrate === 'boolean' ? payload.vibrate : undefined,
+        customSoundUri: payload?.customSoundUri || '',
+        customSoundName: payload?.customSoundName || '',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
@@ -191,8 +283,11 @@ export const AlarmManager: React.FC = () => {
       const nextUrl = params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname;
       window.history.replaceState({}, '', nextUrl);
       stopRingingSound();
+      stopNativeRingingAlarm(alarmId);
       setRingingAlarm(null);
-      cancelNativeHabitAlarm(alarmId).catch(() => {});
+      if (alarmAction === 'dismiss') {
+        cancelNativeHabitAlarm(alarmId).catch(() => {});
+      }
       alarmService.acknowledgeAlarm(alarmId, alarmAction, 5).then(() => fetchAlarms()).catch(() => {});
     }
   }, [isAuthenticated, stopRingingSound, fetchAlarms]);
@@ -207,7 +302,10 @@ export const AlarmManager: React.FC = () => {
     stopRingingSound();
     const currentAlarm = ringingAlarm;
     setRingingAlarm(null);
-    cancelNativeHabitAlarm(currentAlarm._id).catch(() => {});
+    stopNativeRingingAlarm(currentAlarm._id);
+    if (action === 'dismiss') {
+      cancelNativeHabitAlarm(currentAlarm._id).catch(() => {});
+    }
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistration()

@@ -37,7 +37,22 @@ export const resolveApiBaseUrl = (rawUrl?: string): string => {
   return `${trimmed}/api`;
 };
 
-export const API_BASE_URL = resolveApiBaseUrl(process.env.NEXT_PUBLIC_API_URL);
+const getAdminApiBaseUrl = (): string => {
+  const envUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (envUrl && !envUrl.includes('localhost')) {
+    return resolveApiBaseUrl(envUrl);
+  }
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'admin.goreflexa.com' ||
+      window.location.hostname.endsWith('goreflexa.com'))
+  ) {
+    return 'https://api.goreflexa.com/api';
+  }
+  return resolveApiBaseUrl(envUrl || 'http://localhost:5001/api');
+};
+
+export const API_BASE_URL = getAdminApiBaseUrl();
 
 export const api = axios.create({
   baseURL: API_BASE_URL,

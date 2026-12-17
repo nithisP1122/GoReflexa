@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- In-place Verified APK Update Installation (Android 8+ gated by canRequestPackageInstalls) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Android 13+ Runtime Notification Permission -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -13,6 +16,7 @@
 
     <!-- Habit Alarms & Wake/Vibration -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -25,6 +29,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
@@ -68,6 +73,16 @@
             android:excludeFromRecents="true"
             android:theme="@style/AppTheme.NoActionBarLaunch" />
 
+        <!-- Lock-screen / Full-screen Habit Alarm Activity -->
+        <activity
+            android:name=".AlarmRingingActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/AppTheme.NoActionBarLaunch" />
+
         <!-- High-Priority FCM Handler for Calls, Messages, Friend Requests & Habit Alarms -->
         <service
             android:name=".GoReflexaFirebaseMessagingService"
@@ -76,6 +91,12 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Foreground Service keeping Habit Alarm sound and lock-screen alert alive on Android 12-15 -->
+        <service
+            android:name=".HabitAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Accept / Decline Call Notification Action Receiver -->
         <receiver
@@ -86,6 +107,33 @@
         <receiver
             android:name=".AlarmActionReceiver"
             android:exported="false" />
+
+        <!-- Exact Native Habit Alarm Trigger Receiver (fires when locked, minimized, or closed) -->
+        <receiver
+            android:name=".HabitAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Restore Persisted Habit Alarms After Device Reboot, App Update, or Exact Alarm Grant -->
+        <receiver
+            android:name=".BootCompletedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Scoped FileProvider for Secure In-Place APK Updates -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
 
         <!-- Default FCM Notification Channel Metadata -->
         <meta-data

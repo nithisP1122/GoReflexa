@@ -1,9 +1,11 @@
+export type AdminPrivilegedRole = 'admin' | 'super_admin' | 'developer';
+
 export interface AdminUser {
   id: string;
   name: string;
   username: string;
   email: string;
-  role: 'admin';
+  role: AdminPrivilegedRole;
   avatar?: string;
 }
 

@@ -16,6 +16,7 @@ import {
   Compass,
   AlarmClock,
   Hash,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
@@ -29,6 +30,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const pathname = usePathname();
   const { logout, user } = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
+  const [messagesTabParam, setMessagesTabParam] = useState<string>('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncTab = () => {
+      const params = new URLSearchParams(window.location.search);
+      setMessagesTabParam(params.get('tab') || '');
+    };
+    syncTab();
+    window.addEventListener('popstate', syncTab);
+    return () => window.removeEventListener('popstate', syncTab);
+  }, [pathname]);
 
   useEffect(() => {
     const handleCount = (e: any) => {
@@ -47,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     { name: 'My Habits', href: '/habits', icon: CheckCircle2 },
     { name: 'Social Feed', href: '/feed', icon: Compass },
     { name: 'Messages', href: '/messages', icon: MessageSquare },
+    { name: 'Huddles', href: '/messages?tab=huddles', icon: Users },
     { name: 'Friends', href: '/friends', icon: Users2 },
     { name: 'Notifications', href: '/notifications', icon: Bell, badge: unreadCount },
     { name: 'Profile', href: '/profile', icon: User },
@@ -94,10 +108,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             {navigation.map((item) => {
               const isProfileItem = item.href === '/profile';
               const isMessagesItem = item.href === '/messages';
+              const isHuddlesItem = item.href === '/messages?tab=huddles';
               const isActive = isProfileItem
                 ? pathname === '/profile'
+                : isHuddlesItem
+                ? pathname.startsWith('/communities') ||
+                  (pathname.startsWith('/messages') &&
+                    (messagesTabParam === 'huddles' || messagesTabParam === 'communities'))
                 : isMessagesItem
-                ? pathname.startsWith('/messages') || pathname.startsWith('/communities')
+                ? pathname.startsWith('/messages') &&
+                  messagesTabParam !== 'huddles' &&
+                  messagesTabParam !== 'communities'
                 : pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
 
               const Icon = item.icon;

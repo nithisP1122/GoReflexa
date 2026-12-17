@@ -61,7 +61,6 @@ export default function UserPublicProfilePage() {
 
   const [actionLoading, setActionLoading] = useState(false);
   const [actionToast, setActionToast] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState(false);
   const [shareSuccess, setShareSuccess] = useState(false);
 
   const showToast = (msg: string) => {
@@ -114,15 +113,6 @@ export default function UserPublicProfilePage() {
     }
   }, [profileData, router]);
 
-  const handleCopyUserId = () => {
-    const idToCopy = profileData?.displayId || profileData?._id;
-    if (idToCopy) {
-      navigator.clipboard.writeText(idToCopy);
-      setCopiedId(true);
-      setTimeout(() => setCopiedId(false), 2000);
-    }
-  };
-
   const handleShareProfile = () => {
     const url = `${window.location.origin}/profile/${profileData?.username || ''}`;
     navigator.clipboard.writeText(url);
@@ -136,6 +126,9 @@ export default function UserPublicProfilePage() {
     try {
       setActionLoading(true);
       if (profileData.relationship?.friendshipStatus === 'none') {
+        if (!profileData.relationship?.canSendFriendRequest) {
+          return;
+        }
         await friendService.sendFriendRequest(profileData._id);
         showToast('Friend request sent!');
       } else if (profileData.relationship?.friendshipStatus === 'pending_received') {
@@ -274,7 +267,7 @@ export default function UserPublicProfilePage() {
               )}
 
               {/* Friend Connection Status */}
-              {relationship?.friendshipStatus === 'none' && (
+              {relationship?.friendshipStatus === 'none' && relationship?.canSendFriendRequest && (
                 <button
                   onClick={handleFriendAction}
                   disabled={actionLoading}
@@ -362,22 +355,6 @@ export default function UserPublicProfilePage() {
                 <Calendar className="h-3.5 w-3.5 text-[#A63D46]" />
                 <span>Joined {joinedYear}</span>
               </div>
-
-              <button
-                onClick={handleCopyUserId}
-                className="flex items-center gap-1.5 font-mono text-white hover:text-[#A63D46] dark:hover:text-[#A63D46] transition bg-[#141416] dark:bg-[#141416] px-2.5 py-1 rounded-lg border border-[#2C2D31]"
-                title="Click to copy User ID"
-              >
-                <span className="font-semibold text-xs">
-                  User ID: {profileData.displayId || profileData._id?.slice(-8)}
-                </span>
-                <Copy className="h-3 w-3" />
-                {copiedId && (
-                  <span className="text-[#A63D46] dark:text-[#A63D46] font-sans text-[10px] font-bold">
-                    Copied!
-                  </span>
-                )}
-              </button>
             </div>
 
             {profileData.bio?.trim() && (

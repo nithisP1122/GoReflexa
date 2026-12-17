@@ -9,7 +9,10 @@ export interface SubscriptionPricingTier {
 }
 
 export interface SubscriptionStatus {
+  accountStatus: 'activated' | 'deactivated';
+  isActivated: boolean;
   status: 'unpaid' | 'active' | 'expired';
+  provider?: 'razorpay' | 'google_play' | null;
   plan: string;
   amountPaid: number;
   currency: string;
@@ -24,12 +27,12 @@ export interface SubscriptionStatus {
   renewalMethod: 'manual' | 'auto';
   isExpired: boolean;
   daysRemaining: number;
-  isAdmin: boolean;
-  isDeveloper?: boolean;
-  isSuperAdmin?: boolean;
-  isBypassed?: boolean;
-  developmentTestMode?: boolean;
-  role?: string;
+  gatewayConfigured?: boolean;
+  gatewayMode?: 'live' | 'sandbox' | 'live_pending_approval' | 'unconfigured';
+  livePaymentsApproved?: boolean;
+  playBillingConfigured?: boolean;
+  playPackageName?: string;
+  playProductId?: string;
   pricing: {
     introductory: SubscriptionPricingTier;
     regular: SubscriptionPricingTier;
@@ -63,14 +66,18 @@ export interface PaymentHistoryItem {
   _id: string;
   orderId: string;
   paymentId?: string;
+  provider?: 'razorpay' | 'google_play';
+  platform?: 'web' | 'android';
+  environment?: 'sandbox' | 'live';
   amount: number;
   currency: string;
   plan: string;
-  status: 'created' | 'paid' | 'failed' | 'pending';
+  status: 'created' | 'paid' | 'failed' | 'pending' | 'cancelled' | 'expired';
   isIntroductory: boolean;
   isRenewal: boolean;
   billingPeriod: string;
   billingRuleNote?: string;
+  failureReason?: string;
   subscriptionStartDate?: string;
   subscriptionEndDate?: string;
   createdAt: string;
@@ -89,15 +96,25 @@ export const paymentService = {
     return res.data;
   },
 
-  // Create Razorpay Order (₹99 for introductory 2-months, or ₹199 for monthly renewal)
+  // Create Razorpay Order for Web subscriptions only (₹99 intro 2-months, or ₹199 monthly renewal)
   createPaymentOrder: async (isRenewal = false): Promise<{ success: boolean; data: PaymentOrderResponse }> => {
-    const res = await api.post('/payment/create-order', { isRenewal });
+    const res = await api.post('/payment/create-order', { isRenewal, platform: 'web' });
     return res.data;
   },
 
-  // Verify payment signature and activate subscription
+  // Verify web Razorpay payment signature and activate subscription
   verifyPayment: async (payload: PaymentVerifyPayload): Promise<{ success: boolean; message: string; data?: any }> => {
     const res = await api.post('/payment/verify', payload);
+    return res.data;
+  },
+
+  // Verify Android Google Play Billing purchase token on backend and activate subscription
+  verifyGooglePlayPurchase: async (payload: {
+    purchaseToken: string;
+    productId: string;
+    packageName?: string;
+  }): Promise<{ success: boolean; message: string; code?: string; data?: any }> => {
+    const res = await api.post('/payment/google-play/verify', payload);
     return res.data;
   },
 
@@ -107,9 +124,19 @@ export const paymentService = {
     return res.data;
   },
 
+  // Cancel future auto-renewal while preserving remaining paid validity
+  cancelSubscriptionAutoRenewal: async (): Promise<{ success: boolean; message: string; data?: any }> => {
+    const res = await api.post('/payment/cancel-subscription');
+    return res.data;
+  },
+
   // Record payment cancellation or failure at gateway
-  recordPaymentFailure: async (orderId: string, reason?: string): Promise<{ success: boolean }> => {
-    const res = await api.post('/payment/fail', { razorpay_order_id: orderId, reason });
+  recordPaymentFailure: async (
+    orderId: string,
+    reason?: string,
+    status: 'failed' | 'cancelled' = 'failed'
+  ): Promise<{ success: boolean }> => {
+    const res = await api.post('/payment/fail', { razorpay_order_id: orderId, reason, status });
     return res.data;
   },
 };

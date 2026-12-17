@@ -3,6 +3,14 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { AdminUser } from '../types';
 import { useRouter } from 'next/navigation';
+import api from '../services/api';
+
+export const ADMIN_PRIVILEGED_ROLES = ['admin', 'super_admin', 'developer'] as const;
+
+export const isPrivilegedAdminRole = (role?: string | null): boolean => {
+  if (!role) return false;
+  return (ADMIN_PRIVILEGED_ROLES as readonly string[]).includes(String(role).toLowerCase());
+};
 
 interface AdminAuthContextType {
   admin: AdminUser | null;
@@ -23,25 +31,66 @@ export const AdminAuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
 
   useEffect(() => {
-    const savedToken = localStorage.getItem('admin_token');
-    const savedAdmin = localStorage.getItem('admin_user');
+    let active = true;
+    const hydrateSession = async () => {
+      const savedToken = localStorage.getItem('admin_token');
+      const savedAdmin = localStorage.getItem('admin_user');
 
-    if (savedToken && savedAdmin) {
+      if (!savedToken || !savedAdmin) {
+        if (active) setIsLoading(false);
+        return;
+      }
+
       try {
         const parsed = JSON.parse(savedAdmin);
-        if (parsed.role === 'admin') {
-          setToken(savedToken);
-          setAdmin(parsed);
-        } else {
+        if (!isPrivilegedAdminRole(parsed?.role)) {
           localStorage.removeItem('admin_token');
           localStorage.removeItem('admin_user');
+          if (active) setIsLoading(false);
+          return;
         }
-      } catch (e) {
+
+        if (active) {
+          setToken(savedToken);
+          setAdmin(parsed);
+          setIsLoading(false);
+        }
+
+        // Background verification against /api/auth/me to keep role/session synchronized
+        try {
+          const res = await api.get('/auth/me');
+          const verifiedUser = res?.data?.data?.user;
+          if (active && verifiedUser) {
+            if (isPrivilegedAdminRole(verifiedUser.role)) {
+              setAdmin(verifiedUser);
+              localStorage.setItem('admin_user', JSON.stringify(verifiedUser));
+            } else {
+              setToken(null);
+              setAdmin(null);
+              localStorage.removeItem('admin_token');
+              localStorage.removeItem('admin_user');
+            }
+          }
+        } catch (verifyErr: any) {
+          const status = verifyErr?.response?.status;
+          if (active && (status === 401 || status === 403)) {
+            setToken(null);
+            setAdmin(null);
+            localStorage.removeItem('admin_token');
+            localStorage.removeItem('admin_user');
+          }
+        }
+      } catch {
         localStorage.removeItem('admin_token');
         localStorage.removeItem('admin_user');
+        if (active) setIsLoading(false);
       }
-    }
-    setIsLoading(false);
+    };
+
+    hydrateSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = (newToken: string, newAdmin: AdminUser) => {
@@ -73,7 +122,7 @@ export const AdminAuthProvider = ({ children }: { children: ReactNode }) => {
         admin,
         token,
         isLoading,
-        isAuthenticated: !!token && !!admin && admin.role === 'admin',
+        isAuthenticated: !!token && !!admin && isPrivilegedAdminRole(admin.role),
         login,
         logout,
         updateAdminLocal,

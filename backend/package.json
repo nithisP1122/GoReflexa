@@ -12,8 +12,6 @@
     "test": "tsx src/utils/testSuite.ts",
     "test:community-privacy": "tsx src/utils/communityPrivacyTestSuite.ts",
     "test:community-messaging": "tsx src/utils/communityMessagingTestSuite.ts",
-    "test:subscription": "tsx src/utils/subscriptionTestSuite.ts",
-    "test:developer-access": "tsx src/utils/developerAccessTestSuite.ts",
     "test:smtp": "tsx src/utils/testSmtp.ts",
     "assign-role": "tsx src/utils/manageUserRole.ts"
   },

@@ -10,7 +10,10 @@ import {
   sendPushToUser,
   sendPushToUserDetailed,
 } from '../utils/pushService';
-import { dispatchNotification } from '../utils/notificationDispatcher';
+import {
+  dispatchNotification,
+  HABIT_HISTORY_NOTIFICATION_TYPES,
+} from '../utils/notificationDispatcher';
 import { dispatchReminderNotifications } from '../utils/scheduler';
 import { getTimeInfo } from '../utils/timeUtils';
 import { maskToken, getFirebaseConfigStatus } from '../utils/firebaseAdmin';
@@ -22,29 +25,32 @@ export const getNotifications = async (req: AuthenticatedRequest, res: Response)
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 50;
 
-    const query: any = { user: userId };
+    // Notifications center exclusively displays Habit Reminders, Alarms, and Habit Proof updates
+    // (never message history or call history).
+    const baseHabitFilter: any = {
+      user: userId,
+      type: { $in: HABIT_HISTORY_NOTIFICATION_TYPES },
+    };
+    const query: any = { ...baseHabitFilter };
 
     if (filterType === 'unread') {
       query.isRead = false;
-    } else if (filterType === 'messages' || filterType === 'message') {
-      query.type = 'message';
-    } else if (filterType === 'calls' || filterType === 'call') {
-      query.type = { $in: ['incoming_call', 'missed_call', 'rejected_call', 'voice_call', 'video_call'] };
-    } else if (filterType === 'friends' || filterType === 'friend') {
-      query.type = { $in: ['friend_request', 'friend_accepted', 'social', 'like', 'comment', 'story_reaction'] };
-    } else if (filterType === 'huddles' || filterType === 'huddle' || filterType === 'community') {
-      query.type = { $in: ['huddle_invite', 'community'] };
-    } else if (filterType === 'habits' || filterType === 'habit') {
-      query.type = { $in: ['habit', 'proof_submitted', 'proof_approved', 'proof_rejected', 'achievement', 'alarm'] };
+    } else if (filterType === 'reminders' || filterType === 'habit' || filterType === 'habits') {
+      query.type = { $in: ['habit', 'goal'] };
+    } else if (filterType === 'alarms' || filterType === 'alarm') {
+      query.type = 'alarm';
+    } else if (filterType === 'proofs' || filterType === 'proof') {
+      query.type = { $in: ['proof_submitted', 'proof_approved', 'proof_rejected', 'achievement'] };
     }
 
-    const notifications = await Notification.find(query)
-      .populate('sender', 'name username avatar')
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
-
-    const unreadCount = await Notification.countDocuments({ user: userId, isRead: false });
+    const [notifications, unreadCount] = await Promise.all([
+      Notification.find(query)
+        .populate('sender', 'name username avatar')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Notification.countDocuments({ ...baseHabitFilter, isRead: false }),
+    ]);
 
     sendSuccess(res, 'Notifications fetched', {
       notifications,
@@ -58,7 +64,11 @@ export const getNotifications = async (req: AuthenticatedRequest, res: Response)
 export const getUnreadNotificationCount = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const unreadCount = await Notification.countDocuments({ user: userId, isRead: false });
+    const unreadCount = await Notification.countDocuments({
+      user: userId,
+      isRead: false,
+      type: { $in: HABIT_HISTORY_NOTIFICATION_TYPES },
+    });
     sendSuccess(res, 'Unread notification count retrieved', { unreadCount });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to get unread notification count', 500);
@@ -78,7 +88,11 @@ export const markAsRead = async (req: AuthenticatedRequest, res: Response): Prom
       return;
     }
 
-    const unreadCount = await Notification.countDocuments({ user: req.user!._id, isRead: false });
+    const unreadCount = await Notification.countDocuments({
+      user: req.user!._id,
+      isRead: false,
+      type: { $in: HABIT_HISTORY_NOTIFICATION_TYPES },
+    });
     sendSuccess(res, 'Notification marked as read', { notification, unreadCount });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to update notification', 500);
@@ -97,7 +111,11 @@ export const markAllAsRead = async (req: AuthenticatedRequest, res: Response): P
 export const deleteNotification = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     await Notification.findOneAndDelete({ _id: req.params.id, user: req.user!._id });
-    const unreadCount = await Notification.countDocuments({ user: req.user!._id, isRead: false });
+    const unreadCount = await Notification.countDocuments({
+      user: req.user!._id,
+      isRead: false,
+      type: { $in: HABIT_HISTORY_NOTIFICATION_TYPES },
+    });
     sendSuccess(res, 'Notification deleted', { unreadCount });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to delete notification', 500);
@@ -421,8 +439,8 @@ export const testPushNotification = async (
     const userId = req.user!._id;
     const vapidStatus = getVapidConfigStatus();
     const {
-      title = 'GoReflexa Push Verification',
-      message = 'Your device is subscribed and receiving real Web Push notifications from GoReflexa.',
+      title = 'GoReflexa Notifications',
+      message = 'Notifications are active on this device.',
     } = req.body || {};
 
     await dispatchNotification({

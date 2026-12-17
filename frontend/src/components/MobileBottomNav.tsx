@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { MessageCircle, Home, CalendarCheck, User, Compass } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { messageService } from '../services/messageService';
+import { createRealtimeSubscription } from '../utils/realtimeClient';
 
 interface NavItem {
   id: string;
@@ -18,9 +19,11 @@ interface NavItem {
 export const MobileBottomNav: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isInActiveChat, setIsInActiveChat] = useState<boolean>(false);
+  const unreadInFlightRef = useRef<boolean>(false);
+  const lastUnreadFetchRef = useRef<number>(0);
 
   // Track if user is in an active individual conversation on /messages
   useEffect(() => {
@@ -63,34 +66,68 @@ export const MobileBottomNav: React.FC = () => {
     pathname.startsWith('/cookie-policy') ||
     pathname.startsWith('/refund-policy');
 
-  // Load unread messages count
-  const loadUnreadCount = async () => {
-    if (!isAuthenticated) return;
+  // Load lightweight unread messages count (visibility-aware & deduplicated)
+  const loadUnreadCount = async (force = false) => {
+    if (!isAuthenticated || unreadInFlightRef.current) return;
+    if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (!force && now - lastUnreadFetchRef.current < 3000) return;
+
+    unreadInFlightRef.current = true;
+    lastUnreadFetchRef.current = now;
     try {
-      const convs = await messageService.getConversations();
-      const total = (convs || []).reduce((acc, c) => acc + (c.unreadCount || 0), 0);
+      const total = await messageService.getUnreadCount();
       setUnreadCount(total);
     } catch {
       // non-blocking
+    } finally {
+      unreadInFlightRef.current = false;
     }
   };
 
   useEffect(() => {
-    if (isAuthenticated) {
-      loadUnreadCount();
-      const interval = setInterval(loadUnreadCount, 15000);
-      const handleSync = () => loadUnreadCount();
-
-      window.addEventListener('focus', handleSync);
-      window.addEventListener('goreflexa_unread_messages_changed', handleSync);
-
-      return () => {
-        clearInterval(interval);
-        window.removeEventListener('focus', handleSync);
-        window.removeEventListener('goreflexa_unread_messages_changed', handleSync);
-      };
+    if (!isAuthenticated) {
+      setUnreadCount(0);
+      return;
     }
-  }, [isAuthenticated]);
+
+    loadUnreadCount(true);
+    // Lightweight 60s safety-net poll (paused when tab is hidden); realtime + events handle instant updates
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadUnreadCount(false);
+      }
+    }, 60000);
+
+    const handleFocusSync = () => loadUnreadCount(false);
+    const handleExplicitSync = () => loadUnreadCount(true);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadUnreadCount(false);
+      }
+    };
+
+    window.addEventListener('focus', handleFocusSync);
+    window.addEventListener('goreflexa_unread_messages_changed', handleExplicitSync);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Subscribe to shared realtime bus for instant unread badge refreshes
+    const uid = user?.id || (user as any)?._id;
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+    const sub = uid && token ? createRealtimeSubscription(uid, token) : null;
+    if (sub) {
+      sub.on('new_message', handleExplicitSync);
+      sub.on('messages_read', handleExplicitSync);
+    }
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocusSync);
+      window.removeEventListener('goreflexa_unread_messages_changed', handleExplicitSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      sub?.disconnect();
+    };
+  }, [isAuthenticated, user?.id, (user as any)?._id]);
 
   // If user not authenticated, loading, on auth/landing pages, or inside an active individual chat on /messages, do not render
   if (

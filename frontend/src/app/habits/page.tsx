@@ -1,18 +1,29 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { Navbar } from '../../components/Navbar';
 import { Sidebar } from '../../components/Sidebar';
 import { HabitCard } from '../../components/HabitCard';
-import { CreateHabitModal } from '../../components/CreateHabitModal';
-import { ProofModal } from '../../components/ProofModal';
-import { AlarmPanel } from '../../components/AlarmPanel';
 import { useCompanion } from '../../context/CompanionContext';
 import { habitService } from '../../services/habitService';
+
+const CreateHabitModal = dynamic(
+  () => import('../../components/CreateHabitModal').then((m) => m.CreateHabitModal),
+  { ssr: false }
+);
+const ProofModal = dynamic(
+  () => import('../../components/ProofModal').then((m) => m.ProofModal),
+  { ssr: false }
+);
+const AlarmPanel = dynamic(
+  () => import('../../components/AlarmPanel').then((m) => m.AlarmPanel),
+  { ssr: false }
+);
 import { Habit } from '../../types';
-import { isSubscriptionBypassedUser } from '../../utils/roleUtils';
+import { isAccountActivatedUser } from '../../utils/roleUtils';
 import { HABIT_CATEGORIES } from '../../utils/constants';
 import { getISTTimeInfo, PROOF_SUBMISSION_MESSAGE_CLOSED } from '../../utils/timeUtils';
 import {
@@ -68,12 +79,19 @@ export default function HabitsPage() {
   // Filters
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
 
   // Modals & inline Alarm panel
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [isAlarmPanelOpen, setIsAlarmPanelOpen] = useState(false);
   const [selectedHabitForProof, setSelectedHabitForProof] = useState<Habit | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -93,15 +111,19 @@ export default function HabitsPage() {
   const loadHabits = async () => {
     try {
       setLoading(true);
+      const isUnfiltered = selectedCategory === 'All' && !debouncedSearchQuery;
       const res = await habitService.getMyHabits({
         category: selectedCategory !== 'All' ? selectedCategory : undefined,
-        search: searchQuery ? searchQuery : undefined,
+        search: debouncedSearchQuery ? debouncedSearchQuery : undefined,
       });
 
       if (res.success && res.data) {
         const fetchedHabits = res.data.habits || [];
         setHabits(fetchedHabits);
-        syncAllHabitReminders(fetchedHabits).catch(() => {});
+        // Only sync native reminders on unfiltered full habit fetches so search filters never cancel valid reminders
+        if (isUnfiltered) {
+          syncAllHabitReminders(fetchedHabits).catch(() => {});
+        }
         if (res.data.timeInfo) {
           setIsProofWindowOpen(res.data.timeInfo.isProofWindowOpen);
         }
@@ -117,7 +139,7 @@ export default function HabitsPage() {
     if (isAuthenticated) {
       loadHabits();
     }
-  }, [isAuthenticated, selectedCategory, searchQuery]);
+  }, [isAuthenticated, selectedCategory, debouncedSearchQuery]);
 
   // Handle notification tap actions and deep linking to proof submission
   useEffect(() => {
@@ -150,13 +172,55 @@ export default function HabitsPage() {
     }
   }, [habits]);
 
-  const handleCreateHabit = async (data: any) => {
-    const res = await habitService.createHabit(data);
-    celebrateHabitCreated(data.name);
-    if (res?.data) {
-      scheduleHabitReminder(res.data).catch(() => {});
+  const handleOpenAddHabit = () => {
+    if (!isAccountActivatedUser(user)) {
+      const reason = user?.subscriptionStatus === 'expired' ? 'expired' : 'add_habit';
+      router.push(`/payment?reason=${reason}&next=/habits`);
+      return;
     }
-    await loadHabits();
+    setEditingHabit(null);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleOpenEditHabit = (habit: Habit) => {
+    if (!isAccountActivatedUser(user)) {
+      const reason = user?.subscriptionStatus === 'expired' ? 'expired' : 'add_habit';
+      router.push(`/payment?reason=${reason}&next=/habits`);
+      return;
+    }
+    setEditingHabit(habit);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleSaveHabit = async (data: any) => {
+    try {
+      if (editingHabit?._id) {
+        const res = await habitService.updateHabit(editingHabit._id, data);
+        await cancelHabitReminders(editingHabit._id).catch(() => {});
+        if (res?.data) {
+          scheduleHabitReminder(res.data).catch(() => {});
+        }
+        setEditingHabit(null);
+        showToast('Habit updated and reminders rescheduled.');
+        await loadHabits();
+        return;
+      }
+      const res = await habitService.createHabit(data);
+      celebrateHabitCreated(data.name);
+      if (res?.data) {
+        scheduleHabitReminder(res.data).catch(() => {});
+      }
+      await loadHabits();
+    } catch (err: any) {
+      const code = err?.response?.data?.code;
+      if (err?.response?.status === 403 && (code === 'SUBSCRIPTION_REQUIRED' || code === 'SUBSCRIPTION_EXPIRED')) {
+        setIsCreateModalOpen(false);
+        setEditingHabit(null);
+        router.push(`/payment?reason=${code === 'SUBSCRIPTION_EXPIRED' ? 'expired' : 'add_habit'}&next=/habits`);
+        return;
+      }
+      throw err;
+    }
   };
 
   const handleProofSubmit = async (formData: FormData) => {
@@ -210,8 +274,14 @@ export default function HabitsPage() {
     (h.schedule?.frequency === 'monthly' && !h.isFocusDay) ||
     (h.schedule?.frequency === 'weekly' && !h.isFocusDay);
 
-  const pendingHabits = habits.filter((h) => !isHabitCompleted(h) && !isHabitLocked(h));
-  const completedHabits = habits.filter((h) => isHabitCompleted(h));
+  const pendingHabits = useMemo(
+    () => habits.filter((h) => !isHabitCompleted(h) && !isHabitLocked(h)),
+    [habits]
+  );
+  const completedHabits = useMemo(
+    () => habits.filter((h) => isHabitCompleted(h)),
+    [habits]
+  );
 
   return (
     <div className="min-h-screen bg-[#0B0B0C] flex flex-col font-sans text-white transition-colors selection:bg-[#A63D46] selection:text-white">
@@ -325,7 +395,7 @@ export default function HabitsPage() {
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             <button
               type="button"
-              onClick={() => setIsCreateModalOpen(true)}
+              onClick={handleOpenAddHabit}
               data-testid="habits-create-btn"
               className="inline-flex items-center space-x-2 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] px-4 sm:px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-white shadow-glow hover:opacity-90 transition transform active:scale-98 cursor-pointer"
             >
@@ -385,7 +455,7 @@ export default function HabitsPage() {
                 Create your first daily habit and maintain your streaks with verified proofs.
               </p>
               <button
-                onClick={() => setIsCreateModalOpen(true)}
+                onClick={handleOpenAddHabit}
                 className="mt-4 inline-flex items-center space-x-2 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] px-6 py-3 text-xs sm:text-sm font-bold text-white shadow-glow hover:opacity-90 transition transform active:scale-98 cursor-pointer"
               >
                 <Plus className="h-4 w-4 text-white" />
@@ -417,7 +487,7 @@ export default function HabitsPage() {
                         key={habit._id}
                         habit={habit}
                         onSubmitProof={(h) => handleOpenProofModal(h)}
-                        onEdit={() => {}}
+                        onEdit={handleOpenEditHabit}
                         onDelete={handleDeleteHabit}
                       />
                     ))}
@@ -449,7 +519,7 @@ export default function HabitsPage() {
                           key={habit._id}
                           habit={habit}
                           onSubmitProof={(h) => handleOpenProofModal(h)}
-                          onEdit={() => {}}
+                          onEdit={handleOpenEditHabit}
                           onDelete={handleDeleteHabit}
                         />
                       ))}
@@ -492,7 +562,7 @@ export default function HabitsPage() {
                           key={habit._id}
                           habit={habit}
                           onSubmitProof={(h) => handleOpenProofModal(h)}
-                          onEdit={() => {}}
+                          onEdit={handleOpenEditHabit}
                           onDelete={handleDeleteHabit}
                         />
                       ))}
@@ -515,12 +585,18 @@ export default function HabitsPage() {
         </main>
       </div>
 
-      {/* Two-Step Create Habit Modal */}
-      <CreateHabitModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onSubmit={handleCreateHabit}
-      />
+      {/* Two-Step Create / Edit Habit Modal */}
+      {isCreateModalOpen && (
+        <CreateHabitModal
+          isOpen={isCreateModalOpen}
+          editingHabit={editingHabit}
+          onClose={() => {
+            setIsCreateModalOpen(false);
+            setEditingHabit(null);
+          }}
+          onSubmit={handleSaveHabit}
+        />
+      )}
 
       {/* Proof Submission Modal */}
       {selectedHabitForProof && (

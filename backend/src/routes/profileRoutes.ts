@@ -4,6 +4,7 @@ import { upload } from '../config/multer';
 import {
   getMyProfile,
   getUserProfile,
+  checkUsernameAvailability,
   updateProfile,
   updateAbout,
   addEducation,
@@ -23,6 +24,7 @@ router.use(authenticate);
 
 // Profile retrieval & update
 router.get('/me', getMyProfile);
+router.get('/check-username', checkUsernameAvailability);
 router.put('/', updateProfile);
 
 // Granular Profile Section APIs (About, Education, Interests)

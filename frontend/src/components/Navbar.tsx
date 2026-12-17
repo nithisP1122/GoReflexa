@@ -2,8 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
-import { Bell, Award, Menu, X, User as UserIcon, LogOut, Sparkles, Settings } from 'lucide-react';
+import { Bell, Award, Menu, X, User as UserIcon, LogOut, Sparkles, Settings, Search } from 'lucide-react';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
 import { BrandLogo } from './BrandLogo';
 import api from '../services/api';
@@ -12,14 +13,33 @@ import { createRealtimeSubscription } from '../utils/realtimeClient';
 interface NavbarProps {
   onMenuToggle?: () => void;
   isSidebarOpen?: boolean;
+  hideOnMobile?: boolean;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) => {
+const HABIT_NOTIFICATION_TYPES = new Set([
+  'habit',
+  'alarm',
+  'goal',
+  'proof_submitted',
+  'proof_approved',
+  'proof_rejected',
+  'achievement',
+]);
+
+export const Navbar: React.FC<NavbarProps> = ({
+  onMenuToggle,
+  isSidebarOpen,
+  hideOnMobile = false,
+}) => {
+  const pathname = usePathname();
   const { user, logout, isAuthenticated } = useAuth();
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = React.useState(0);
+  const pathnameRef = React.useRef(pathname);
+  pathnameRef.current = pathname;
 
   const hpPoints = user?.hpPoints ?? user?.honorPoints ?? 0;
+  const isMessagesPage = pathname === '/messages' || Boolean(pathname?.startsWith('/messages/'));
 
   // Fetch unread notification count & subscribe to live realtime notifications
   React.useEffect(() => {
@@ -64,6 +84,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
     const sub = createRealtimeSubscription(myId, token);
     sub.on('new_notification', (payload: any) => {
       if (!isMounted) return;
+      const incomingType = String(payload?.notification?.type || '').toLowerCase();
+      const isHabitReminder =
+        payload?.notification?.metadata?.isHabitReminder === true ||
+        (incomingType && HABIT_NOTIFICATION_TYPES.has(incomingType));
+      if (!isHabitReminder) return;
+
+      // If user is already viewing /notifications, keep badge cleared
+      if (pathnameRef.current === '/notifications') {
+        syncCount(0);
+        return;
+      }
+
       if (typeof payload?.unreadCount === 'number') {
         syncCount(payload.unreadCount);
       } else {
@@ -85,7 +117,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
   }, [isAuthenticated, user?.id, (user as any)?._id]);
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[#2C2D31] bg-[#0B0B0C]/90 px-4 backdrop-blur-md transition-colors duration-150 md:px-8">
+    <header
+      data-testid="app-navbar"
+      className={`sticky top-0 z-30 h-16 w-full items-center justify-between border-b border-[#2C2D31] bg-[#0B0B0C]/90 px-4 backdrop-blur-md transition-colors duration-150 md:px-8 ${
+        hideOnMobile ? 'hidden md:flex' : 'flex'
+      }`}
+    >
       {/* Left: Mobile hamburger & Brand */}
       <div className="flex items-center space-x-3">
         {onMenuToggle && (
@@ -104,19 +141,50 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
       {/* Right: Gamification stats, Theme Toggle, & Profile */}
       {isAuthenticated && user ? (
         <div className="flex items-center space-x-2 sm:space-x-3.5">
-          {/* Dynamic Honor Points Compact Badge */}
-          <div className="flex items-center space-x-1.5 rounded-full border border-[#2C2D31] bg-[#141416] px-2.5 sm:px-3 py-1 text-xs font-bold text-[#C77D84] shadow-xs shrink-0">
-            <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#A63D46] shrink-0" />
-            <span className="text-white font-extrabold">{hpPoints}</span>
-            <span className="hidden sm:inline text-[#8A8D93]">Honor Points</span>
-            <span className="sm:hidden text-[10px] text-[#8A8D93]">HP</span>
-          </div>
+          {/* On Messages page: hide Honor Points from top bar and show quick Search icon */}
+          {isMessagesPage ? (
+            <button
+              type="button"
+              data-testid="navbar-messages-search-btn"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('goreflexa_focus_messages_search'));
+                }
+              }}
+              className="rounded-xl p-2 text-[#8A8D93] transition hover:bg-[#1A1A1D] hover:text-white cursor-pointer"
+              title="Search Messages, Huddles, Friends, or Calls"
+              aria-label="Search Messages"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+          ) : (
+            /* Dynamic Honor Points Compact Badge (preserved on all non-Messages pages) */
+            <div
+              data-testid="navbar-honor-points"
+              className="flex items-center space-x-1.5 rounded-full border border-[#2C2D31] bg-[#141416] px-2.5 sm:px-3 py-1 text-xs font-bold text-[#C77D84] shadow-xs shrink-0"
+            >
+              <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#A63D46] shrink-0" />
+              <span className="text-white font-extrabold">{hpPoints}</span>
+              <span className="hidden sm:inline text-[#8A8D93]">Honor Points</span>
+              <span className="sm:hidden text-[10px] text-[#8A8D93]">HP</span>
+            </div>
+          )}
 
-          {/* Notifications Link */}
+          {/* Notifications Link (Clears badge immediately upon clicking to view) */}
           <Link
             href="/notifications"
+            onClick={() => {
+              if (unreadNotifCount > 0) {
+                setUnreadNotifCount(0);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(
+                    new CustomEvent('goreflexa_unread_notifications_changed', { detail: { count: 0 } })
+                  );
+                }
+              }
+            }}
             className="relative rounded-xl p-2 text-[#8A8D93] transition hover:bg-[#1A1A1D] hover:text-white"
-            title="Notifications"
+            title="Habit Reminders & Notifications"
             data-testid="navbar-notifications-link"
           >
             <Bell className="h-5 w-5" />
@@ -155,11 +223,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onMenuToggle, isSidebarOpen }) =
                 onClick={() => setDropdownOpen(false)}
               >
                 <div className="border-b border-[#2C2D31] px-3 py-2.5">
-                  <p className="text-sm font-bold text-white">{user.name}</p>
+                  <p className="text-sm font-bold text-white truncate">{user.name}</p>
                   <p className="truncate text-xs text-[#8A8D93]">@{user.username}</p>
-                  {user.displayId && (
-                    <p className="text-[10px] font-mono text-[#5A5D64] mt-0.5">ID: {user.displayId}</p>
-                  )}
                 </div>
 
                 <div className="py-1.5 space-y-0.5">

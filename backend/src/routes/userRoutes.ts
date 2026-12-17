@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { getUserDashboardStats } from '../controllers/userController';
 import { authenticate } from '../middleware/authMiddleware';
-import { requireSubscription } from '../middleware/subscriptionMiddleware';
 
 const router = Router();
 
-router.use(authenticate, requireSubscription);
+// Basic Dashboard stats are available to every authenticated user (including unpaid/deactivated accounts).
+// Premium mutations (creating habits, friend discovery, etc.) are enforced on their dedicated routes.
+router.use(authenticate);
 
 router.get('/dashboard-stats', getUserDashboardStats);
 

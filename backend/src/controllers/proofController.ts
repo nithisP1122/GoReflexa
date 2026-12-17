@@ -8,6 +8,7 @@ import { User } from '../models/User';
 import { dispatchNotification } from '../utils/notificationDispatcher';
 import { getTimeInfo } from '../utils/timeUtils';
 import { uploadBufferToStorage } from '../utils/cloudStorage';
+import { markHabitRemindersSkipped } from '../utils/habitReminderService';
 
 export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -36,7 +37,8 @@ export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Res
     const mockDateHeader = (req.headers['x-mock-date'] as string) || undefined;
     const mockMinuteHeader = req.headers['x-mock-minute'] !== undefined ? Number(req.headers['x-mock-minute']) : undefined;
 
-    const timeInfo = getTimeInfo('Asia/Kolkata', mockHourHeader, mockDateHeader, mockMinuteHeader);
+    const userTimezone = req.user?.timezone || 'Asia/Kolkata';
+    const timeInfo = getTimeInfo(userTimezone, mockHourHeader, mockDateHeader, mockMinuteHeader);
 
     // Enforce daily proof upload window: opens at 6:00 PM (18:00) and closes at 11:59:59 PM (23:59:59) IST
     if (!timeInfo.isProofWindowOpen) {
@@ -148,6 +150,9 @@ export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Res
       status: 'pending',
       rejectionReason: '',
     });
+
+    // Skip any remaining pending reminders for this habit today now that proof is submitted
+    await markHabitRemindersSkipped(habit._id, targetDate);
 
     // Notify user of successful submission via unified realtime dispatcher
     await dispatchNotification({

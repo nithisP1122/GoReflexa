@@ -33,7 +33,7 @@ interface PostCardProps {
   onSelectHashtag?: (tag: string) => void;
 }
 
-export const PostCard: React.FC<PostCardProps> = ({
+export const PostCard: React.FC<PostCardProps> = React.memo(({
   post,
   onPostDeleted,
   onEditPost,
@@ -236,12 +236,15 @@ export const PostCard: React.FC<PostCardProps> = ({
               src={getMediaUrl(currentMedia.url)}
               controls
               playsInline
+              preload="metadata"
               className="w-full h-full object-contain"
             />
           ) : (
             <img
               src={getMediaUrl(currentMedia?.url)}
               alt="Post media"
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-contain"
             />
           )}
@@ -401,4 +404,5 @@ export const PostCard: React.FC<PostCardProps> = ({
       </div>
     </div>
   );
-};
+});
+PostCard.displayName = 'PostCard';

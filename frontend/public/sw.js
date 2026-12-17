@@ -125,15 +125,20 @@ self.addEventListener('push', (event) => {
     notifType === 'video_call';
   const isMissedCall = notifType === 'missed_call';
 
+  const isAlarm = notifType === 'alarm';
+
   let actions = isMissedCall ? [] : data.actions || [];
   if (isIncomingCall && (!actions || actions.length === 0)) {
     actions = [
       { action: 'answer', title: 'Answer' },
       { action: 'reject', title: 'Decline' },
     ];
+  } else if (isAlarm && (!actions || actions.length === 0)) {
+    actions = [
+      { action: 'snooze', title: 'Snooze 5m' },
+      { action: 'dismiss', title: 'Dismiss' },
+    ];
   }
-
-  const isAlarm = notifType === 'alarm';
 
   const options = {
     body: data.body || 'You have an update from GoReflexa.',
@@ -272,6 +277,8 @@ self.addEventListener('notificationclick', (event) => {
     } else if (callId) {
       targetPath = `/messages?callId=${callId}&action=answer`;
     }
+  } else if ((action === 'snooze' || action === 'dismiss') && notifData.alarmId) {
+    targetPath = `/habits?panel=alarms&alarmId=${notifData.alarmId}&alarmAction=${action}`;
   }
   const resolvedUrl = new URL(targetPath, self.location.origin).href;
 

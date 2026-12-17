@@ -1,15 +1,21 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAdminAuth } from '../../context/AdminAuthContext';
+import { useAdminAuth, isPrivilegedAdminRole } from '../../context/AdminAuthContext';
 import { adminService } from '../../services/adminService';
-import { Lock, Mail, KeyRound, AlertCircle, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { Lock, Mail, KeyRound, AlertCircle, ArrowRight, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { login } = useAdminAuth();
+  const { login, isAuthenticated, isLoading: authLoading } = useAdminAuth();
+
+  useEffect(() => {
+    if (!authLoading && isAuthenticated) {
+      router.replace('/dashboard');
+    }
+  }, [authLoading, isAuthenticated, router]);
 
   // Mode: 'signin' | 'register'
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
@@ -17,12 +23,15 @@ export default function AdminLoginPage() {
   // Sign In state
   const [signInIdentifier, setSignInIdentifier] = useState('');
   const [signInPassword, setSignInPassword] = useState('');
+  const [showSignInPassword, setShowSignInPassword] = useState(false);
 
   // Register state (Exactly 4 fields)
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regInvitationCode, setRegInvitationCode] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
 
   // Form states
   const [isLoading, setIsLoading] = useState(false);
@@ -48,8 +57,8 @@ export default function AdminLoginPage() {
       });
 
       if (res.success && res.data) {
-        if (res.data.user.role !== 'admin') {
-          setError('Access denied. Administrator privileges required.');
+        if (!isPrivilegedAdminRole(res.data.user?.role)) {
+          setError('Access denied. Administrator, Super Admin, or Developer privileges required.');
           return;
         }
         login(res.data.token, res.data.user);
@@ -58,9 +67,15 @@ export default function AdminLoginPage() {
         setError(res.message || 'Authentication failed. Please verify your credentials.');
       }
     } catch (err: any) {
-      setError(
-        err.response?.data?.message || 'Invalid administrator credentials. Please check your inputs.'
-      );
+      if (!err?.response) {
+        setError(
+          'Unable to reach the GoReflexa authentication server. Please verify the backend API URL and network connection.'
+        );
+      } else {
+        setError(
+          err.response?.data?.message || 'Invalid administrator credentials. Please check your inputs.'
+        );
+      }
     } finally {
       setIsLoading(false);
     }
@@ -147,6 +162,8 @@ export default function AdminLoginPage() {
                 setMode('signin');
                 setError(null);
                 setSuccessMessage(null);
+                setShowRegPassword(false);
+                setShowRegConfirmPassword(false);
               }}
               className={`flex-1 rounded-xl py-2.5 text-xs font-bold transition-all ${
                 mode === 'signin'
@@ -162,6 +179,7 @@ export default function AdminLoginPage() {
                 setMode('register');
                 setError(null);
                 setSuccessMessage(null);
+                setShowSignInPassword(false);
               }}
               className={`flex-1 rounded-xl py-2.5 text-xs font-bold transition-all ${
                 mode === 'register'
@@ -240,13 +258,24 @@ export default function AdminLoginPage() {
                       <Lock className="h-4 w-4" />
                     </div>
                     <input
-                      type="password"
+                      type={showSignInPassword ? 'text' : 'password'}
                       required
+                      autoComplete="current-password"
                       value={signInPassword}
                       onChange={(e) => setSignInPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full rounded-xl border border-[#2C2D31] bg-[#1A1A1D] pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-[#5A5D64] focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20 transition"
+                      className="w-full rounded-xl border border-[#2C2D31] bg-[#1A1A1D] pl-10 pr-11 py-2.5 text-sm text-white placeholder-[#5A5D64] focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20 transition"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowSignInPassword((prev) => !prev)}
+                      aria-label={showSignInPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showSignInPassword}
+                      data-testid="toggle-signin-password"
+                      className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[#8A8D93] hover:text-white focus:outline-none transition cursor-pointer"
+                    >
+                      {showSignInPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                 </div>
 
@@ -311,14 +340,25 @@ export default function AdminLoginPage() {
                       <Lock className="h-4 w-4" />
                     </div>
                     <input
-                      type="password"
+                      type={showRegPassword ? 'text' : 'password'}
                       required
                       minLength={6}
+                      autoComplete="new-password"
                       value={regPassword}
                       onChange={(e) => setRegPassword(e.target.value)}
                       placeholder="Minimum 6 characters"
-                      className="w-full rounded-xl border border-[#2C2D31] bg-[#1A1A1D] pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-[#5A5D64] focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20 transition"
+                      className="w-full rounded-xl border border-[#2C2D31] bg-[#1A1A1D] pl-10 pr-11 py-2.5 text-sm text-white placeholder-[#5A5D64] focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20 transition"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword((prev) => !prev)}
+                      aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showRegPassword}
+                      data-testid="toggle-register-password"
+                      className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[#8A8D93] hover:text-white focus:outline-none transition cursor-pointer"
+                    >
+                      {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                 </div>
 
@@ -332,14 +372,25 @@ export default function AdminLoginPage() {
                       <Lock className="h-4 w-4" />
                     </div>
                     <input
-                      type="password"
+                      type={showRegConfirmPassword ? 'text' : 'password'}
                       required
                       minLength={6}
+                      autoComplete="new-password"
                       value={regConfirmPassword}
                       onChange={(e) => setRegConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full rounded-xl border border-[#2C2D31] bg-[#1A1A1D] pl-10 pr-3.5 py-2.5 text-sm text-white placeholder-[#5A5D64] focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20 transition"
+                      className="w-full rounded-xl border border-[#2C2D31] bg-[#1A1A1D] pl-10 pr-11 py-2.5 text-sm text-white placeholder-[#5A5D64] focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20 transition"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegConfirmPassword((prev) => !prev)}
+                      aria-label={showRegConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      aria-pressed={showRegConfirmPassword}
+                      data-testid="toggle-register-confirm-password"
+                      className="absolute inset-y-0 right-0 flex items-center px-3.5 text-[#8A8D93] hover:text-white focus:outline-none transition cursor-pointer"
+                    >
+                      {showRegConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                 </div>
 

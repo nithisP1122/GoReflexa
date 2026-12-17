@@ -16,6 +16,7 @@ import {
   Vibrate,
   Square,
   Info,
+  Music,
 } from 'lucide-react';
 import { alarmService, AlarmItem } from '../services/alarmService';
 import { playAlarmSoundPattern } from './AlarmManager';
@@ -26,6 +27,16 @@ import {
   normalizeSoundToneId,
   stopActiveTonePlayback,
 } from '../utils/soundLibrary';
+import {
+  cancelNativeHabitAlarm,
+  syncNativeHabitAlarms,
+  isNativeCustomAudioSupported,
+  pickNativeCustomAlarmAudio,
+  verifyNativeCustomAudioUri,
+  previewNativeCustomAlarmAudio,
+  stopNativeAlarmPreview,
+} from '../utils/nativeNotifications';
+import { AndroidAlarmReadinessCard } from './AndroidAlarmReadinessCard';
 
 const DAY_OPTIONS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const SOUND_OPTIONS = SOUND_TONE_LIBRARY.map((t) => ({
@@ -64,13 +75,52 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   const [timeStr, setTimeStr] = useState('');
   const [repeatDays, setRepeatDays] = useState<string[]>([]);
   const [sound, setSound] = useState<string>('morning_horizon');
+  const [customSoundUri, setCustomSoundUri] = useState<string>('');
+  const [customSoundName, setCustomSoundName] = useState<string>('');
+  const [customSoundNotice, setCustomSoundNotice] = useState<string | null>(null);
+  const [pickingCustomSound, setPickingCustomSound] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(1.0);
   const [vibrate, setVibrate] = useState<boolean>(true);
   const [isPreviewing, setIsPreviewing] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
 
   const previewStopRef = useRef<(() => void) | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const syncListToNativeNow = async (list: AlarmItem[]) => {
+    const mapped = (list || [])
+      .filter((a) => a && a._id && a.scheduledAt)
+      .map((a) => ({
+        alarmId: a._id,
+        title: a.title,
+        note: a.note || "It's time for your scheduled habit.",
+        sound: a.sound || 'morning_horizon',
+        customSoundUri: a.customSoundUri || '',
+        customSoundName: a.customSoundName || '',
+        volume: typeof a.volume === 'number' ? a.volume : 1.0,
+        vibrate: a.vibrate !== false,
+        isEnabled: a.isEnabled !== false,
+        repeatDays: Array.isArray(a.repeatDays) ? a.repeatDays : [],
+        time: a.time,
+        timezone: a.timezone,
+        scheduledAt: new Date(a.scheduledAt),
+      }));
+
+    const result = await syncNativeHabitAlarms(mapped);
+    if (!result.ok) {
+      setSyncWarning(
+        result.error || 'Alarm saved to your account, but syncing to this device failed. Open Alarms again to retry.'
+      );
+    } else if (result.usedNativeBridge && !result.exactAlarmAllowed) {
+      setSyncWarning(
+        'Alarm saved, but Android Exact Alarm permission is off. Enable "Allow Exact Alarms" above so it rings at the exact minute.'
+      );
+    } else {
+      setSyncWarning(null);
+    }
+    return result;
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -98,8 +148,18 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   useEffect(() => {
     loadAlarms();
     const onUpdated = () => loadAlarms();
+    const onSyncError = (evt: any) => {
+      const msg = evt?.detail?.error;
+      if (typeof msg === 'string' && msg.trim()) {
+        setSyncWarning(msg);
+      }
+    };
     window.addEventListener('goreflexa_alarms_updated', onUpdated);
-    return () => window.removeEventListener('goreflexa_alarms_updated', onUpdated);
+    window.addEventListener('goreflexa_alarm_sync_error', onSyncError as EventListener);
+    return () => {
+      window.removeEventListener('goreflexa_alarms_updated', onUpdated);
+      window.removeEventListener('goreflexa_alarm_sync_error', onSyncError as EventListener);
+    };
   }, []);
 
   const notifyManager = () => {
@@ -118,6 +178,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
       previewStopRef.current = null;
     }
     stopActiveTonePlayback();
+    stopNativeAlarmPreview();
     setIsPreviewing(false);
   };
 
@@ -132,6 +193,9 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
     setTimeStr(toLocalTimeStr(defaultDate));
     setRepeatDays([]);
     setSound(cachedPrefs.alarmSound || 'morning_horizon');
+    setCustomSoundUri('');
+    setCustomSoundName('');
+    setCustomSoundNotice(null);
     setVolume(cachedPrefs.alarmVolume ?? 1.0);
     setVibrate(cachedPrefs.alarmVibrate !== false);
     setError(null);
@@ -148,10 +212,48 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
     setTimeStr(toLocalTimeStr(d));
     setRepeatDays(alarm.repeatDays || []);
     setSound(normalizeSoundToneId(alarm.sound, 'morning_horizon'));
+    const savedUri = alarm.customSoundUri || '';
+    const savedName = alarm.customSoundName || '';
+    if (savedUri && isNativeCustomAudioSupported() && !verifyNativeCustomAudioUri(savedUri)) {
+      setCustomSoundUri('');
+      setCustomSoundName('');
+      setCustomSoundNotice(
+        `Previously selected custom audio${savedName ? ` ("${savedName}")` : ''} is no longer available on this device. Falling back to the default GoReflexa alarm sound.`
+      );
+    } else {
+      setCustomSoundUri(savedUri);
+      setCustomSoundName(savedName);
+      setCustomSoundNotice(null);
+    }
     setVolume(typeof alarm.volume === 'number' ? alarm.volume : 1.0);
     setVibrate(alarm.vibrate !== false);
     setError(null);
     setIsModalOpen(true);
+  };
+
+  const handlePickCustomSound = async () => {
+    stopPreview();
+    setCustomSoundNotice(null);
+    setPickingCustomSound(true);
+    try {
+      const picked = await pickNativeCustomAlarmAudio();
+      if (picked.error) {
+        setCustomSoundNotice(picked.error);
+      } else if (!picked.cancelled && picked.uri) {
+        setCustomSoundUri(picked.uri);
+        setCustomSoundName(picked.name || 'Custom Audio');
+        setCustomSoundNotice(null);
+      }
+    } finally {
+      setPickingCustomSound(false);
+    }
+  };
+
+  const handleRemoveCustomSound = () => {
+    stopPreview();
+    setCustomSoundUri('');
+    setCustomSoundName('');
+    setCustomSoundNotice(null);
   };
 
   const toggleRepeatDay = (day: string) => {
@@ -160,12 +262,28 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
     );
   };
 
-  const handleTestSound = (selectedSound: string) => {
+  const handlePreviewSound = (selectedSound: string) => {
     if (isPreviewing) {
       stopPreview();
       return;
     }
     stopPreview();
+    setCustomSoundNotice(null);
+
+    if (customSoundUri && isNativeCustomAudioSupported()) {
+      const res = previewNativeCustomAlarmAudio(customSoundUri, volume, vibrate);
+      if (res.usedFallback) {
+        setCustomSoundNotice(
+          res.message || 'Selected audio file is unavailable. Playing default GoReflexa alarm sound instead.'
+        );
+      }
+      setIsPreviewing(true);
+      previewTimerRef.current = setTimeout(() => {
+        stopPreview();
+      }, 3200);
+      return;
+    }
+
     const stop = playAlarmSoundPattern(selectedSound, volume, vibrate);
     previewStopRef.current = stop;
     setIsPreviewing(true);
@@ -194,38 +312,49 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
     try {
       setSaving(true);
       setError(null);
+      let nextList: AlarmItem[] = alarms;
       if (editingAlarm) {
         const updated = await alarmService.updateAlarm(editingAlarm._id, {
           title: title.trim(),
           note: note.trim(),
+          date: dateStr,
+          time: timeStr,
           scheduledAt: scheduledDate.toISOString(),
           repeatDays,
           sound,
+          customSoundUri,
+          customSoundName,
           volume,
           vibrate,
         });
-        setAlarms((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
+        nextList = alarms.map((a) => (a._id === updated._id ? updated : a));
+        setAlarms(nextList);
         showToast('Alarm updated.');
       } else {
         const created = await alarmService.createAlarm({
           title: title.trim(),
           note: note.trim(),
+          date: dateStr,
+          time: timeStr,
           scheduledAt: scheduledDate.toISOString(),
           repeatDays,
           sound,
+          customSoundUri,
+          customSoundName,
           volume,
           vibrate,
           isEnabled: true,
         });
-        setAlarms((prev) =>
-          [...prev, created].sort(
-            (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()
-          )
+        nextList = [...alarms, created].sort(
+          (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()
         );
+        setAlarms(nextList);
         showToast('Alarm created.');
       }
       stopPreview();
       setIsModalOpen(false);
+      // Immediately synchronize native Android AlarmManager and surface any sync error visibly
+      await syncListToNativeNow(nextList);
       notifyManager();
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to save alarm');
@@ -237,7 +366,12 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   const handleToggle = async (alarm: AlarmItem) => {
     try {
       const updated = await alarmService.toggleAlarm(alarm._id, !alarm.isEnabled);
-      setAlarms((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
+      const nextList = alarms.map((a) => (a._id === updated._id ? updated : a));
+      setAlarms(nextList);
+      if (!updated.isEnabled) {
+        await cancelNativeHabitAlarm(alarm._id);
+      }
+      await syncListToNativeNow(nextList);
       notifyManager();
     } catch {
       showToast('Failed to update alarm state.');
@@ -247,7 +381,10 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   const handleDelete = async (id: string) => {
     try {
       await alarmService.deleteAlarm(id);
-      setAlarms((prev) => prev.filter((a) => a._id !== id));
+      const nextList = alarms.filter((a) => a._id !== id);
+      setAlarms(nextList);
+      await cancelNativeHabitAlarm(id);
+      await syncListToNativeNow(nextList);
       showToast('Alarm deleted.');
       notifyManager();
     } catch {
@@ -304,6 +441,30 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
           )}
         </div>
       </div>
+
+      {/* Android Background / Lock-Screen Alarm Readiness Banner (auto-hidden when all checks pass) */}
+      <AndroidAlarmReadinessCard />
+
+      {/* Visible Native Sync Warning / Error Banner */}
+      {syncWarning && (
+        <div
+          data-testid="alarm-sync-warning"
+          className="rounded-2xl border border-[#A63D46]/45 bg-[#A63D46]/10 px-3.5 py-2.5 text-xs text-[#E5A3A9] flex items-start justify-between gap-2"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <Info className="h-4 w-4 text-[#A63D46] shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{syncWarning}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncWarning(null)}
+            className="text-[#8A8D93] hover:text-white p-0.5 shrink-0 cursor-pointer"
+            aria-label="Dismiss warning"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Alarms List */}
       {loading ? (
@@ -373,9 +534,15 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                     )}
                     <div className="flex items-center gap-3 mt-1.5 flex-wrap text-[11px] text-[#8A8D93]">
                       <span className="inline-flex items-center gap-1">
-                        <Volume2 className="h-3 w-3 text-[#A63D46]" />
-                        <span>
-                          {getToneMeta(alarm.sound, 'morning_horizon').name} ({Math.round((alarm.volume ?? 1) * 100)}%)
+                        {alarm.customSoundUri ? (
+                          <Music className="h-3 w-3 text-[#A63D46]" />
+                        ) : (
+                          <Volume2 className="h-3 w-3 text-[#A63D46]" />
+                        )}
+                        <span className="truncate max-w-[180px]">
+                          {alarm.customSoundUri
+                            ? `${alarm.customSoundName || 'Custom Sound'} (${Math.round((alarm.volume ?? 1) * 100)}%)`
+                            : `${getToneMeta(alarm.sound, 'morning_horizon').name} (${Math.round((alarm.volume ?? 1) * 100)}%)`}
                         </span>
                       </span>
                       {alarm.vibrate !== false && (
@@ -528,10 +695,98 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-white mb-1">
-                  Alarm Sound (10 Original Sounds)
+              <div className="space-y-2.5">
+                <label className="block text-xs font-semibold text-white">
+                  Alarm Sound
                 </label>
+
+                {/* Custom Device Music / Ringtone Selector */}
+                <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3 space-y-2">
+                  {customSoundUri ? (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Music className="h-4 w-4 text-[#A63D46] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white truncate">
+                              {customSoundName || 'Custom Audio'}
+                            </p>
+                            <p className="text-[10px] text-[#8A8D93]">
+                              Custom phone ringtone
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          data-testid="alarm-custom-preview-btn"
+                          onClick={() => handlePreviewSound(sound)}
+                          className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition ${
+                            isPreviewing
+                              ? 'border-[#A63D46] bg-[#A63D46] text-white'
+                              : 'border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-white'
+                          }`}
+                        >
+                          {isPreviewing ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" />
+                              Stop
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="h-3 w-3 text-[#A63D46]" />
+                              Preview
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="alarm-custom-change-btn"
+                          disabled={pickingCustomSound}
+                          onClick={handlePickCustomSound}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] text-[11px] font-semibold text-white transition cursor-pointer disabled:opacity-50"
+                        >
+                          {pickingCustomSound ? 'Opening...' : 'Change'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="alarm-custom-remove-btn"
+                          onClick={handleRemoveCustomSound}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] text-[11px] font-semibold text-[#8A8D93] hover:text-[#E5A3A9] transition cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Music className="h-4 w-4 text-[#A63D46] shrink-0" />
+                        <span className="text-[11px] text-[#8A8D93] truncate">
+                          Use your own music (MP3, M4A, AAC, WAV)
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="alarm-choose-custom-sound-btn"
+                        disabled={pickingCustomSound}
+                        onClick={handlePickCustomSound}
+                        className="px-3 py-1.5 rounded-lg border border-[#A63D46]/50 bg-[#1A1A1D] hover:bg-[#A63D46] text-[11px] font-bold text-white transition cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {pickingCustomSound ? 'Opening...' : 'Choose Custom Sound'}
+                      </button>
+                    </div>
+                  )}
+
+                  {customSoundNotice && (
+                    <p className="text-[11px] text-[#E5A3A9] leading-snug pt-0.5">
+                      {customSoundNotice}
+                    </p>
+                  )}
+                </div>
+
+                {/* Built-in GoReflexa Alarm Tone (primary when no custom song is chosen, and automatic fallback) */}
                 <div className="flex items-center gap-2">
                   <select
                     value={sound}
@@ -544,32 +799,34 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   >
                     {SOUND_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
-                        {opt.label}
+                        {customSoundUri ? `Fallback: ${opt.label}` : opt.label}
                       </option>
                     ))}
                   </select>
-                  <button
-                    type="button"
-                    data-testid="alarm-sound-preview-btn"
-                    onClick={() => handleTestSound(sound)}
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition ${
-                      isPreviewing
-                        ? 'border-[#A63D46] bg-[#A63D46] text-white'
-                        : 'border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-white'
-                    }`}
-                  >
-                    {isPreviewing ? (
-                      <>
-                        <Square className="h-3.5 w-3.5 fill-current" />
-                        Stop
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-3.5 w-3.5 text-[#A63D46]" />
-                        Preview
-                      </>
-                    )}
-                  </button>
+                  {!customSoundUri && (
+                    <button
+                      type="button"
+                      data-testid="alarm-sound-preview-btn"
+                      onClick={() => handlePreviewSound(sound)}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition ${
+                        isPreviewing
+                          ? 'border-[#A63D46] bg-[#A63D46] text-white'
+                          : 'border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-white'
+                      }`}
+                    >
+                      {isPreviewing ? (
+                        <>
+                          <Square className="h-3.5 w-3.5 fill-current" />
+                          Stop
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-3.5 w-3.5 text-[#A63D46]" />
+                          Preview
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
 

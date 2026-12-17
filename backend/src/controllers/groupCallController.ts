@@ -674,6 +674,20 @@ export const leaveGroupCall = async (req: AuthenticatedRequest, res: Response): 
           roomId,
           endedBy: userIdStr,
         });
+        // Dismiss any active native Android ringing notification immediately
+        sendPushToUser(pid, {
+          title: 'Group Call Ended',
+          body: 'The group call has ended.',
+          tag: `group-call-${roomId}`,
+          channelId: 'goreflexa_missed_calls_v2',
+          data: {
+            roomId,
+            callId: roomId,
+            type: 'call_cancelled',
+            notificationType: 'call_cancelled',
+            isGroupCall: 'true',
+          },
+        }).catch(() => {});
       } else {
         realtimeEngine.sendToUser(pid, 'group_call_participant_left', {
           roomId,
@@ -690,5 +704,169 @@ export const leaveGroupCall = async (req: AuthenticatedRequest, res: Response): 
     });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to leave group call', 500);
+  }
+};
+
+// POST /api/calls/group/:roomId/invite - Invite an accepted friend into an active group call
+export const inviteToGroupCall = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const inviter = req.user!;
+    const inviterIdStr = inviter._id.toString();
+    const roomId = String(req.params.roomId || '').trim();
+    const { targetUserId } = req.body || {};
+
+    if (!targetUserId || !mongoose.Types.ObjectId.isValid(targetUserId)) {
+      sendError(res, 'Valid targetUserId is required', 400);
+      return;
+    }
+
+    const groupCall = await GroupCall.findOne({ roomId, status: 'active' });
+    if (!groupCall) {
+      sendError(res, 'Active group call not found', 404);
+      return;
+    }
+
+    const inviterJoined = groupCall.participants.some(
+      (p) => p.user.toString() === inviterIdStr && p.status === 'joined'
+    );
+    if (!inviterJoined) {
+      sendError(res, 'Only active participants can invite others', 403);
+      return;
+    }
+
+    // Strictly enforce accepted friendship
+    const acceptedFriends = await getAcceptedFriendIdSet(inviter._id);
+    if (!acceptedFriends.has(String(targetUserId))) {
+      sendError(res, 'You can only invite accepted friends to a call', 403);
+      return;
+    }
+
+    const targetUser = await User.findOne({ _id: targetUserId, isActive: true })
+      .select('_id name username avatar notificationSettings privacySettings')
+      .lean();
+    if (!targetUser) {
+      sendError(res, 'User not found or unavailable', 404);
+      return;
+    }
+
+    const inviterBlocked = (inviter.privacySettings?.blockedUsers || []).some(
+      (b: any) => b.toString() === String(targetUserId)
+    );
+    const targetBlocked = (targetUser.privacySettings?.blockedUsers || []).some(
+      (b: any) => b.toString() === inviterIdStr
+    );
+    if (inviterBlocked || targetBlocked) {
+      sendError(res, 'Cannot invite this user', 403);
+      return;
+    }
+
+    if (!groupCall.invitedUsers.some((id) => id.toString() === String(targetUserId))) {
+      groupCall.invitedUsers.push(new mongoose.Types.ObjectId(targetUserId));
+    }
+
+    const existingParticipant = groupCall.participants.find(
+      (p) => p.user.toString() === String(targetUserId)
+    );
+    if (existingParticipant) {
+      if (existingParticipant.status !== 'joined') {
+        existingParticipant.status = 'invited';
+        existingParticipant.leftAt = undefined;
+      }
+    } else {
+      groupCall.participants.push({
+        user: new mongoose.Types.ObjectId(targetUserId),
+        name: targetUser.name,
+        username: targetUser.username,
+        avatar: targetUser.avatar || '',
+        status: 'invited',
+        isMuted: false,
+        isVideoOff: groupCall.callType !== 'video',
+        lastSeenAt: new Date(),
+      });
+    }
+
+    await groupCall.save();
+
+    const serialized = serializeParticipants(groupCall.participants);
+    const payload = {
+      roomId: groupCall.roomId,
+      title: groupCall.title,
+      callType: groupCall.callType,
+      communityId: groupCall.community ? groupCall.community.toString() : null,
+      host: {
+        _id: inviterIdStr,
+        name: inviter.name,
+        username: inviter.username,
+        avatar: inviter.avatar || '',
+      },
+      participants: serialized,
+    };
+
+    realtimeEngine.sendToUser(String(targetUserId), 'group_call_incoming', payload);
+    for (const p of groupCall.participants) {
+      const pid = p.user.toString();
+      if (pid !== String(targetUserId) && p.status === 'joined') {
+        realtimeEngine.sendToUser(pid, 'group_call_updated', {
+          roomId: groupCall.roomId,
+          participants: serialized,
+        });
+      }
+    }
+
+    const callPrefKey = groupCall.callType === 'video' ? 'videoCalls' : 'voiceCalls';
+    const allowPush = targetUser.notificationSettings
+      ? (targetUser.notificationSettings as any)[callPrefKey] !== false
+      : true;
+    if (allowPush) {
+      const ringtoneId =
+        groupCall.callType === 'video'
+          ? (targetUser.notificationSettings as any)?.videoCallRingtone || 'cherry_bloom'
+          : (targetUser.notificationSettings as any)?.audioCallRingtone || 'reflexa_pulse';
+      const ringtoneVolume =
+        typeof (targetUser.notificationSettings as any)?.ringtoneVolume === 'number'
+          ? (targetUser.notificationSettings as any).ringtoneVolume
+          : 0.85;
+      const ringtoneVibrate = (targetUser.notificationSettings as any)?.ringtoneVibrate !== false;
+
+      sendPushToUser(String(targetUserId), {
+        title: `Incoming Group ${groupCall.callType === 'video' ? 'Video' : 'Audio'} Call`,
+        body: `${inviter.name} added you to ${groupCall.title}`,
+        icon: inviter.avatar || '/icon-192.png',
+        image: inviter.avatar || undefined,
+        tag: `group-call-${groupCall.roomId}`,
+        requireInteraction: true,
+        channelId:
+          groupCall.callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
+        sound: ringtoneId,
+        actions: [
+          { action: 'answer', title: 'Join' },
+          { action: 'reject', title: 'Decline' },
+        ],
+        data: {
+          url: `/messages?groupRoomId=${groupCall.roomId}&action=join`,
+          roomId: groupCall.roomId,
+          callId: groupCall.roomId,
+          callType: groupCall.callType,
+          type: 'incoming_call',
+          notificationType: 'incoming_call',
+          callerId: inviterIdStr,
+          callerName: inviter.name,
+          callerAvatar: inviter.avatar || '',
+          ringtoneId,
+          ringtoneVolume: String(ringtoneVolume),
+          ringtoneVibrate: String(ringtoneVibrate),
+          isGroupCall: 'true',
+          fullScreenIntent: 'true',
+          recipientId: String(targetUserId),
+        },
+      }).catch(() => {});
+    }
+
+    sendSuccess(res, 'Friend invited to group call', {
+      roomId: groupCall.roomId,
+      participants: serialized,
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to invite participant', 500);
   }
 };

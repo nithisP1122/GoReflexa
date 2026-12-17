@@ -1,13 +1,14 @@
 import mongoose, { Document, Schema, Model } from 'mongoose';
 
-export type ReminderType = '1_hour' | '30_mins';
+export type ReminderType = '1_hour' | '10_mins' | '30_mins';
+export type ActiveReminderType = '1_hour' | '10_mins';
 export type ReminderStatus = 'pending' | 'sent' | 'cancelled' | 'skipped';
 
 export interface IHabitReminder extends Document {
   habit: mongoose.Types.ObjectId;
   user: mongoose.Types.ObjectId;
   occurrenceDate: string; // YYYY-MM-DD in user's timezone
-  reminderType: ReminderType; // '1_hour' (60m before) or '30_mins' (30m before)
+  reminderType: ReminderType; // '1_hour' (60m before) or '10_mins' (10m before)
   scheduledTime: Date; // UTC timestamp when reminder should fire
   habitStartTime: string; // HH:mm format (local time)
   status: ReminderStatus;
@@ -38,7 +39,7 @@ const HabitReminderSchema = new Schema<IHabitReminder>(
     },
     reminderType: {
       type: String,
-      enum: ['1_hour', '30_mins'],
+      enum: ['1_hour', '10_mins', '30_mins'],
       required: true,
     },
     scheduledTime: {

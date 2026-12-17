@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
@@ -9,8 +10,6 @@ import { Sidebar } from '../../components/Sidebar';
 import LoadingScreen from '../../components/LoadingScreen';
 import { gamificationService } from '../../services/gamificationService';
 import { habitService } from '../../services/habitService';
-import { CreateHabitModal } from '../../components/CreateHabitModal';
-import { ProofModal } from '../../components/ProofModal';
 import { CharacterAnimation } from '../../components/companion/CharacterAnimation';
 import { useCompanion } from '../../context/CompanionContext';
 import { getCompanionAvatar, isCompanionActive } from '../../utils/companionUtils';
@@ -20,11 +19,12 @@ import {
   scheduleDailyProofReminder,
   syncAllHabitReminders,
   cancelHabitReminders,
-  requestNativeNotificationPermissions,
+  checkNativeNotificationPermission,
+  initNativePush,
   setupNotificationTapListener,
 } from '../../utils/nativeNotifications';
 import { DashboardStats, Habit } from '../../types';
-import { isSubscriptionBypassedUser } from '../../utils/roleUtils';
+import { isAccountActivatedUser } from '../../utils/roleUtils';
 import {
   Flame,
   CheckCircle2,
@@ -36,21 +36,30 @@ import {
   Target,
   ChevronRight,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
+
+const DashboardWeeklyChart = dynamic(
+  () => import('../../components/dashboard/DashboardWeeklyChart'),
+  {
+    ssr: false,
+    loading: () => <div className="h-44 w-full rounded-xl bg-[#1A1A1D]/60 animate-pulse" />,
+  }
+);
+
+const CreateHabitModal = dynamic(
+  () => import('../../components/CreateHabitModal').then((m) => m.CreateHabitModal),
+  { ssr: false }
+);
+
+const ProofModal = dynamic(
+  () => import('../../components/ProofModal').then((m) => m.ProofModal),
+  { ssr: false }
+);
 
 /**
  * Circular Progress Ring for Daily Goals percentage indicator
  * Styled with Jet Black track and Cherry Red active stroke
  */
-const CircularProgressRing: React.FC<{ percentage: number; size?: number }> = ({ percentage, size = 96 }) => {
+const CircularProgressRing: React.FC<{ percentage: number; size?: number }> = React.memo(({ percentage, size = 96 }) => {
   const strokeWidth = 7;
   const radius = 38;
   const circumference = 2 * Math.PI * radius; // ~238.76
@@ -93,7 +102,8 @@ const CircularProgressRing: React.FC<{ percentage: number; size?: number }> = ({
       </div>
     </div>
   );
-};
+});
+CircularProgressRing.displayName = 'CircularProgressRing';
 
 export default function DashboardPage() {
   const { user, isAuthenticated, isLoading } = useAuth();
@@ -162,8 +172,13 @@ export default function DashboardPage() {
   useEffect(() => {
     if (isAuthenticated) {
       loadData();
-      requestNativeNotificationPermissions().then(() => {
-        scheduleDailyProofReminder();
+      // Do NOT re-trigger OS notification permission dialogs on every dashboard visit;
+      // silently initialize push and reminders if the user has already granted permission.
+      checkNativeNotificationPermission().then((granted) => {
+        if (granted) {
+          initNativePush(router).catch(() => {});
+          scheduleDailyProofReminder();
+        }
       });
       const cleanupListener = setupNotificationTapListener(router, () => {
         const ist = getISTTimeInfo();
@@ -177,13 +192,32 @@ export default function DashboardPage() {
     }
   }, [isAuthenticated, router]);
 
-  const handleCreateHabit = async (data: any) => {
-    const res = await habitService.createHabit(data);
-    celebrateHabitCreated(data.name);
-    if (res?.data) {
-      scheduleHabitReminder(res.data).catch(() => {});
+  const handleOpenAddHabit = () => {
+    if (!isAccountActivatedUser(user)) {
+      const reason = user?.subscriptionStatus === 'expired' ? 'expired' : 'add_habit';
+      router.push(`/payment?reason=${reason}&next=/dashboard`);
+      return;
     }
-    await loadData();
+    setIsCreateModalOpen(true);
+  };
+
+  const handleCreateHabit = async (data: any) => {
+    try {
+      const res = await habitService.createHabit(data);
+      celebrateHabitCreated(data.name);
+      if (res?.data) {
+        scheduleHabitReminder(res.data).catch(() => {});
+      }
+      await loadData();
+    } catch (err: any) {
+      const code = err?.response?.data?.code;
+      if (err?.response?.status === 403 && (code === 'SUBSCRIPTION_REQUIRED' || code === 'SUBSCRIPTION_EXPIRED')) {
+        setIsCreateModalOpen(false);
+        router.push(`/payment?reason=${code === 'SUBSCRIPTION_EXPIRED' ? 'expired' : 'add_habit'}&next=/dashboard`);
+        return;
+      }
+      throw err;
+    }
   };
 
   const handleProofSubmit = async (formData: FormData) => {
@@ -285,7 +319,7 @@ export default function DashboardPage() {
               {/* Quick Header Actions */}
               <div className="flex items-center gap-2 shrink-0">
                 <button
-                  onClick={() => setIsCreateModalOpen(true)}
+                  onClick={handleOpenAddHabit}
                   className="flex items-center space-x-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] px-3.5 py-2 text-xs font-bold text-white transition active:scale-95 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5 text-white" />
@@ -399,7 +433,7 @@ export default function DashboardPage() {
 
             {/* Clear Add Habit Action */}
             <button
-              onClick={() => setIsCreateModalOpen(true)}
+              onClick={handleOpenAddHabit}
               className="w-full flex items-center justify-center space-x-1.5 rounded-xl sm:rounded-2xl border-2 border-dashed border-[#2C2D31] py-2.5 sm:py-3 text-xs font-bold text-[#A63D46] hover:bg-[#1A1A1D] hover:border-[#A63D46] hover:text-white transition active:scale-98 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
@@ -424,51 +458,19 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="h-44 w-full pt-1">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={dashboardData?.chartData || []}>
-                  <defs>
-                    <linearGradient id="completionGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#A63D46" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#A63D46" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2C2D31" strokeOpacity={0.6} />
-                  <XAxis dataKey="dayName" stroke="#8A8D93" fontSize={10} tickLine={false} />
-                  <YAxis allowDecimals={false} stroke="#8A8D93" fontSize={10} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#141416',
-                      borderRadius: '12px',
-                      border: '1px solid #2C2D31',
-                      boxShadow: '0 8px 24px -2px rgba(0, 0, 0, 0.7)',
-                      fontSize: '11px',
-                      color: '#FFFFFF',
-                    }}
-                    itemStyle={{ color: '#A63D46' }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="completed"
-                    name="Completions"
-                    stroke="#A63D46"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#completionGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <DashboardWeeklyChart data={dashboardData?.chartData || []} />
           </div>
         </main>
       </div>
 
       {/* Two-step Create Habit Modal */}
-      <CreateHabitModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onSubmit={handleCreateHabit}
-      />
+      {isCreateModalOpen && (
+        <CreateHabitModal
+          isOpen={isCreateModalOpen}
+          onClose={() => setIsCreateModalOpen(false)}
+          onSubmit={handleCreateHabit}
+        />
+      )}
 
       {/* Proof Modal */}
       {selectedHabitForProof && (

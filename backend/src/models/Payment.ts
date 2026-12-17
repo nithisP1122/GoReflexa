@@ -7,16 +7,25 @@ export interface IPayment extends Document {
   orderId: string;
   paymentId?: string;
   signature?: string;
+  provider: 'razorpay' | 'google_play';
+  platform: 'web' | 'android';
+  environment: 'sandbox' | 'live';
+  purchaseToken?: string | null;
+  googlePlayProductId?: string | null;
+  googlePlayOrderId?: string | null;
   amount: number;
   currency: string;
   plan: string;
-  status: 'created' | 'paid' | 'failed' | 'pending';
+  status: 'created' | 'paid' | 'failed' | 'pending' | 'cancelled' | 'expired';
   subscriptionStartDate?: Date;
   subscriptionEndDate?: Date;
   isIntroductory: boolean;
   isRenewal: boolean;
   billingPeriod: string;
   billingRuleNote?: string;
+  failureReason?: string;
+  cancelledAt?: Date | null;
+  webhookEventId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,6 +62,36 @@ const PaymentSchema = new Schema<IPayment>(
       type: String,
       default: null,
     },
+    provider: {
+      type: String,
+      enum: ['razorpay', 'google_play'],
+      default: 'razorpay',
+      index: true,
+    },
+    platform: {
+      type: String,
+      enum: ['web', 'android'],
+      default: 'web',
+    },
+    environment: {
+      type: String,
+      enum: ['sandbox', 'live'],
+      default: 'sandbox',
+    },
+    purchaseToken: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    googlePlayProductId: {
+      type: String,
+      default: null,
+    },
+    googlePlayOrderId: {
+      type: String,
+      default: null,
+      index: true,
+    },
     amount: {
       type: Number,
       required: true,
@@ -70,7 +109,7 @@ const PaymentSchema = new Schema<IPayment>(
     },
     status: {
       type: String,
-      enum: ['created', 'paid', 'failed', 'pending'],
+      enum: ['created', 'paid', 'failed', 'pending', 'cancelled', 'expired'],
       default: 'created',
       index: true,
     },
@@ -98,11 +137,27 @@ const PaymentSchema = new Schema<IPayment>(
       type: String,
       default: null,
     },
+    failureReason: {
+      type: String,
+      default: null,
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    webhookEventId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   {
     timestamps: true,
   }
 );
+
+PaymentSchema.index({ status: 1, createdAt: -1 });
+PaymentSchema.index({ user: 1, createdAt: -1 });
 
 export const Payment: Model<IPayment> =
   mongoose.models.Payment || mongoose.model<IPayment>('Payment', PaymentSchema);

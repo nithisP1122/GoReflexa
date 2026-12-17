@@ -137,7 +137,7 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export const HabitCard: React.FC<HabitCardProps> = ({
+export const HabitCard: React.FC<HabitCardProps> = React.memo(({
   habit,
   onSubmitProof,
   onEdit,
@@ -622,4 +622,5 @@ export const HabitCard: React.FC<HabitCardProps> = ({
       )}
     </div>
   );
-};
+});
+HabitCard.displayName = 'HabitCard';

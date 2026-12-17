@@ -1,9 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import RegisterPage from './register/page';
 import LoadingScreen from '../components/LoadingScreen';
+
+const RegisterPage = dynamic(() => import('./register/page'), {
+  ssr: false,
+  loading: () => <LoadingScreen message="Loading GoReflexa..." />,
+});
 
 /**
  * Root entry point for the actual GoReflexa user application (https://app.goreflexa.com).

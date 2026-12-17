@@ -16,8 +16,6 @@ import {
   Award,
   Sparkles,
   Clock,
-  ShieldCheck,
-  Send,
   Smartphone,
   Heart,
   MessageCircle,
@@ -36,25 +34,32 @@ import {
   FileCheck2,
   AlarmClock,
 } from 'lucide-react';
-import {
-  getNotificationPermission,
-  subscribeToPush,
-  unsubscribeFromPush,
-} from '../../utils/pushManager';
 import { createRealtimeSubscription } from '../../utils/realtimeClient';
 import { useCompanion } from '../../context/CompanionContext';
-import api from '../../services/api';
 
-type FilterTab = 'all' | 'unread' | 'messages' | 'calls' | 'friends' | 'huddles' | 'habits';
+type FilterTab = 'all' | 'reminders' | 'alarms' | 'proofs';
+
+const HABIT_NOTIFICATION_TYPES = new Set([
+  'habit',
+  'alarm',
+  'goal',
+  'proof_submitted',
+  'proof_approved',
+  'proof_rejected',
+  'achievement',
+]);
+
+const isHabitNotif = (notif?: NotificationItem | null): boolean => {
+  if (!notif) return false;
+  if (notif.metadata?.isHabitReminder === true) return true;
+  return HABIT_NOTIFICATION_TYPES.has(String(notif.type || '').toLowerCase());
+};
 
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'unread', label: 'Unread' },
-  { key: 'friends', label: 'Friends' },
-  { key: 'messages', label: 'Messages' },
-  { key: 'calls', label: 'Calls' },
-  { key: 'huddles', label: 'Huddles' },
-  { key: 'habits', label: 'Habits' },
+  { key: 'reminders', label: 'Reminders' },
+  { key: 'alarms', label: 'Alarms' },
+  { key: 'proofs', label: 'Proofs' },
 ];
 
 export default function NotificationsPage() {
@@ -71,22 +76,11 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [clearingAll, setClearingAll] = useState(false);
 
-  // Web Push status
-  const [pushPermission, setPushPermission] = useState<string>('default');
-  const [pushLoading, setPushLoading] = useState(false);
-  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
-
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push('/login');
     }
   }, [isLoading, isAuthenticated, router]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setPushPermission(getNotificationPermission());
-    }
-  }, []);
 
   const syncUnreadCount = useCallback((count: number) => {
     const safeCount = Math.max(0, Number(count) || 0);
@@ -102,8 +96,19 @@ export default function NotificationsPage() {
     try {
       setLoading(true);
       const res = await notificationService.getNotifications(tab === 'all' ? undefined : tab);
-      setNotifications(res.notifications || []);
-      syncUnreadCount(res.unreadCount || 0);
+      const habitOnly = (res.notifications || []).filter(isHabitNotif);
+      const hadUnread =
+        (res.unreadCount || 0) > 0 || habitOnly.some((n) => !n.isRead);
+
+      // Viewing the Notifications page immediately clears the unread badge count across Navbar & Sidebar
+      if (hadUnread) {
+        syncUnreadCount(0);
+        setNotifications(habitOnly.map((n) => ({ ...n, isRead: true })));
+        gamificationService.markAllAsRead().catch(() => {});
+      } else {
+        setNotifications(habitOnly);
+        syncUnreadCount(0);
+      }
     } catch (err) {
       console.error('Failed to load notifications:', err);
     } finally {
@@ -126,24 +131,16 @@ export default function NotificationsPage() {
 
     sub.on('new_notification', (data: any) => {
       const incoming: NotificationItem | undefined = data?.notification;
-      if (!incoming || !incoming._id) return;
+      if (!incoming || !incoming._id || !isHabitNotif(incoming)) return;
 
       setNotifications((prev) => {
         if (prev.some((n) => n._id === incoming._id)) return prev;
-        return [incoming, ...prev];
+        return [{ ...incoming, isRead: true }, ...prev];
       });
 
-      if (typeof data.unreadCount === 'number') {
-        syncUnreadCount(data.unreadCount);
-      } else {
-        setUnreadCount((c) => {
-          const next = c + 1;
-          window.dispatchEvent(
-            new CustomEvent('goreflexa_unread_notifications_changed', { detail: { count: next } })
-          );
-          return next;
-        });
-      }
+      // User is actively viewing Notifications — keep badge cleared & mark read in DB
+      syncUnreadCount(0);
+      gamificationService.markAsRead(incoming._id).catch(() => {});
 
       const type = (incoming.type || '').toLowerCase();
       const title = (incoming.title || '').toLowerCase();
@@ -161,32 +158,6 @@ export default function NotificationsPage() {
       sub.disconnect();
     };
   }, [isAuthenticated, currentUserId, syncUnreadCount, celebrateApproval, showProofRejected]);
-
-  const handleTogglePush = async () => {
-    setPushLoading(true);
-    setPushFeedback(null);
-
-    if (pushPermission === 'granted') {
-      const res = await unsubscribeFromPush();
-      setPushPermission('default');
-      setPushFeedback(res.message);
-    } else {
-      const res = await subscribeToPush();
-      setPushPermission(getNotificationPermission());
-      setPushFeedback(res.message);
-    }
-    setPushLoading(false);
-  };
-
-  const handleSendTestPush = async () => {
-    try {
-      setPushFeedback('Sending test push...');
-      const res = await api.post('/notifications/test-push');
-      setPushFeedback(res.data.message || 'Test push sent! Check your device.');
-    } catch (err: any) {
-      setPushFeedback(err.response?.data?.message || 'Failed to send test push.');
-    }
-  };
 
   const handleMarkAsRead = async (id: string) => {
     try {
@@ -287,9 +258,9 @@ export default function NotificationsPage() {
     }
   };
 
-  const handleRowClick = (notif: NotificationItem) => {
+  const handleRowClick = async (notif: NotificationItem) => {
     if (!notif.isRead) {
-      handleMarkAsRead(notif._id);
+      await handleMarkAsRead(notif._id);
     }
     const targetUrl = resolveNotificationUrl(notif);
     router.push(targetUrl);
@@ -302,25 +273,25 @@ export default function NotificationsPage() {
         return <UserPlus className="h-4 w-4 text-[#A63D46]" />;
       case 'friend_accepted':
       case 'follow':
-        return <UserCheck className="h-4 w-4 text-emerald-400" />;
+        return <UserCheck className="h-4 w-4 text-white" />;
       case 'message':
-        return <MessageSquare className="h-4 w-4 text-blue-400" />;
+        return <MessageSquare className="h-4 w-4 text-[#D48A90]" />;
       case 'huddle_invite':
       case 'community':
-        return <Users className="h-4 w-4 text-indigo-400" />;
+        return <Users className="h-4 w-4 text-[#D48A90]" />;
       case 'voice_call':
       case 'incoming_call':
-        return <Phone className="h-4 w-4 text-emerald-400" />;
+        return <Phone className="h-4 w-4 text-white" />;
       case 'video_call':
-        return <Video className="h-4 w-4 text-emerald-400" />;
+        return <Video className="h-4 w-4 text-white" />;
       case 'missed_call':
         return <PhoneMissed className="h-4 w-4 text-[#A63D46]" />;
       case 'rejected_call':
         return <PhoneOff className="h-4 w-4 text-[#A63D46]" />;
       case 'proof_submitted':
-        return <FileCheck2 className="h-4 w-4 text-amber-400" />;
+        return <FileCheck2 className="h-4 w-4 text-[#D48A90]" />;
       case 'proof_approved':
-        return <CheckCircle2 className="h-4 w-4 text-emerald-400" />;
+        return <CheckCircle2 className="h-4 w-4 text-white" />;
       case 'proof_rejected':
         return <XCircle className="h-4 w-4 text-[#A63D46]" />;
       case 'alarm':
@@ -328,9 +299,9 @@ export default function NotificationsPage() {
       case 'like':
         return <Heart className="h-4 w-4 text-[#A63D46]" />;
       case 'comment':
-        return <MessageCircle className="h-4 w-4 text-blue-400" />;
+        return <MessageCircle className="h-4 w-4 text-[#D48A90]" />;
       case 'story_reaction':
-        return <Smile className="h-4 w-4 text-amber-400" />;
+        return <Smile className="h-4 w-4 text-[#D48A90]" />;
       case 'goal':
       case 'habit':
         return <Target className="h-4 w-4 text-[#8A8D93]" />;
@@ -365,7 +336,7 @@ export default function NotificationsPage() {
                 )}
               </h1>
               <p className="text-xs md:text-sm text-[#8A8D93] mt-1">
-                Friend requests, messages, calls, Huddle invites, alarms, and habit proof updates.
+                Habit reminders, daily proof windows, and habit alarms.
               </p>
             </div>
 
@@ -415,66 +386,6 @@ export default function NotificationsPage() {
             })}
           </div>
 
-          {/* Web Push Notification Banner */}
-          <div className="bg-[#141416] rounded-3xl border border-[#2C2D31] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="h-10 w-10 rounded-2xl bg-[#1A1A1D] border border-[#2C2D31] text-[#A63D46] flex items-center justify-center flex-shrink-0">
-                <Bell className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <span>Device Push Notifications</span>
-                  {pushPermission === 'granted' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400">
-                      <ShieldCheck className="h-3 w-3" /> Active
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#1A1A1D] text-[#8A8D93] border border-[#2C2D31]">
-                      Disabled
-                    </span>
-                  )}
-                </h3>
-                <p className="text-xs text-[#8A8D93] mt-0.5">
-                  Receive instant alerts for messages, incoming calls, alarms, and habit proof updates.
-                </p>
-                {pushFeedback && (
-                  <p className="text-xs font-medium text-[#A63D46] mt-1">{pushFeedback}</p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={handleTogglePush}
-                disabled={pushLoading}
-                className={`flex-1 sm:flex-none py-2 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  pushPermission === 'granted'
-                    ? 'bg-[#1A1A1D] border border-[#2C2D31] hover:bg-[#222226] text-white'
-                    : 'bg-[#A63D46] hover:bg-[#B64B54] text-white'
-                }`}
-              >
-                {pushLoading
-                  ? 'Updating...'
-                  : pushPermission === 'granted'
-                  ? 'Disable Push'
-                  : 'Enable Push Notifications'}
-              </button>
-
-              {pushPermission === 'granted' && (
-                <button
-                  type="button"
-                  onClick={handleSendTestPush}
-                  className="py-2 px-3 rounded-xl border border-[#2C2D31] hover:bg-[#1A1A1D] text-xs font-semibold text-[#8A8D93] hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-                  title="Send a test notification to verify delivery"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Test</span>
-                </button>
-              )}
-            </div>
-          </div>
-
           {/* Notifications List */}
           {loading ? (
             <div className="flex py-12 justify-center">
@@ -490,17 +401,18 @@ export default function NotificationsPage() {
                 return (
                   <div
                     key={notif._id}
+                    data-notification-read={notif.isRead ? 'true' : 'false'}
                     onClick={() => handleRowClick(notif)}
                     className={`flex items-start justify-between gap-3 rounded-2xl border p-4 transition-all cursor-pointer ${
                       !notif.isRead
-                        ? 'border-[#A63D46]/40 bg-[#1A1A1D]'
-                        : 'border-[#2C2D31] bg-[#141416] hover:bg-[#18181B]'
+                        ? 'border-[#A63D46]/50 border-l-4 border-l-[#A63D46] bg-[#1A1A1D] hover:bg-[#202024]'
+                        : 'border-[#2C2D31]/80 bg-[#111113] hover:bg-[#161619] opacity-80'
                     }`}
                   >
                     <div className="flex items-start space-x-3.5 min-w-0">
                       <div className="relative flex-shrink-0">
                         {showSenderAvatar ? (
-                          <div className="h-10 w-10 rounded-full overflow-hidden border border-[#2C2D31] bg-[#2E3036]">
+                          <div className={`h-10 w-10 rounded-full overflow-hidden border bg-[#2E3036] ${!notif.isRead ? 'border-[#A63D46]/60' : 'border-[#2C2D31]'}`}>
                             <img
                               src={getMediaUrl(senderAvatar) || getDefaultAvatar(senderName)}
                               alt={senderName || 'User'}
@@ -511,7 +423,7 @@ export default function NotificationsPage() {
                             />
                           </div>
                         ) : (
-                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] border border-[#2C2D31]">
+                          <div className={`flex h-10 w-10 items-center justify-center rounded-xl border ${!notif.isRead ? 'bg-[#A63D46]/15 border-[#A63D46]/40' : 'bg-[#141416] border-[#2C2D31]'}`}>
                             {getNotificationIcon(notif.type)}
                           </div>
                         )}
@@ -523,13 +435,33 @@ export default function NotificationsPage() {
                       </div>
 
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-bold text-white truncate">{notif.title}</h4>
+                        <div className="flex items-center gap-2 flex-wrap">
                           {!notif.isRead && (
-                            <span className="h-2 w-2 rounded-full bg-[#A63D46] flex-shrink-0" />
+                            <span
+                              aria-label="Unread notification"
+                              className="h-2.5 w-2.5 rounded-full bg-[#A63D46] flex-shrink-0"
+                            />
+                          )}
+                          <h4
+                            className={`text-sm truncate ${
+                              !notif.isRead ? 'font-bold text-white' : 'font-medium text-[#A5A8AE]'
+                            }`}
+                          >
+                            {notif.title}
+                          </h4>
+                          {!notif.isRead ? (
+                            <span className="rounded-full bg-[#A63D46] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white flex-shrink-0">
+                              Unread
+                            </span>
+                          ) : (
+                            <span className="rounded-full border border-[#2C2D31] bg-[#141416] px-2 py-0.5 text-[10px] font-medium text-[#6C6F75] flex-shrink-0">
+                              Read
+                            </span>
                           )}
                         </div>
-                        <p className="mt-0.5 text-xs text-[#8A8D93] leading-relaxed">{notif.message}</p>
+                        <p className={`mt-1 text-xs leading-relaxed ${!notif.isRead ? 'text-[#E1E2E5]' : 'text-[#8A8D93]'}`}>
+                          {notif.message}
+                        </p>
                         <div className="mt-2 flex items-center space-x-2 text-[11px] text-[#8A8D93]/80">
                           <Clock className="h-3 w-3" />
                           <span>{new Date(notif.createdAt).toLocaleString()}</span>
@@ -606,9 +538,9 @@ export default function NotificationsPage() {
           ) : (
             <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-12 text-center text-[#8A8D93]">
               <Bell className="mx-auto h-12 w-12 opacity-30 text-[#A63D46]" />
-              <h3 className="mt-4 text-base font-bold font-serif text-white">No notifications yet</h3>
+              <h3 className="mt-4 text-base font-bold font-serif text-white">No habit reminders yet</h3>
               <p className="mt-1 text-xs">
-                Friend requests, messages, calls, Huddle invites, alarms, and habit updates will appear here.
+                Your habit reminders, proof windows, and habit alarms will appear here.
               </p>
             </div>
           )}

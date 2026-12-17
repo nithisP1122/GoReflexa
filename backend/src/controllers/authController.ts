@@ -11,7 +11,9 @@ import {
   recordFailedInvitationAttempt,
   resetInvitationAttempts,
 } from '../middleware/invitationRateLimiter';
-import { isSubscriptionBypassed, isDeveloper, isSuperAdmin } from '../utils/roleUtils';
+import { isSuperAdmin } from '../utils/roleUtils';
+import { evaluateAccountActivation } from '../config/developerBypass';
+import { getJwtSecret } from '../config/jwtConfig';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_REGEX = /^[a-z0-9_]{3,30}$/;
@@ -42,15 +44,29 @@ const checkIpOtpRateLimit = (req: Request): { allowed: boolean; retryAfterSecond
   return { allowed: true };
 };
 
-const generateOtpCode = (): string => {
+export const validateNewPassword = (rawPassword: unknown): { valid: boolean; message?: string } => {
+  const pwd = typeof rawPassword === 'string' ? rawPassword : '';
+  if (pwd.length < 8) {
+    return { valid: false, message: 'Password must be at least 8 characters long.' };
+  }
+  if (pwd.length > 128) {
+    return { valid: false, message: 'Password must be 128 characters or fewer.' };
+  }
+  if (!/[A-Za-z]/.test(pwd) || !/\d/.test(pwd)) {
+    return { valid: false, message: 'Password must include at least one letter and one number.' };
+  }
+  return { valid: true };
+};
+
+export const generateOtpCode = (): string => {
   return crypto.randomInt(100000, 1000000).toString();
 };
 
-const hashOtp = (otp: string): string => {
+export const hashOtp = (otp: string): string => {
   return crypto.createHash('sha256').update(otp.trim()).digest('hex');
 };
 
-const timingSafeHashEqual = (a?: string, b?: string): boolean => {
+export const timingSafeHashEqual = (a?: string, b?: string): boolean => {
   if (!a || !b) return false;
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
@@ -59,7 +75,7 @@ const timingSafeHashEqual = (a?: string, b?: string): boolean => {
 };
 
 const generateToken = (user: IUser): string => {
-  const secret = process.env.JWT_SECRET || 'goreflexa_super_secret_jwt_key_2026_xyz123!';
+  const secret = getJwtSecret();
   return jwt.sign({ id: user._id, role: user.role }, secret, { expiresIn: '7d' });
 };
 
@@ -101,7 +117,7 @@ const checkUserOtpResendAllowed = (
 };
 
 const formatUserPayload = (user: IUser) => {
-  const bypassed = isSubscriptionBypassed(user);
+  const activation = evaluateAccountActivation(user);
   return {
     id: user._id,
     displayId: user.displayId,
@@ -119,17 +135,17 @@ const formatUserPayload = (user: IUser) => {
     honorPoints: user.honorPoints,
     hpPoints: user.hpPoints || user.honorPoints || 0,
     isEmailVerified: user.isEmailVerified !== false,
-    subscriptionStatus: bypassed ? 'active' : user.subscriptionStatus,
-    subscriptionPlan: isDeveloper(user)
-      ? 'Developer Unlimited Access'
-      : isSuperAdmin(user)
-      ? 'Super Admin Full Access'
+    accountStatus: activation.accountStatus,
+    isActivated: activation.isActivated,
+    isSubscriptionActive: activation.isActivated,
+    subscriptionStatus: activation.effectiveSubscriptionStatus,
+    subscriptionPlan: activation.isActivated
+      ? user.subscriptionPlan || 'GoReflexa Pro Membership'
       : user.subscriptionPlan,
     subscriptionPrice: user.subscriptionPrice,
     subscriptionCurrency: user.subscriptionCurrency,
     subscriptionStartDate: user.subscriptionStartDate,
     subscriptionEndDate: user.subscriptionEndDate,
-    isBypassed: bypassed,
     createdAt: user.createdAt,
   };
 };
@@ -551,10 +567,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     }
 
     // Automatically elevate role if account email is configured as developer or super admin
-    if (isDeveloper(user) && user.role !== 'developer') {
-      user.role = 'developer';
-      await User.findByIdAndUpdate(user._id, { $set: { role: 'developer' } }).catch(() => {});
-    } else if (isSuperAdmin(user) && user.role !== 'super_admin' && user.role !== 'developer') {
+    if (isSuperAdmin(user) && user.role !== 'super_admin') {
       user.role = 'super_admin';
       await User.findByIdAndUpdate(user._id, { $set: { role: 'super_admin' } }).catch(() => {});
     }
@@ -593,19 +606,16 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
 
     const cleanEmail = String(email).toLowerCase().trim();
     const user = await User.findOne({ email: cleanEmail }).select(
-      '+otpLastSentAt +otpResendCount +otpLockedUntil'
+      '+otpLastSentAt +otpResendCount +otpLockedUntil +resetPasswordOtp +resetPasswordToken'
     );
 
     if (!user) {
-      // Generic message to prevent email enumeration
-      sendSuccess(
-        res,
-        'If that email exists in our records, a 6-digit OTP verification code has been dispatched.',
-        {
-          email: cleanEmail,
-          resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
-        }
-      );
+      sendError(res, 'No account found with this email address. Please check the email and try again.', 404);
+      return;
+    }
+
+    if (!user.isActive) {
+      sendError(res, 'This account is currently suspended. Please contact support for assistance.', 403);
       return;
     }
 
@@ -624,6 +634,7 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
     const otp = generateOtpCode();
     user.resetPasswordOtp = hashOtp(otp);
     user.resetPasswordOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+    user.resetPasswordToken = undefined;
     user.resetOtpVerified = false;
     user.resetOtpVerifiedUntil = undefined;
     user.otpLastSentAt = new Date();
@@ -677,13 +688,18 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
     const cleanEmail = String(email).toLowerCase().trim();
     const cleanOtp = String(otp).trim();
 
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      sendError(res, 'Please provide a valid email address', 400);
+      return;
+    }
+
     if (!/^\d{6}$/.test(cleanOtp)) {
       sendError(res, 'OTP must be a valid 6-digit numeric code', 400);
       return;
     }
 
     const user = await User.findOne({ email: cleanEmail }).select(
-      '+resetPasswordOtp +resetPasswordOtpExpires +otpFailedAttempts +otpLockedUntil +resetOtpVerified +resetOtpVerifiedUntil'
+      '+resetPasswordOtp +resetPasswordOtpExpires +resetPasswordToken +otpFailedAttempts +otpLockedUntil +resetOtpVerified +resetOtpVerifiedUntil'
     );
 
     if (!user) {
@@ -701,7 +717,15 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    if (!user.resetPasswordOtpExpires || new Date(user.resetPasswordOtpExpires).getTime() < now) {
+    if (!user.resetPasswordOtp || !user.resetPasswordOtpExpires) {
+      sendError(res, 'OTP has already been used or was not requested. Please request a new code.', 400);
+      return;
+    }
+
+    if (new Date(user.resetPasswordOtpExpires).getTime() < now) {
+      user.resetPasswordOtp = undefined;
+      user.resetPasswordOtpExpires = undefined;
+      await user.save().catch(() => {});
       sendError(res, 'OTP code has expired. Please request a new code.', 400);
       return;
     }
@@ -713,6 +737,7 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
         user.otpLockedUntil = new Date(now + OTP_LOCKOUT_MS);
         user.resetPasswordOtp = undefined;
         user.resetPasswordOtpExpires = undefined;
+        user.resetPasswordToken = undefined;
         user.resetOtpVerified = false;
       }
       await user.save();
@@ -733,12 +758,22 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // Single-use OTP: invalidate OTP immediately and mint a short-lived cryptographic reset token
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    user.resetPasswordOtp = undefined;
+    user.resetPasswordOtpExpires = undefined;
+    user.resetPasswordToken = hashOtp(resetToken);
     user.resetOtpVerified = true;
     user.resetOtpVerifiedUntil = new Date(now + OTP_EXPIRY_MS);
     user.otpFailedAttempts = 0;
     await user.save();
 
-    sendSuccess(res, 'OTP code verified successfully!', { verified: true, email: user.email });
+    sendSuccess(res, 'OTP code verified successfully!', {
+      verified: true,
+      email: user.email,
+      resetToken,
+      expiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+    });
   } catch (error: any) {
     sendError(res, error.message || 'Error validating OTP', 500);
   }
@@ -746,27 +781,31 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
 
 export const resetPassword = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { email, otp, newPassword } = req.body;
+    const { email, resetToken, otp, newPassword } = req.body;
+    const verificationSecret = typeof resetToken === 'string' && resetToken.trim()
+      ? resetToken.trim()
+      : typeof otp === 'string' && otp.trim()
+      ? otp.trim()
+      : '';
 
-    if (!email || !otp || !newPassword) {
-      sendError(res, 'Please provide email, OTP, and new password', 400);
+    if (!email || !verificationSecret || !newPassword) {
+      sendError(res, 'Please provide your email, verified reset session, and new password', 400);
       return;
     }
 
-    if (String(newPassword).length < 6) {
-      sendError(res, 'New password must be at least 6 characters', 400);
+    const pwdCheck = validateNewPassword(newPassword);
+    if (!pwdCheck.valid) {
+      sendError(res, pwdCheck.message || 'Invalid password format', 400);
       return;
     }
 
     const cleanEmail = String(email).toLowerCase().trim();
-    const cleanOtp = String(otp).trim();
-
     const user = await User.findOne({ email: cleanEmail }).select(
-      '+resetPasswordOtp +resetPasswordOtpExpires +resetOtpVerified +resetOtpVerifiedUntil +otpLockedUntil'
+      '+resetPasswordOtp +resetPasswordOtpExpires +resetPasswordToken +resetOtpVerified +resetOtpVerifiedUntil +otpLockedUntil'
     );
 
     if (!user) {
-      sendError(res, 'Invalid or expired OTP session. Please request a new code.', 400);
+      sendError(res, 'Invalid or expired password reset session. Please request a new OTP.', 400);
       return;
     }
 
@@ -779,28 +818,34 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    // Require BOTH successful prior OTP verification AND matching unexpired OTP
     if (
       !user.resetOtpVerified ||
       !user.resetOtpVerifiedUntil ||
       new Date(user.resetOtpVerifiedUntil).getTime() < now
     ) {
-      sendError(res, 'Please verify your OTP code before resetting your password.', 403);
+      sendError(res, 'Your password reset session has expired. Please verify a new OTP code.', 403);
       return;
     }
 
-    if (
-      !user.resetPasswordOtpExpires ||
-      new Date(user.resetPasswordOtpExpires).getTime() < now ||
-      !timingSafeHashEqual(user.resetPasswordOtp, hashOtp(cleanOtp))
-    ) {
-      sendError(res, 'Invalid or expired OTP session. Please request a new code.', 400);
+    const tokenMatches = Boolean(
+      user.resetPasswordToken && timingSafeHashEqual(user.resetPasswordToken, hashOtp(verificationSecret))
+    );
+    const legacyOtpMatches = Boolean(
+      user.resetPasswordOtp &&
+        user.resetPasswordOtpExpires &&
+        new Date(user.resetPasswordOtpExpires).getTime() >= now &&
+        timingSafeHashEqual(user.resetPasswordOtp, hashOtp(verificationSecret))
+    );
+
+    if (!tokenMatches && !legacyOtpMatches) {
+      sendError(res, 'Invalid or already-used password reset session. Please request a new OTP.', 400);
       return;
     }
 
-    user.password = newPassword;
+    user.password = String(newPassword);
     user.resetPasswordOtp = undefined;
     user.resetPasswordOtpExpires = undefined;
+    user.resetPasswordToken = undefined;
     user.resetOtpVerified = false;
     user.resetOtpVerifiedUntil = undefined;
     user.otpFailedAttempts = 0;
@@ -822,10 +867,7 @@ export const getMe = async (req: AuthenticatedRequest, res: Response): Promise<v
       return;
     }
 
-    if (isDeveloper(user) && user.role !== 'developer') {
-      user.role = 'developer';
-      await User.findByIdAndUpdate(user._id, { $set: { role: 'developer' } }).catch(() => {});
-    } else if (isSuperAdmin(user) && user.role !== 'super_admin' && user.role !== 'developer') {
+    if (isSuperAdmin(user) && user.role !== 'super_admin') {
       user.role = 'super_admin';
       await User.findByIdAndUpdate(user._id, { $set: { role: 'super_admin' } }).catch(() => {});
     }
@@ -938,7 +980,15 @@ export const adminRegister = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const configuredCode = (process.env.ADMIN_INVITATION_CODE || 'GoReflexaAdmin2026!').trim();
+    const configuredCode = (process.env.ADMIN_INVITATION_CODE || '').trim();
+    if (!configuredCode) {
+      sendError(
+        res,
+        'Administrator registration is not configured on this server. Set ADMIN_INVITATION_CODE in the backend environment.',
+        503
+      );
+      return;
+    }
     const providedCode = String(invitationCode).trim();
 
     const configuredBuf = Buffer.from(configuredCode);

@@ -1,23 +1,44 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
 import { Navbar } from '../../components/Navbar';
 import { Sidebar } from '../../components/Sidebar';
 import { MobileBottomNav } from '../../components/MobileBottomNav';
-import { StoryTray } from '../../components/stories/StoryTray';
-import { StoryViewerModal } from '../../components/stories/StoryViewerModal';
-import { CreateStoryModal } from '../../components/stories/CreateStoryModal';
+import { MomentsPanel } from '../../components/moments/MomentsPanel';
 import { PostCard } from '../../components/social/PostCard';
-import { CreatePostModal, CreatePostType } from '../../components/social/CreatePostModal';
-import { EditPostModal } from '../../components/social/EditPostModal';
-import { CommentDrawer } from '../../components/social/CommentDrawer';
-import { ShareModal } from '../../components/social/ShareModal';
+import type { CreatePostType } from '../../components/social/CreatePostModal';
 import { socialService, Post } from '../../services/socialService';
 import { StoryGroup } from '../../services/storyService';
 import { Plus, Sparkles } from 'lucide-react';
 import LoadingScreen from '../../components/LoadingScreen';
+
+const MomentViewerModal = dynamic(
+  () => import('../../components/moments/MomentViewerModal').then((m) => m.MomentViewerModal),
+  { ssr: false }
+);
+const CaptureMomentModal = dynamic(
+  () => import('../../components/moments/CaptureMomentModal').then((m) => m.CaptureMomentModal),
+  { ssr: false }
+);
+const CreatePostModal = dynamic(
+  () => import('../../components/social/CreatePostModal').then((m) => m.CreatePostModal),
+  { ssr: false }
+);
+const EditPostModal = dynamic(
+  () => import('../../components/social/EditPostModal').then((m) => m.EditPostModal),
+  { ssr: false }
+);
+const CommentDrawer = dynamic(
+  () => import('../../components/social/CommentDrawer').then((m) => m.CommentDrawer),
+  { ssr: false }
+);
+const ShareModal = dynamic(
+  () => import('../../components/social/ShareModal').then((m) => m.ShareModal),
+  { ssr: false }
+);
 
 export default function FeedPage() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -32,13 +53,18 @@ export default function FeedPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
 
-  // Modals & Drawers (Create Post is available directly on Social Feed)
+  // Modals & Drawers
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
   const [createPostInitialType, setCreatePostInitialType] = useState<CreatePostType>('photo');
   const [selectedPostForEdit, setSelectedPostForEdit] = useState<Post | null>(null);
-  const [isCreateStoryOpen, setIsCreateStoryOpen] = useState(false);
-  const [activeStoryGroup, setActiveStoryGroup] = useState<StoryGroup | null>(null);
-  const [isStoryViewerOpen, setIsStoryViewerOpen] = useState(false);
+
+  // Moments state (Left-side vertical Moments panel & full-view viewer)
+  const [isCaptureMomentOpen, setIsCaptureMomentOpen] = useState(false);
+  const [activeMomentGroup, setActiveMomentGroup] = useState<StoryGroup | null>(null);
+  const [allMomentGroups, setAllMomentGroups] = useState<StoryGroup[]>([]);
+  const [isMomentViewerOpen, setIsMomentViewerOpen] = useState(false);
+  const [viewedMomentIds, setViewedMomentIds] = useState<Set<string>>(new Set());
+
   const [selectedPostForComments, setSelectedPostForComments] = useState<Post | null>(null);
   const [selectedPostForShare, setSelectedPostForShare] = useState<Post | null>(null);
 
@@ -97,153 +123,183 @@ export default function FeedPage() {
     setPosts((prev) => prev.filter((p) => p._id !== postId));
   };
 
+  const handleMomentViewed = useCallback((momentId: string) => {
+    setViewedMomentIds((prev) => {
+      if (prev.has(momentId)) return prev;
+      const next = new Set(prev);
+      next.add(momentId);
+      return next;
+    });
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#0B0B0C] text-white flex flex-col font-sans transition-colors duration-150">
       <Navbar onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} isSidebarOpen={isSidebarOpen} />
 
-      <div className="flex flex-1">
+      <div className="flex flex-1 min-w-0">
         <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
 
-        <main className="flex-1 p-3 md:p-6 max-w-2xl mx-auto w-full pb-24 md:pb-12">
-          {/* Social Feed Header & Direct Create Post Entry Point */}
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-extrabold font-serif text-white truncate">
-                Social Feed
-              </h1>
-              <p className="text-xs text-[#8A8D93]">
-                Friends-only photos, videos, and permanent notes.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => openCreatePost('photo')}
-              data-testid="feed-create-post-btn"
-              className="inline-flex items-center gap-1.5 rounded-xl sm:rounded-2xl bg-[#A63D46] hover:bg-[#8F333B] px-4 py-2.5 text-xs sm:text-sm font-bold text-white transition active:scale-95 shrink-0 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Create Post</span>
-            </button>
-          </div>
-
-          {/* Stories Tray */}
-          <StoryTray
-            onOpenCreateStory={() => setIsCreateStoryOpen(true)}
-            onOpenStoryViewer={(group) => {
-              setActiveStoryGroup(group);
-              setIsStoryViewerOpen(true);
+        {/* Two-Column Social Feed Layout: Left Vertical Moments Rail + Right Main Posts Feed */}
+        <div
+          data-testid="social-feed-two-column"
+          className="flex flex-1 min-w-0 items-start"
+        >
+          {/* LEFT COLUMN: Dedicated Independently Scrollable Vertical Moments Panel */}
+          <MomentsPanel
+            viewedMomentIds={viewedMomentIds}
+            onOpenCaptureMoment={() => setIsCaptureMomentOpen(true)}
+            onOpenMomentViewer={(group, orderedGroups) => {
+              setAllMomentGroups(orderedGroups);
+              setActiveMomentGroup(group);
+              setIsMomentViewerOpen(true);
             }}
           />
 
-          {/* Active Hashtag Filter Banner */}
-          {selectedTag && (
-            <div className="bg-[#141416] border border-[#2C2D31] rounded-2xl p-3 mb-4 shadow-xs flex items-center justify-between transition-colors">
-              <div className="flex items-center space-x-2">
-                <span className="text-xs font-bold text-[#8A8D93]">Filtered by:</span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#A63D46] text-white text-xs font-extrabold">
-                  #{selectedTag}
-                </span>
-              </div>
-              <button
-                onClick={() => setSelectedTag(null)}
-                className="text-xs font-semibold text-[#C77D84] hover:text-white transition cursor-pointer"
-              >
-                Clear Filter ✕
-              </button>
-            </div>
-          )}
-
-          {feedError && (
-            <div className="mb-4 rounded-2xl border border-[#A63D46]/40 bg-[#A63D46]/10 p-3.5 text-xs text-[#E5A3A9]">
-              {feedError}
-            </div>
-          )}
-
-          {/* Feed Content List */}
-          {loading ? (
-            <LoadingScreen fullScreen={false} message="Loading feed updates..." />
-          ) : posts.length === 0 ? (
-            <div className="bg-[#141416] border border-[#2C2D31] rounded-3xl p-8 text-center shadow-card">
-              <div className="h-14 w-14 rounded-full bg-[#1A1A1D] text-[#A63D46] flex items-center justify-center mx-auto mb-3 border border-[#2C2D31]">
-                <Sparkles className="h-7 w-7 text-[#A63D46]" />
+          {/* RIGHT COLUMN: Independently Scrollable Main Social Feed Posts */}
+          <main
+            data-testid="social-feed-posts-column"
+            className="flex-1 min-w-0 h-[calc(100dvh-4rem-4rem)] md:h-[calc(100vh-4rem)] overflow-y-auto overscroll-contain scroll-smooth"
+          >
+            <div className="max-w-2xl mx-auto w-full px-3 sm:px-5 md:px-6 py-4 md:py-6 pb-20 md:pb-12">
+              {/* Social Feed Header & Direct Create Post Entry Point */}
+              <div className="flex items-center justify-between gap-3 mb-5">
+                <div className="min-w-0">
+                  <h1 className="text-lg sm:text-2xl font-extrabold font-serif text-white truncate">
+                    Social Feed
+                  </h1>
+                  <p className="text-[11px] sm:text-xs text-[#8A8D93] truncate">
+                    Friends-only photos, videos, and permanent notes.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openCreatePost('photo')}
+                  data-testid="feed-create-post-btn"
+                  className="inline-flex items-center gap-1.5 rounded-xl sm:rounded-2xl bg-[#A63D46] hover:bg-[#8F333B] px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white transition active:scale-95 shrink-0 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span className="hidden xs:inline sm:inline">Create Post</span>
+                </button>
               </div>
 
-              <h3 className="text-base font-extrabold text-white">
-                {selectedTag ? `No Posts Tagged #${selectedTag}` : 'Your Friends Feed'}
-              </h3>
-
-              <p className="text-xs text-[#8A8D93] max-w-sm mx-auto mt-1 mb-5">
-                {selectedTag
-                  ? 'There are no visible posts with this hashtag yet.'
-                  : 'Share a photo or video with your accepted friends right here.'}
-              </p>
-
-              <div className="flex justify-center space-x-3">
-                {selectedTag ? (
+              {/* Active Hashtag Filter Banner */}
+              {selectedTag && (
+                <div className="bg-[#141416] border border-[#2C2D31] rounded-2xl p-3 mb-4 shadow-xs flex items-center justify-between transition-colors">
+                  <div className="flex items-center space-x-2">
+                    <span className="text-xs font-bold text-[#8A8D93]">Filtered by:</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#A63D46] text-white text-xs font-extrabold">
+                      #{selectedTag}
+                    </span>
+                  </div>
                   <button
                     onClick={() => setSelectedTag(null)}
-                    className="px-4 py-2 bg-[#A63D46] hover:bg-[#B64B54] text-white text-xs font-bold rounded-xl cursor-pointer"
+                    className="text-xs font-semibold text-[#C77D84] hover:text-white transition cursor-pointer"
                   >
-                    Clear Filter
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => openCreatePost('photo')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#A63D46] hover:bg-[#8F333B] text-white text-xs font-bold rounded-xl transition cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Create Post</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <>
-              {posts.map((post) => (
-                <PostCard
-                  key={post._id}
-                  post={post}
-                  onPostDeleted={handlePostDeleted}
-                  onEditPost={(p) => setSelectedPostForEdit(p)}
-                  onOpenComments={(p) => setSelectedPostForComments(p)}
-                  onOpenShare={(p) => setSelectedPostForShare(p)}
-                  onSelectHashtag={(tag) => setSelectedTag(tag)}
-                />
-              ))}
-
-              {hasMore && (
-                <div className="text-center pt-2">
-                  <button
-                    onClick={() => loadFeed(page + 1)}
-                    disabled={loadingMore}
-                    className="px-5 py-2.5 bg-[#141416] border border-[#2C2D31] rounded-2xl text-xs font-bold text-[#C77D84] hover:bg-[#1A1A1D] transition shadow-xs cursor-pointer"
-                  >
-                    {loadingMore ? 'Loading more posts...' : 'Load More Posts'}
+                    Clear Filter ✕
                   </button>
                 </div>
               )}
-            </>
-          )}
-        </main>
+
+              {feedError && (
+                <div className="mb-4 rounded-2xl border border-[#A63D46]/40 bg-[#A63D46]/10 p-3.5 text-xs text-[#E5A3A9]">
+                  {feedError}
+                </div>
+              )}
+
+              {/* Regular User Posts List (Right Side Only) */}
+              {loading ? (
+                <LoadingScreen fullScreen={false} message="Loading feed updates..." />
+              ) : posts.length === 0 ? (
+                <div className="bg-[#141416] border border-[#2C2D31] rounded-3xl p-6 sm:p-8 text-center shadow-card">
+                  <div className="h-14 w-14 rounded-full bg-[#1A1A1D] text-[#A63D46] flex items-center justify-center mx-auto mb-3 border border-[#2C2D31]">
+                    <Sparkles className="h-7 w-7 text-[#A63D46]" />
+                  </div>
+
+                  <h3 className="text-base font-extrabold text-white">
+                    {selectedTag ? `No Posts Tagged #${selectedTag}` : 'Your Friends Feed'}
+                  </h3>
+
+                  <p className="text-xs text-[#8A8D93] max-w-sm mx-auto mt-1 mb-5">
+                    {selectedTag
+                      ? 'There are no visible posts with this hashtag yet.'
+                      : 'Share a photo or video with your accepted friends right here.'}
+                  </p>
+
+                  <div className="flex justify-center space-x-3">
+                    {selectedTag ? (
+                      <button
+                        onClick={() => setSelectedTag(null)}
+                        className="px-4 py-2 bg-[#A63D46] hover:bg-[#B64B54] text-white text-xs font-bold rounded-xl cursor-pointer"
+                      >
+                        Clear Filter
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openCreatePost('photo')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#A63D46] hover:bg-[#8F333B] text-white text-xs font-bold rounded-xl transition cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Create Post</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {posts.map((post) => (
+                    <PostCard
+                      key={post._id}
+                      post={post}
+                      onPostDeleted={handlePostDeleted}
+                      onEditPost={(p) => setSelectedPostForEdit(p)}
+                      onOpenComments={(p) => setSelectedPostForComments(p)}
+                      onOpenShare={(p) => setSelectedPostForShare(p)}
+                      onSelectHashtag={(tag) => setSelectedTag(tag)}
+                    />
+                  ))}
+
+                  {hasMore && (
+                    <div className="text-center pt-2">
+                      <button
+                        onClick={() => loadFeed(page + 1)}
+                        disabled={loadingMore}
+                        className="px-5 py-2.5 bg-[#141416] border border-[#2C2D31] rounded-2xl text-xs font-bold text-[#C77D84] hover:bg-[#1A1A1D] transition shadow-xs cursor-pointer"
+                      >
+                        {loadingMore ? 'Loading more posts...' : 'Load More Posts'}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </main>
+        </div>
       </div>
 
       <MobileBottomNav />
 
-      {/* Story Modals */}
-      <CreateStoryModal
-        isOpen={isCreateStoryOpen}
-        onClose={() => setIsCreateStoryOpen(false)}
-        onStoryCreated={() => {}}
+      {/* Instant Camera Capture Modal (Capture the moment) */}
+      <CaptureMomentModal
+        isOpen={isCaptureMomentOpen}
+        onClose={() => setIsCaptureMomentOpen(false)}
+        onMomentCreated={() => {}}
       />
 
-      <StoryViewerModal
-        isOpen={isStoryViewerOpen}
+      {/* Full-View Moments Viewer Modal (with Swipe & Seen/Unseen Sync) */}
+      <MomentViewerModal
+        isOpen={isMomentViewerOpen}
         onClose={() => {
-          setIsStoryViewerOpen(false);
-          setActiveStoryGroup(null);
+          setIsMomentViewerOpen(false);
+          setActiveMomentGroup(null);
         }}
-        storyGroup={activeStoryGroup}
+        momentGroup={activeMomentGroup}
+        allGroups={allMomentGroups}
+        onSwitchGroup={(nextGroup) => setActiveMomentGroup(nextGroup)}
+        onMomentViewed={handleMomentViewed}
+        onMomentDeleted={() => {
+          window.dispatchEvent(new Event('goreflexa_moment_updated'));
+        }}
       />
 
       {/* Create Post Modal (Photo | Video | Note) */}

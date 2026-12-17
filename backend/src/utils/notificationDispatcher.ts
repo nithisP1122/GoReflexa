@@ -4,6 +4,30 @@ import { User } from '../models/User';
 import { realtimeEngine } from './realtimeEngine';
 import { sendPushToUser } from './pushService';
 
+/**
+ * Only habit reminders, alarms, goals, proofs, and achievements are stored in
+ * the Notifications history center and counted toward the notification badge.
+ * Messages, calls, and social events do not clutter notification history.
+ */
+export const HABIT_HISTORY_NOTIFICATION_TYPES: NotificationType[] = [
+  'habit',
+  'alarm',
+  'goal',
+  'proof_submitted',
+  'proof_approved',
+  'proof_rejected',
+  'achievement',
+];
+
+export const isHabitHistoryNotification = (
+  type?: string,
+  metadata?: any
+): boolean => {
+  if (metadata?.isHabitReminder === true) return true;
+  if (!type) return false;
+  return (HABIT_HISTORY_NOTIFICATION_TYPES as string[]).includes(type);
+};
+
 export interface DispatchNotificationOptions {
   userId: string | mongoose.Types.ObjectId;
   senderId?: string | mongoose.Types.ObjectId | null;
@@ -20,6 +44,18 @@ export interface DispatchNotificationOptions {
   dedupeWindowMs?: number;
   forcePush?: boolean;
   skipPush?: boolean;
+  /** Optional preloaded recipient to avoid a redundant User.findById query */
+  preloadedRecipient?: {
+    isActive?: boolean;
+    notificationSettings?: any;
+  } | null;
+  /** Optional preloaded sender summary to avoid a redundant Notification.findById().populate('sender') query */
+  preloadedSender?: {
+    _id: string | mongoose.Types.ObjectId;
+    name: string;
+    username?: string;
+    avatar?: string;
+  } | null;
 }
 
 /**
@@ -45,23 +81,119 @@ export const dispatchNotification = async (options: DispatchNotificationOptions)
       dedupeWindowMs = 15000,
       forcePush = false,
       skipPush = false,
+      preloadedRecipient = null,
+      preloadedSender = null,
     } = options;
 
-    // 0. Deduplication guard: prevent duplicate notifications within dedupeWindowMs
+    // Determine whether this event belongs in Notifications history (habit reminders/alarms/proofs only)
+    // vs live phone push popups only (direct messages, calls, friend requests, Huddle invites still pop up live).
+    const persistInHistory = isHabitHistoryNotification(type, metadata);
+
+    const pushEligibleTypes: NotificationType[] = [
+      'habit',
+      'alarm',
+      'proof_approved',
+      'proof_rejected',
+      'message',
+      'friend_request',
+      'friend_accepted',
+      'huddle_invite',
+      'community',
+    ];
+    const isMutedMessage = type === 'message' && metadata?.isMuted === true;
+    const shouldPush =
+      !skipPush &&
+      !isMutedMessage &&
+      (forcePush ||
+        pushEligibleTypes.includes(type) ||
+        metadata?.isHabitReminder === true);
+
+    const dispatchPush = async (notificationId?: string) => {
+      if (!shouldPush) return;
+      try {
+        const recipient =
+          preloadedRecipient ??
+          (await User.findById(userId)
+            .select('isActive notificationSettings')
+            .lean());
+
+        if (!recipient || !recipient.isActive) {
+          return;
+        }
+
+        const prefs = recipient.notificationSettings;
+        if (type === 'message' && prefs?.messages === false) {
+          return;
+        }
+
+        const isAlarm = type === 'alarm';
+        const isHabitReminder =
+          type === 'habit' ||
+          type === 'proof_approved' ||
+          type === 'proof_rejected' ||
+          metadata?.isHabitReminder === true;
+        const resolvedAlarmSound = isAlarm
+          ? sound || metadata?.alarmSound || metadata?.sound || 'morning_horizon'
+          : undefined;
+        const resolvedChannelId = isAlarm
+          ? 'goreflexa_alarms_v3'
+          : isHabitReminder
+          ? 'goreflexa_reminders_v2'
+          : 'goreflexa_messages_v2';
+        await sendPushToUser(userId, {
+          title,
+          body: message,
+          tag: tag || `goreflexa-${type}-${notificationId || Date.now()}`,
+          sound: isAlarm ? resolvedAlarmSound : sound,
+          requireInteraction: requireInteraction ?? isAlarm,
+          silent: silent ?? (prefs?.sound === false && !isAlarm),
+          vibrate: isAlarm ? [400, 200, 400, 200, 600] : undefined,
+          channelId: resolvedChannelId,
+          actions: isAlarm
+            ? [
+                { action: 'snooze', title: 'Snooze 5m' },
+                { action: 'dismiss', title: 'Dismiss' },
+              ]
+            : undefined,
+          data: {
+            url,
+            type,
+            notificationType: type,
+            ...(notificationId ? { notificationId } : {}),
+            ...(isAlarm && resolvedAlarmSound ? { alarmSound: resolvedAlarmSound } : {}),
+            recipientId: userId.toString(),
+            ...metadata,
+          },
+        });
+      } catch (err: any) {
+        console.warn('[Dispatcher] Push non-fatal dispatch error:', err?.message || err);
+      }
+    };
+
+    // Non-habit notifications (messages, calls, social, etc.): never save to Notification history
+    // and never increment the notification bell badge — live phone push popup only when eligible.
+    if (!persistInHistory) {
+      await dispatchPush();
+      return null;
+    }
+
+    // 0. Deduplication guard: prevent duplicate habit notifications within dedupeWindowMs
     if (dedupeKey) {
       const cutoff = new Date(Date.now() - dedupeWindowMs);
       const existing = await Notification.findOne({
         user: userId,
         dedupeKey,
         createdAt: { $gte: cutoff },
-      }).populate('sender', 'name username avatar');
+      })
+        .populate('sender', 'name username avatar')
+        .lean();
 
       if (existing) {
         return existing;
       }
     }
 
-    // 1. Create persistent MongoDB notification document
+    // 1. Create persistent MongoDB notification document (Habit reminders/alarms/proofs only)
     const created = await Notification.create({
       user: userId,
       sender: senderId || metadata?.senderId || metadata?.sender || null,
@@ -74,96 +206,50 @@ export const dispatchNotification = async (options: DispatchNotificationOptions)
       isRead: false,
     });
 
-    const populated = await Notification.findById(created._id)
-      .populate('sender', 'name username avatar')
-      .lean();
+    const habitUnreadFilter = {
+      user: userId,
+      isRead: false,
+      type: { $in: HABIT_HISTORY_NOTIFICATION_TYPES },
+    };
 
-    const unreadCount = await Notification.countDocuments({ user: userId, isRead: false });
+    // Build populated payload in memory when sender summary is already loaded; otherwise hydrate once in parallel with unreadCount
+    let populated: any;
+    let unreadCount: number;
+    if (preloadedSender) {
+      populated = {
+        ...created.toObject(),
+        sender: preloadedSender,
+      };
+      unreadCount = await Notification.countDocuments(habitUnreadFilter);
+    } else {
+      const [hydrated, count] = await Promise.all([
+        Notification.findById(created._id)
+          .populate('sender', 'name username avatar')
+          .lean(),
+        Notification.countDocuments(habitUnreadFilter),
+      ]);
+      populated = hydrated || created;
+      unreadCount = count;
+    }
 
-    // 2. Real-time dispatch (Pusher private channel / SSE fallback)
-    try {
-      realtimeEngine.sendToUser(userId.toString(), 'new_notification', {
-        notification: populated || created,
-        unreadCount,
+    // 2. Real-time dispatch (Pusher private channel / SSE fallback) + 3. Push notification in parallel
+    const realtimeTask = realtimeEngine
+      .sendToUserAsync(
+        userId.toString(),
+        'new_notification',
+        {
+          notification: populated || created,
+          unreadCount,
+        },
+        1500
+      )
+      .catch((e: any) => {
+        console.warn('[Dispatcher] Realtime send error:', e?.message || e);
       });
-    } catch (e: any) {
-      console.warn('[Dispatcher] Realtime send error:', e.message);
-    }
 
-    // 3. Push Notification to background / closed tab (strictly respecting recipient preferences)
-    const pushEligibleTypes: NotificationType[] = [
-      'habit',
-      'alarm',
-      'proof_approved',
-      'proof_rejected',
-      'friend_request',
-      'friend_accepted',
-      'huddle_invite',
-      'community',
-      'message',
-    ];
-    const shouldPush =
-      !skipPush &&
-      (forcePush ||
-        pushEligibleTypes.includes(type) ||
-        metadata?.isHabitReminder === true);
+    const pushTask = dispatchPush(created._id.toString());
 
-    if (shouldPush) {
-      try {
-        const recipient = await User.findById(userId)
-          .select('isActive notificationSettings')
-          .lean();
-
-        if (!recipient || !recipient.isActive) {
-          return populated || created;
-        }
-
-        const prefs = recipient.notificationSettings;
-        let allowPush = true;
-        let pushBody = message;
-
-        if (!forcePush && prefs) {
-          if (type === 'message') {
-            if (prefs.messages === false) allowPush = false;
-            const convId = metadata?.conversationId ? String(metadata.conversationId) : '';
-            if (
-              convId &&
-              Array.isArray(prefs.mutedConversations) &&
-              prefs.mutedConversations.some((id: any) => id.toString() === convId)
-            ) {
-              allowPush = false;
-            }
-            if (prefs.messagePreview === false) {
-              pushBody = 'You received a new message on GoReflexa.';
-            }
-          }
-        }
-
-        if (allowPush) {
-          const isAlarm = type === 'alarm';
-          await sendPushToUser(userId, {
-            title,
-            body: pushBody,
-            tag: tag || `goreflexa-${type}-${created._id}`,
-            sound: sound || (isAlarm ? metadata?.sound || 'chime' : undefined),
-            requireInteraction: requireInteraction ?? isAlarm,
-            silent: silent ?? (prefs?.sound === false && !isAlarm),
-            vibrate: isAlarm ? [400, 200, 400, 200, 600] : undefined,
-            channelId: isAlarm ? 'goreflexa_alarms_v2' : undefined,
-            data: {
-              url,
-              type,
-              notificationType: type,
-              notificationId: created._id.toString(),
-              recipientId: userId.toString(),
-              ...metadata,
-            },
-          });
-        }
-      } catch (err: any) {
-        console.warn('[Dispatcher] Push non-fatal dispatch error:', err.message);
-      }
-    }
+    await Promise.allSettled([realtimeTask, pushTask]);
 
     return populated || created;
   } catch (err: any) {

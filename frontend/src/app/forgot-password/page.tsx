@@ -18,17 +18,27 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setError(null);
 
-    if (!email) {
-      setError('Please provide your registered email address');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setError('Please enter a valid registered email address.');
       return;
     }
 
     try {
       setIsLoading(true);
-      await authService.forgotPassword(email);
-      router.push(`/verify-otp?email=${encodeURIComponent(email)}`);
+      const res = await authService.forgotPassword(cleanEmail);
+      const cooldownSec = Number(res?.data?.resendCooldownSeconds || 60);
+      router.push(
+        `/verify-otp?email=${encodeURIComponent(cleanEmail)}&cooldown=${encodeURIComponent(String(cooldownSec))}`
+      );
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to dispatch verification code');
+      const serverMsg = err.response?.data?.message;
+      const retrySec = err.response?.data?.retryAfterSeconds;
+      if (err.response?.status === 429 && retrySec) {
+        setError(serverMsg || `Please wait ${retrySec} seconds before requesting another OTP.`);
+      } else {
+        setError(serverMsg || 'Unable to send verification code right now. Please try again.');
+      }
     } finally {
       setIsLoading(false);
     }

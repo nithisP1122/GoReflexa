@@ -38,7 +38,12 @@ export const authService = {
     return res.data;
   },
 
-  resetPassword: async (data: { email: string; otp: string; newPassword: string }) => {
+  resetPassword: async (data: {
+    email: string;
+    resetToken?: string;
+    otp?: string;
+    newPassword: string;
+  }) => {
     const res = await api.post('/auth/reset-password', data);
     return res.data;
   },

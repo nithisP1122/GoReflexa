@@ -1243,16 +1243,19 @@ export const createCommunityPost = async (req: AuthenticatedRequest, res: Respon
 
         for (const m of membersToNotify) {
           if (!allowedRecipientSet.has(m.user.toString())) continue;
+          const isGroupChatMessage = targetGroup === 'discussion';
           dispatchNotification({
             userId: m.user,
             senderId: userId,
             title: notifTitle,
             message: notifMessage,
             type: 'community',
+            skipPush: isGroupChatMessage,
             metadata: {
               communityId: community._id,
               slug: community.slug,
               groupType: targetGroup,
+              isGroupMessage: isGroupChatMessage,
             },
             url: `/communities/${community.slug}?tab=${targetGroup}`,
           }).catch(() => {});
@@ -1565,7 +1568,7 @@ export const getCommunityMembers = async (req: AuthenticatedRequest, res: Respon
     }
 
     const members = await CommunityMember.find({ community: commId, status: 'active' })
-      .populate('user', 'name username avatar headline honorPoints xp displayId')
+      .populate('user', 'name username avatar headline honorPoints xp')
       .sort({ role: 1, joinedAt: 1 })
       .lean();
 
@@ -1574,7 +1577,7 @@ export const getCommunityMembers = async (req: AuthenticatedRequest, res: Respon
     const isCommunityAdmin = membership?.role === 'admin' || membership?.role === 'creator' || isCreator;
     if (isCommunityAdmin || isPlatformAdmin) {
       pendingRequests = await CommunityMember.find({ community: commId, status: 'pending' })
-        .populate('user', 'name username avatar headline displayId')
+        .populate('user', 'name username avatar headline')
         .sort({ createdAt: -1 })
         .lean();
     }
@@ -1931,8 +1934,8 @@ export const inviteFriends = async (req: AuthenticatedRequest, res: Response): P
         await dispatchNotification({
           userId: friendId,
           senderId: userId,
-          title: `Huddle Invitation: ${community.name}`,
-          message: `${req.user!.name} invited you to join "${community.name}". Tap to join with code ${community.inviteCode}.`,
+          title: 'Huddle Invitation',
+          message: `${req.user!.name} invited you to the "${community.name}" huddle.`,
           type: 'huddle_invite',
           metadata: {
             communityId: community._id,

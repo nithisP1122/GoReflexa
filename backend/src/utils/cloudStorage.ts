@@ -34,6 +34,8 @@ export interface UploadResult {
   bytes?: number;
   format?: string;
   publicId?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface UploadOptions {
@@ -56,10 +58,11 @@ export const uploadBufferToStorage = async (
   if (isCloudinaryConfigured()) {
     return new Promise((resolve, reject) => {
       const isVideo = options.mimetype?.startsWith('video/');
+      const isImage = options.mimetype?.startsWith('image/');
       const uploadStream = cloudinary.uploader.upload_stream(
         {
           folder: `goreflexa/${options.folder}`,
-          resource_type: isVideo ? 'video' : 'auto',
+          resource_type: isVideo ? 'video' : isImage ? 'image' : 'auto',
           unique_filename: true,
           overwrite: false,
         },
@@ -73,6 +76,8 @@ export const uploadBufferToStorage = async (
             bytes: result.bytes,
             format: result.format,
             publicId: result.public_id,
+            width: typeof result.width === 'number' ? result.width : undefined,
+            height: typeof result.height === 'number' ? result.height : undefined,
           });
         }
       );

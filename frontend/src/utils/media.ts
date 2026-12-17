@@ -49,6 +49,48 @@ export const getMediaUrl = (url?: string | null): string => {
 };
 
 /**
+ * Returns a fast, bandwidth-optimized chat bubble thumbnail URL while preserving the
+ * original full-resolution URL for Lightbox viewing.
+ * - For Cloudinary image URLs without existing transforms, injects `f_auto,q_auto:good,w_<maxWidth>,c_limit`.
+ * - Preserves animated GIFs, blob:/data: previews, and GridFS /api/storage/:id URLs untouched.
+ */
+export const getOptimizedChatThumbnailUrl = (
+  url?: string | null,
+  maxWidth = 640
+): string => {
+  const resolved = getMediaUrl(url);
+  if (!resolved) return '';
+  if (resolved.startsWith('blob:') || resolved.startsWith('data:')) {
+    return resolved;
+  }
+
+  // Keep animated GIFs intact so animation frames are preserved
+  const pathWithoutQuery = resolved.split('?')[0].toLowerCase();
+  if (pathWithoutQuery.endsWith('.gif')) {
+    return resolved;
+  }
+
+  // Inject responsive Cloudinary delivery transforms only when not already transformed
+  const cloudinaryMarker = '/image/upload/';
+  const markerIdx = resolved.indexOf(cloudinaryMarker);
+  if (markerIdx !== -1 && resolved.includes('res.cloudinary.com')) {
+    const afterMarker = resolved.slice(markerIdx + cloudinaryMarker.length);
+    const firstSegment = afterMarker.split('/')[0] || '';
+    const alreadyTransformed =
+      firstSegment.includes('f_') ||
+      firstSegment.includes('q_') ||
+      firstSegment.includes('w_') ||
+      firstSegment.includes('c_');
+    if (!alreadyTransformed) {
+      const clampedWidth = Math.max(160, Math.min(1200, Math.round(maxWidth)));
+      return `${resolved.slice(0, markerIdx + cloudinaryMarker.length)}f_auto,q_auto:good,w_${clampedWidth},c_limit/${afterMarker}`;
+    }
+  }
+
+  return resolved;
+};
+
+/**
  * Neutral grey profile default avatar with a clean person icon.
  * Used consistently across Profile, Friends, Messages, Huddles, and Notifications
  * whenever a user has not uploaded a custom profile picture.

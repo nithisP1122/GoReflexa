@@ -29,6 +29,7 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { getMediaUrl, getDefaultAvatar } from '../../utils/media';
+import { isAccountActivatedUser } from '../../utils/roleUtils';
 
 function FriendsPageContent() {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -43,7 +44,7 @@ function FriendsPageContent() {
       : 'friends'
   );
 
-  // Find Friends State (Strictly exact 8-digit numeric User ID search — NO suggestions)
+  // Find Friends State (Supports display name, username, and exact 8-digit numeric User ID)
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -104,32 +105,49 @@ function FriendsPageContent() {
       return;
     }
 
-    if (!/^\d+$/.test(trimmed)) {
+    const isExactDisplayId = /^\d{8}$/.test(trimmed);
+    const isPartialNumeric = /^\d+$/.test(trimmed) && !isExactDisplayId;
+
+    if (isPartialNumeric) {
       setSearchResults([]);
       setHasSearched(false);
-      setSearchValidationError('Only numeric 8-digit User IDs are accepted.');
+      setSearchValidationError(
+        trimmed.length > 8
+          ? 'User IDs are exactly 8 digits. Enter an exact 8-digit User ID, name, or username.'
+          : 'Enter all 8 digits to search by User ID, or type a name or username.'
+      );
       return;
     }
 
-    if (trimmed.length > 8) {
+    const cleanText = trimmed.replace(/^@+/, '').trim();
+    if (!isExactDisplayId && cleanText.length < 2) {
       setSearchResults([]);
       setHasSearched(false);
-      setSearchValidationError('Invalid User ID. Please enter exactly 8 digits.');
+      setSearchValidationError('Enter at least 2 characters to search by name or username.');
       return;
     }
 
     setSearchValidationError(null);
 
-    if (trimmed.length === 8) {
+    if (isExactDisplayId) {
       executeUserSearch(trimmed);
     } else {
-      setSearchResults([]);
-      setHasSearched(false);
+      searchTimerRef.current = setTimeout(() => {
+        executeUserSearch(trimmed);
+      }, 300);
     }
   };
 
-  const executeUserSearch = async (eightDigitId: string) => {
-    if (!/^\d{8}$/.test(eightDigitId)) {
+  const executeUserSearch = async (queryText: string) => {
+    if (!isAccountActivatedUser(user)) {
+      const reason = user?.subscriptionStatus === 'expired' ? 'expired' : 'friends';
+      router.push(`/payment?reason=${reason}&next=/friends?tab=find`);
+      return;
+    }
+    const trimmed = queryText.trim();
+    const isExactDisplayId = /^\d{8}$/.test(trimmed);
+    const cleanText = trimmed.replace(/^@+/, '').trim();
+    if (!isExactDisplayId && cleanText.length < 2) {
       setSearchResults([]);
       setHasSearched(false);
       return;
@@ -137,13 +155,18 @@ function FriendsPageContent() {
     try {
       setIsSearching(true);
       setHasSearched(true);
-      const res = await friendService.searchUsers(eightDigitId);
+      const res = await friendService.searchUsers(trimmed);
       if (res.success && Array.isArray(res.data)) {
         setSearchResults(res.data);
       } else {
         setSearchResults([]);
       }
-    } catch {
+    } catch (err: any) {
+      const code = err?.response?.data?.code;
+      if (err?.response?.status === 403 && (code === 'SUBSCRIPTION_REQUIRED' || code === 'SUBSCRIPTION_EXPIRED')) {
+        router.push(`/payment?reason=${code === 'SUBSCRIPTION_EXPIRED' ? 'expired' : 'friends'}&next=/friends?tab=find`);
+        return;
+      }
       setSearchResults([]);
     } finally {
       setIsSearching(false);
@@ -432,11 +455,6 @@ function FriendsPageContent() {
                           </h4>
                           <p className="truncate text-xs text-[#8A8D93]">@{friend.username}</p>
                           <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                            {friend.displayId && (
-                              <span className="text-[10px] font-mono text-[#8A8D93] bg-[#1A1A1D] px-1.5 py-0.5 rounded-md">
-                                ID: {friend.displayId}
-                              </span>
-                            )}
                             <span className="text-[9px] font-bold uppercase tracking-wider text-[#C77D84] bg-[#1A1A1D] border border-[#2C2D31] px-1.5 py-0.5 rounded-md">
                               Friends
                             </span>
@@ -522,11 +540,6 @@ function FriendsPageContent() {
                               {sender.name || sender.username}
                             </h4>
                             <p className="truncate text-xs text-[#8A8D93]">@{sender.username}</p>
-                            {sender.displayId && (
-                              <span className="text-[10px] font-mono text-[#8A8D93] bg-[#1A1A1D] px-1.5 py-0.5 rounded-md inline-block mt-0.5">
-                                ID: {sender.displayId}
-                              </span>
-                            )}
                           </div>
                         </div>
 
@@ -605,11 +618,6 @@ function FriendsPageContent() {
                               {receiver.name || receiver.username}
                             </h4>
                             <p className="truncate text-xs text-[#8A8D93]">@{receiver.username}</p>
-                            {receiver.displayId && (
-                              <span className="text-[10px] font-mono text-[#8A8D93] bg-[#1A1A1D] px-1.5 py-0.5 rounded-md inline-block mt-0.5">
-                                ID: {receiver.displayId}
-                              </span>
-                            )}
                           </div>
                         </div>
 
@@ -636,15 +644,40 @@ function FriendsPageContent() {
             </div>
           )}
 
-          {/* TAB 4: FIND FRIENDS (EXACT 8-DIGIT USER ID ONLY — NO SUGGESTIONS) */}
+          {/* TAB 4: FIND FRIENDS (Display name, username, or exact 8-digit User ID) */}
           {activeTab === 'find' && (
             <div className="space-y-6">
+              {!isAccountActivatedUser(user) ? (
+                <div
+                  data-testid="friends-activation-gate"
+                  className="rounded-3xl border border-[#A63D46]/40 bg-[#141416] p-6 sm:p-8 text-center space-y-4"
+                >
+                  <div className="mx-auto h-12 w-12 rounded-2xl bg-[#A63D46]/15 border border-[#A63D46]/30 flex items-center justify-center text-[#A63D46]">
+                    <UserPlus className="h-6 w-6" />
+                  </div>
+                  <div className="space-y-1.5 max-w-md mx-auto">
+                    <h2 className="text-lg font-bold text-white font-serif">
+                      Activate Your Account to Discover Friends
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#8A8D93] leading-relaxed">
+                      Friend search and member discovery are available for Activated GoReflexa accounts. Activate your subscription to find friends and appear in search results.
+                    </p>
+                  </div>
+                  <Link
+                    href={`/payment?reason=${user?.subscriptionStatus === 'expired' ? 'expired' : 'friends'}&next=/friends?tab=find`}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-[#A63D46] hover:bg-[#B64B54] px-6 py-3 text-xs sm:text-sm font-bold text-white transition"
+                  >
+                    <span>Activate Account</span>
+                  </Link>
+                </div>
+              ) : (
+              <>
               {/* Search Box */}
               <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 space-y-3">
                 <div>
-                  <h2 className="text-lg font-bold text-white font-serif">Find Friends by User ID</h2>
+                  <h2 className="text-lg font-bold text-white font-serif">Find Friends</h2>
                   <p className="text-xs text-[#8A8D93] mt-1">
-                    Enter an exact 8-digit numeric User ID to find a member and send a friend request.
+                    Search by display name, username, or an exact 8-digit User ID to connect with GoReflexa members.
                   </p>
                 </div>
 
@@ -653,16 +686,12 @@ function FriendsPageContent() {
                     <Search className="pointer-events-none absolute left-4 top-3.5 h-4 w-4 text-[#8A8D93]" />
                     <input
                       type="text"
-                      inputMode="numeric"
-                      placeholder="Enter exact 8-digit User ID"
+                      placeholder="Search by name, username, or exact 8-digit User ID"
                       value={searchQuery}
                       onChange={(e) => handleSearchChange(e.target.value)}
                       data-testid="friends-search-input"
-                      className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] pl-11 pr-16 py-3 text-sm font-mono text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] tracking-wider"
+                      className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] pl-11 pr-4 py-3 text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46]"
                     />
-                    <span className="absolute right-4 top-3.5 text-xs text-[#8A8D93] font-mono">
-                      {searchQuery.trim().length}/8
-                    </span>
                   </div>
 
                   {searchQuery && (
@@ -683,28 +712,28 @@ function FriendsPageContent() {
                 )}
               </div>
 
-              {/* Exact 8-Digit Search Result */}
+              {/* Search Results */}
               {isSearching ? (
                 <div className="flex py-12 justify-center">
                   <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#A63D46] border-t-transparent" />
                 </div>
-              ) : hasSearched && /^\d{8}$/.test(searchQuery.trim()) && searchResults.length === 0 ? (
+              ) : hasSearched && searchResults.length === 0 ? (
                 <div
                   data-testid="friends-no-user-found"
                   className="rounded-3xl border-2 border-dashed border-[#2C2D31] bg-[#141416] p-10 text-center"
                 >
                   <Users2 className="mx-auto h-10 w-10 text-[#8A8D93] mb-2" />
-                  <h3 className="text-sm font-bold text-white">No user found</h3>
+                  <h3 className="text-sm font-bold text-white">No users found</h3>
                   <p className="text-xs text-[#8A8D93] mt-1">
-                    No active GoReflexa member matches this 8-digit User ID.
+                    No active GoReflexa member matches &ldquo;{searchQuery.trim()}&rdquo;.
                   </p>
                 </div>
               ) : searchResults.length > 0 ? (
                 <div className="space-y-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#8A8D93]">
-                    Matching User
+                    Matching {searchResults.length === 1 ? 'User' : `Users (${searchResults.length})`}
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 max-w-2xl">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                     {searchResults.map((cardUser) => {
                       const isSelf =
                         cardUser.isSelf ||
@@ -743,12 +772,6 @@ function FriendsPageContent() {
                             </h4>
                             <p className="truncate text-xs text-[#8A8D93]">@{cardUser.username}</p>
                           </Link>
-
-                          {cardUser.displayId && (
-                            <span className="rounded-full bg-[#1A1A1D] px-3 py-1 text-xs font-mono text-[#8A8D93] border border-[#2C2D31]">
-                              ID: {cardUser.displayId}
-                            </span>
-                          )}
 
                           <div className="w-full pt-1">
                             {isSelf ? (
@@ -796,6 +819,8 @@ function FriendsPageContent() {
                   </div>
                 </div>
               ) : null}
+              </>
+              )}
             </div>
           )}
         </main>

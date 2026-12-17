@@ -2,6 +2,7 @@ import { Response } from 'express';
 import mongoose from 'mongoose';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { CallLog } from '../models/CallLog';
+import { GroupCall } from '../models/GroupCall';
 import { User } from '../models/User';
 import { FriendRequest } from '../models/FriendRequest';
 import { realtimeEngine } from '../utils/realtimeEngine';
@@ -11,6 +12,7 @@ import { dispatchNotification } from '../utils/notificationDispatcher';
 
 const STALE_RINGING_MS = 90 * 1000; // Auto-expire unanswered ringing calls after 90s
 const STALE_ACTIVE_MS = 3 * 60 * 60 * 1000; // 3 hours max call lock
+const STALE_GROUP_CALL_MS = 4 * 60 * 60 * 1000; // 4 hours max active group room
 
 const areAcceptedFriends = async (
   userA: string | mongoose.Types.ObjectId,
@@ -171,8 +173,11 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
     });
 
     // Persistent + realtime in-app notification for incoming call
-    const notifTitle = `Incoming ${callType === 'video' ? 'Video' : 'Voice'} Call`;
-    const notifMsg = `${caller.name} is calling you...`;
+    const notifTitle = callType === 'video' ? 'Incoming Video Call' : 'Incoming Voice Call';
+    const notifMsg =
+      callType === 'video'
+        ? `${caller.name} is starting a video call.`
+        : `${caller.name} is calling you.`;
     await dispatchNotification({
       userId: receiver._id,
       senderId: caller._id,
@@ -294,6 +299,95 @@ export const getIncomingCalls = async (req: AuthenticatedRequest, res: Response)
   }
 };
 
+// GET /api/calls/incoming-sync - Combined 1-to-1 incoming + active group calls in a single HTTP & auth round-trip
+export const getIncomingSync = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!._id;
+    const userIdStr = userId.toString();
+    const directCutoff = new Date(Date.now() - STALE_RINGING_MS);
+    const groupCutoff = new Date(Date.now() - STALE_GROUP_CALL_MS);
+
+    const [incoming, groupDocs] = await Promise.all([
+      CallLog.findOne({
+        receiver: userId,
+        status: 'ringing',
+        createdAt: { $gte: directCutoff },
+      })
+        .populate('caller', 'name username avatar')
+        .sort({ createdAt: -1 })
+        .lean(),
+      GroupCall.find({
+        status: 'active',
+        invitedUsers: userId,
+        startedAt: { $gte: groupCutoff },
+      })
+        .select('roomId title callType community host participants startedAt')
+        .populate('host', 'name username avatar')
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+    ]);
+
+    let incomingCall: any = null;
+    if (incoming) {
+      const caller: any = incoming.caller;
+      const callerCandidates = (incoming.iceCandidates || [])
+        .filter((c: any) => c.senderId === caller?._id?.toString())
+        .map((c: any) => c.candidate);
+
+      incomingCall = {
+        callId: incoming._id.toString(),
+        callType: incoming.callType,
+        offer: incoming.offer,
+        caller: {
+          _id: caller?._id?.toString() || '',
+          name: caller?.name || 'GoReflexa User',
+          username: caller?.username || '',
+          avatar: caller?.avatar || '',
+        },
+        remoteCandidates: callerCandidates,
+        createdAt: incoming.createdAt,
+      };
+    }
+
+    const groupCalls = (groupDocs || [])
+      .filter((c: any) => {
+        const me = (c.participants || []).find((p: any) => p.user.toString() === userIdStr);
+        return me && (me.status === 'invited' || me.status === 'joined');
+      })
+      .map((c: any) => ({
+        roomId: c.roomId,
+        title: c.title,
+        callType: c.callType,
+        communityId: c.community ? c.community.toString() : null,
+        host: c.host
+          ? {
+              _id: c.host._id.toString(),
+              name: c.host.name,
+              username: c.host.username,
+              avatar: c.host.avatar || '',
+            }
+          : null,
+        participants: (c.participants || []).map((p: any) => ({
+          userId: p.user?.toString ? p.user.toString() : String(p.user),
+          name: p.name || 'GoReflexa User',
+          username: p.username || '',
+          avatar: p.avatar || '',
+          status: p.status,
+          isMuted: Boolean(p.isMuted),
+          isVideoOff: Boolean(p.isVideoOff),
+          joinedAt: p.joinedAt || null,
+          leftAt: p.leftAt || null,
+        })),
+        startedAt: c.startedAt,
+      }));
+
+    sendSuccess(res, 'Incoming call sync retrieved', { incomingCall, groupCalls });
+  } catch (error: any) {
+    sendError(res, error.message || 'Error syncing incoming calls', 500);
+  }
+};
+
 // GET /api/calls/:callId - Verified participant can fetch call state & buffered ICE candidates
 export const getCallState = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -370,6 +464,21 @@ export const acceptCall = async (req: AuthenticatedRequest, res: Response): Prom
       answer,
     });
 
+    // Silence any ringing Android notification/ringtone on receiver's devices
+    sendPushToUser(callLog.receiver.toString(), {
+      title: 'Call Answered',
+      body: 'Call answered on another device',
+      tag: `call-${callLog._id}`,
+      channelId: 'goreflexa_missed_calls_v2',
+      data: {
+        callId: callLog._id.toString(),
+        type: 'call_cancelled',
+        notificationType: 'call_cancelled',
+        reason: 'answered',
+        recipientId: callLog.receiver.toString(),
+      },
+    }).catch(() => {});
+
     // Return any buffered caller ICE candidates so receiver doesn't miss early candidates
     const callerCandidates = (callLog.iceCandidates || [])
       .filter((c) => c.senderId === callLog.caller.toString())
@@ -427,6 +536,21 @@ export const rejectCall = async (req: AuthenticatedRequest, res: Response): Prom
       callId: callLog._id.toString(),
       reason: reason || 'declined',
     });
+
+    // Immediately dismiss ringing notification/ringtone on receiver's Android devices
+    sendPushToUser(callLog.receiver.toString(), {
+      title: 'Call Declined',
+      body: 'Call declined',
+      tag: `call-${callLog._id}`,
+      channelId: 'goreflexa_missed_calls_v2',
+      data: {
+        callId: callLog._id.toString(),
+        type: 'call_cancelled',
+        notificationType: 'call_cancelled',
+        reason: reason || 'declined',
+        recipientId: callLog.receiver.toString(),
+      },
+    }).catch(() => {});
 
     // Notify caller that their call was declined/busy
     if (callLog.receiver.toString() === currentUserId) {
@@ -529,6 +653,21 @@ export const endCall = async (req: AuthenticatedRequest, res: Response): Promise
         dedupeKey: `call-missed-${callLog._id.toString()}`,
       });
 
+      // Immediately signal Android to stop native ringtone and dismiss lock-screen incoming call UI
+      // Await before sending missed_call so Android stops ringing prior to posting the missed-call banner
+      await sendPushToUser(callLog.receiver.toString(), {
+        title: 'Call Cancelled',
+        body: `${callerName} cancelled the call`,
+        tag: `call-${callLog._id}`,
+        channelId: 'goreflexa_missed_calls_v2',
+        data: {
+          callId: callLog._id.toString(),
+          type: 'call_cancelled',
+          notificationType: 'call_cancelled',
+          recipientId: callLog.receiver.toString(),
+        },
+      }).catch(() => {});
+
       const callPrefKey = callLog.callType === 'video' ? 'videoCalls' : 'voiceCalls';
       if (receiverUser?.notificationSettings?.[callPrefKey] !== false) {
         sendPushToUser(callLog.receiver.toString(), {
@@ -630,17 +769,28 @@ export const sendIceCandidate = async (
   }
 };
 
-// POST /api/calls/renegotiate - Forward ICE restart offer/answer between verified call participants
+// POST /api/calls/renegotiate - Forward ICE restart & audio->video upgrade renegotiation between verified call participants
 export const renegotiateCall = async (
   req: AuthenticatedRequest,
   res: Response
 ): Promise<void> => {
   try {
-    const { callId, offer, answer } = req.body;
+    const { callId, offer, answer, kind } = req.body;
     const currentUserId = req.user!._id.toString();
 
-    if (!callId || !mongoose.Types.ObjectId.isValid(callId) || (!offer && !answer)) {
-      sendError(res, 'Valid callId and SDP offer or answer required', 400);
+    const allowedKinds = new Set([
+      'renegotiate',
+      'video_upgrade_request',
+      'video_upgrade_accept',
+      'video_upgrade_decline',
+      'video_upgrade_cancel',
+    ]);
+    const normalizedKind = typeof kind === 'string' && allowedKinds.has(kind) ? kind : 'renegotiate';
+    const allowsNoSdp =
+      normalizedKind === 'video_upgrade_decline' || normalizedKind === 'video_upgrade_cancel';
+
+    if (!callId || !mongoose.Types.ObjectId.isValid(callId) || (!offer && !answer && !allowsNoSdp)) {
+      sendError(res, 'Valid callId and SDP offer/answer or upgrade signal required', 400);
       return;
     }
 
@@ -657,40 +807,122 @@ export const renegotiateCall = async (
       return;
     }
 
+    if (['completed', 'missed', 'rejected', 'busy', 'cancelled', 'failed'].includes(callLog.status)) {
+      sendError(res, 'Call is no longer active', 409);
+      return;
+    }
+
     const targetUserId = currentUserId === callerId ? receiverId : callerId;
+    const signalId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+    const updateDoc: any = {
+      $push: {
+        renegotiateSignals: {
+          $each: [
+            {
+              signalId,
+              senderId: currentUserId,
+              kind: normalizedKind,
+              offer: offer || null,
+              answer: answer || null,
+              createdAt: new Date(),
+            },
+          ],
+          $slice: -20,
+        },
+      },
+    };
+    if (normalizedKind === 'video_upgrade_accept') {
+      updateDoc.$set = { callType: 'video' };
+    }
+
+    await CallLog.findByIdAndUpdate(callId, updateDoc).catch(() => {});
 
     realtimeEngine.sendToUser(targetUserId, 'call_renegotiate', {
+      signalId,
       callId: callLog._id.toString(),
+      kind: normalizedKind,
       offer: offer || null,
       answer: answer || null,
       senderId: currentUserId,
     });
 
-    sendSuccess(res, 'Renegotiation signal forwarded', { success: true });
+    sendSuccess(res, 'Renegotiation signal forwarded', {
+      success: true,
+      signalId,
+      kind: normalizedKind,
+    });
   } catch (error: any) {
     sendError(res, error.message || 'Error renegotiating call', 500);
   }
 };
 
-// GET /api/calls/history - Get call history
+// GET /api/calls/history - Get call history (all or filtered by peerId / callType / status / direction)
 export const getCallHistory = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 100);
+    const peerIdRaw = typeof req.query.peerId === 'string' ? req.query.peerId.trim() : '';
+    const callTypeRaw = typeof req.query.callType === 'string' ? req.query.callType.trim() : '';
+    const statusRaw = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const directionRaw = typeof req.query.direction === 'string' ? req.query.direction.trim() : '';
 
-    const calls = await CallLog.find({
-      $or: [{ caller: userId }, { receiver: userId }],
-    })
-      .populate('caller', 'name username avatar')
-      .populate('receiver', 'name username avatar')
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
+    const query: Record<string, any> = {};
 
-    const total = await CallLog.countDocuments({
-      $or: [{ caller: userId }, { receiver: userId }],
-    });
+    if (peerIdRaw) {
+      if (!mongoose.Types.ObjectId.isValid(peerIdRaw)) {
+        sendError(res, 'Invalid peerId format', 400);
+        return;
+      }
+      const peerObjectId = new mongoose.Types.ObjectId(peerIdRaw);
+      if (directionRaw === 'outgoing') {
+        query.caller = userId;
+        query.receiver = peerObjectId;
+      } else if (directionRaw === 'incoming') {
+        query.caller = peerObjectId;
+        query.receiver = userId;
+      } else {
+        query.$or = [
+          { caller: userId, receiver: peerObjectId },
+          { caller: peerObjectId, receiver: userId },
+        ];
+      }
+    } else if (directionRaw === 'outgoing') {
+      query.caller = userId;
+    } else if (directionRaw === 'incoming') {
+      query.receiver = userId;
+    } else {
+      query.$or = [{ caller: userId }, { receiver: userId }];
+    }
+
+    if (callTypeRaw === 'voice' || callTypeRaw === 'video') {
+      query.callType = callTypeRaw;
+    }
+
+    const allowedStatuses = new Set([
+      'ringing',
+      'connected',
+      'completed',
+      'missed',
+      'rejected',
+      'busy',
+      'cancelled',
+      'failed',
+    ]);
+    if (statusRaw && allowedStatuses.has(statusRaw)) {
+      query.status = statusRaw;
+    }
+
+    const [calls, total] = await Promise.all([
+      CallLog.find(query)
+        .populate('caller', 'name username avatar')
+        .populate('receiver', 'name username avatar')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      CallLog.countDocuments(query),
+    ]);
 
     sendSuccess(res, 'Call history fetched', {
       calls,

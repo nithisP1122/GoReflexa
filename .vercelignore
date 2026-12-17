@@ -1,0 +1,15 @@
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/.vercel
+backend/dist
+backend/uploads
+backend/dispatch_real_fcm_notification.js
+backend/{
+frontend/.next
+frontend/.next_prod
+frontend/android
+frontend/tsconfig.tsbuildinfo
+admin-dashboard
+promotional-website

@@ -8,8 +8,8 @@ android {
         applicationId "com.goreflexa.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 103
-        versionName "1.0.3"
+        versionCode 104
+        versionName "1.0.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -31,8 +31,11 @@ dependencies {
     implementation "androidx.core:core:$androidxCoreVersion"
     implementation "androidx.activity:activity:$androidxActivityVersion"
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    implementation "com.android.billingclient:billing:7.1.1"
     implementation project(':capacitor-android')
 }
+
+apply from: 'capacitor.build.gradle'
 
 // Apply Firebase Google Services plugin automatically when the project owner places
 // google-services.json into frontend/android/app/google-services.json (never commit secrets).

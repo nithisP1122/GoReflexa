@@ -6,6 +6,22 @@ export interface ICallIceCandidate {
   createdAt: Date;
 }
 
+export type CallRenegotiateKind =
+  | 'renegotiate'
+  | 'video_upgrade_request'
+  | 'video_upgrade_accept'
+  | 'video_upgrade_decline'
+  | 'video_upgrade_cancel';
+
+export interface ICallRenegotiateSignal {
+  signalId: string;
+  senderId: string;
+  kind: CallRenegotiateKind;
+  offer?: any;
+  answer?: any;
+  createdAt: Date;
+}
+
 export interface ICallLog extends Document {
   caller: mongoose.Types.ObjectId;
   receiver: mongoose.Types.ObjectId;
@@ -15,6 +31,7 @@ export interface ICallLog extends Document {
   offer?: any;
   answer?: any;
   iceCandidates?: ICallIceCandidate[];
+  renegotiateSignals?: ICallRenegotiateSignal[];
   startedAt?: Date | null;
   endedAt?: Date | null;
   createdAt: Date;
@@ -68,6 +85,29 @@ const CallLogSchema = new Schema<ICallLog>(
       ],
       default: [],
     },
+    renegotiateSignals: {
+      type: [
+        {
+          signalId: { type: String, required: true },
+          senderId: { type: String, required: true },
+          kind: {
+            type: String,
+            enum: [
+              'renegotiate',
+              'video_upgrade_request',
+              'video_upgrade_accept',
+              'video_upgrade_decline',
+              'video_upgrade_cancel',
+            ],
+            default: 'renegotiate',
+          },
+          offer: { type: Schema.Types.Mixed, default: null },
+          answer: { type: Schema.Types.Mixed, default: null },
+          createdAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
     startedAt: {
       type: Date,
       default: null,
@@ -84,6 +124,7 @@ const CallLogSchema = new Schema<ICallLog>(
 
 CallLogSchema.index({ caller: 1, createdAt: -1 });
 CallLogSchema.index({ receiver: 1, createdAt: -1 });
+CallLogSchema.index({ receiver: 1, status: 1, createdAt: -1 });
 CallLogSchema.index({ status: 1, createdAt: -1 });
 
 export const CallLog: Model<ICallLog> =

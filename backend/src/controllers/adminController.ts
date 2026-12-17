@@ -41,76 +41,108 @@ import {
  */
 export const getAdminDashboardStats = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const totalUsers = await User.countDocuments({ role: 'user' });
+    const now = new Date();
+    const activeSessionThreshold = new Date(now.getTime() - 30 * 60 * 1000);
+    const todayStr = now.toISOString().split('T')[0];
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    // Tracked active session metric: users active in the last 30 minutes
-    const activeSessionThreshold = new Date(Date.now() - 30 * 60 * 1000);
-    const loggedInUsersCount = await User.countDocuments({
-      role: 'user',
-      isActive: true,
-      lastActiveAt: { $gte: activeSessionThreshold },
-    });
-
-    // Ensure currently active user or querying admin counts towards active session
-    const finalLoggedInCount = Math.max(1, loggedInUsersCount);
-
-    const totalHabits = await Habit.countDocuments({ isArchived: false });
-    const todayStr = new Date().toISOString().split('T')[0];
-
-    const todayCompletions = await HabitCompletion.countDocuments({ date: todayStr });
-    const pendingHabitsToday = Math.max(0, totalHabits - todayCompletions);
-    const totalCompletions = await HabitCompletion.countDocuments();
-
-    const overallProgressPercent = totalHabits > 0 ? Math.round((todayCompletions / totalHabits) * 100) : 0;
-
-    // 7-day completion and progress trend
-    const last7DaysTrend: Array<{ date: string; completions: number; progressPercent: number }> = [];
+    // Build the last 7 UTC dates for a single batched MongoDB aggregation
+    const last7Dates: Array<{ dateStr: string; label: string }> = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
+      const d = new Date(now);
       d.setDate(d.getDate() - i);
-      const dStr = d.toISOString().split('T')[0];
-
-      const compCount = await HabitCompletion.countDocuments({ date: dStr });
-      const dayProgress = totalHabits > 0 ? Math.round((compCount / totalHabits) * 100) : 0;
-
-      last7DaysTrend.push({
-        date: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
-        completions: compCount,
-        progressPercent: dayProgress,
+      last7Dates.push({
+        dateStr: d.toISOString().split('T')[0],
+        label: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }),
       });
     }
+    const sevenDayStartStr = last7Dates[0].dateStr;
 
-    // Subscription and revenue metrics
-    const paidUsers = await User.countDocuments({ role: 'user', subscriptionStatus: 'active' });
-    const unpaidUsers = await User.countDocuments({ role: 'user', subscriptionStatus: { $ne: 'active' } });
-    const activeSubscriptions = await User.countDocuments({
-      role: 'user',
-      subscriptionStatus: 'active',
-      subscriptionEndDate: { $gt: new Date() },
-    });
-    const expiredSubscriptions = await User.countDocuments({
-      role: 'user',
-      subscriptionStatus: 'expired',
-    });
-
-    const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const monthlyRevenueAgg = await Payment.aggregate([
-      { $match: { status: 'paid', createdAt: { $gte: startOfMonth } } },
-      { $group: { _id: null, total: { $sum: '$amount' } } },
+    // Collapse 18 sequential DB queries into 1 parallel batch (5 indexed queries/aggregations)
+    const [userFacets, totalHabits, completionFacets, paymentFacets, recentPayments] = await Promise.all([
+      User.aggregate([
+        { $match: { role: 'user' } },
+        {
+          $facet: {
+            totalUsers: [{ $count: 'count' }],
+            loggedInUsers: [
+              { $match: { isActive: true, lastActiveAt: { $gte: activeSessionThreshold } } },
+              { $count: 'count' },
+            ],
+            paidUsers: [{ $match: { subscriptionStatus: 'active' } }, { $count: 'count' }],
+            unpaidUsers: [{ $match: { subscriptionStatus: { $ne: 'active' } } }, { $count: 'count' }],
+            activeSubscriptions: [
+              { $match: { subscriptionStatus: 'active', subscriptionEndDate: { $gt: now } } },
+              { $count: 'count' },
+            ],
+            expiredSubscriptions: [{ $match: { subscriptionStatus: 'expired' } }, { $count: 'count' }],
+          },
+        },
+      ]),
+      Habit.countDocuments({ isArchived: false }),
+      HabitCompletion.aggregate([
+        {
+          $facet: {
+            totalCompletions: [{ $count: 'count' }],
+            last7Days: [
+              { $match: { date: { $gte: sevenDayStartStr, $lte: todayStr } } },
+              { $group: { _id: '$date', count: { $sum: 1 } } },
+            ],
+          },
+        },
+      ]),
+      Payment.aggregate([
+        { $match: { status: 'paid' } },
+        {
+          $facet: {
+            monthlyRevenue: [
+              { $match: { createdAt: { $gte: startOfMonth } } },
+              { $group: { _id: null, total: { $sum: '$amount' } } },
+            ],
+            totalRevenue: [{ $group: { _id: null, total: { $sum: '$amount' } } }],
+          },
+        },
+      ]),
+      Payment.find()
+        .populate('user', 'name email avatar')
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean(),
     ]);
-    const monthlyRevenue = monthlyRevenueAgg[0]?.total || 0;
 
-    const totalRevenueAgg = await Payment.aggregate([
-      { $match: { status: 'paid' } },
-      { $group: { _id: null, total: { $sum: '$amount' } } },
-    ]);
-    const totalRevenue = totalRevenueAgg[0]?.total || 0;
+    const uf = userFacets[0] || {};
+    const totalUsers = uf.totalUsers?.[0]?.count || 0;
+    const loggedInUsersCount = uf.loggedInUsers?.[0]?.count || 0;
+    const finalLoggedInCount = Math.max(1, loggedInUsersCount);
+    const paidUsers = uf.paidUsers?.[0]?.count || 0;
+    const unpaidUsers = uf.unpaidUsers?.[0]?.count || 0;
+    const activeSubscriptions = uf.activeSubscriptions?.[0]?.count || 0;
+    const expiredSubscriptions = uf.expiredSubscriptions?.[0]?.count || 0;
 
-    // Recent payments for quick overview inspection
-    const recentPayments = await Payment.find()
-      .populate('user', 'name email avatar')
-      .sort({ createdAt: -1 })
-      .limit(10);
+    const cf = completionFacets[0] || {};
+    const totalCompletions = cf.totalCompletions?.[0]?.count || 0;
+    const dailyCountMap = new Map<string, number>();
+    for (const entry of cf.last7Days || []) {
+      dailyCountMap.set(entry._id, entry.count);
+    }
+
+    const todayCompletions = dailyCountMap.get(todayStr) || 0;
+    const pendingHabitsToday = Math.max(0, totalHabits - todayCompletions);
+    const overallProgressPercent = totalHabits > 0 ? Math.round((todayCompletions / totalHabits) * 100) : 0;
+
+    const last7DaysTrend = last7Dates.map(({ dateStr, label }) => {
+      const compCount = dailyCountMap.get(dateStr) || 0;
+      const dayProgress = totalHabits > 0 ? Math.round((compCount / totalHabits) * 100) : 0;
+      return {
+        date: label,
+        completions: compCount,
+        progressPercent: dayProgress,
+      };
+    });
+
+    const pf = paymentFacets[0] || {};
+    const monthlyRevenue = pf.monthlyRevenue?.[0]?.total || 0;
+    const totalRevenue = pf.totalRevenue?.[0]?.total || 0;
 
     sendSuccess(res, 'Admin overview metrics fetched', {
       stats: {

@@ -8,12 +8,15 @@ import { Navbar } from '../../components/Navbar';
 import { Sidebar } from '../../components/Sidebar';
 import { authService } from '../../services/authService';
 import { profileService } from '../../services/profileService';
+import { notificationService } from '../../services/notificationService';
+import { NotificationSettings } from '../../types';
+import { PasswordInput } from '../../components/common/PasswordInput';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { useTheme } from '../../context/ThemeContext';
 import { COMPANION_AVATARS, getCompanionAvatar } from '../../utils/companionUtils';
 import { paymentService, SubscriptionStatus, PaymentHistoryItem } from '../../services/paymentService';
 import { isSubscriptionBypassedUser } from '../../utils/roleUtils';
-import { Lock, KeyRound, Palette, CheckCircle2, Sparkles, Moon, Sun, Laptop, Heart, BellRing, Save, Bell, ShieldCheck, AlertCircle, Bookmark, ChevronRight, Settings as SettingsIcon, CreditCard, Calendar, Receipt } from 'lucide-react';
+import { Lock, KeyRound, Palette, CheckCircle2, Sparkles, Moon, Sun, Laptop, Heart, BellRing, Save, Bell, ShieldCheck, AlertCircle, Bookmark, ChevronRight, ArrowLeft, Settings as SettingsIcon, CreditCard, Calendar, Receipt, MessageSquare, Phone, Video, Volume2, EyeOff } from 'lucide-react';
 import {
   isNativeNotificationSupported,
   isNativePushSupported,
@@ -22,13 +25,13 @@ import {
   openDeviceNotificationSettings,
   NativePermissionStatus,
 } from '../../utils/nativeNotifications';
+import { AndroidAlarmReadinessCard } from '../../components/AndroidAlarmReadinessCard';
 import {
   isPushSupported,
   getNotificationPermission,
   subscribeToPush,
   unsubscribeFromPush,
   isIosSafariNotStandalone,
-  sendTestPushNotification,
   getDetailedPushStatus,
   DetailedPushStatus,
 } from '../../utils/pushManager';
@@ -39,6 +42,9 @@ export default function SettingsPage() {
   const router = useRouter();
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<
+    null | 'messages' | 'notifications' | 'appearance' | 'companion' | 'password'
+  >(null);
 
   // Companion settings state
   const [avatarPreference, setAvatarPreference] = useState<'girl' | 'boy'>('girl');
@@ -54,6 +60,62 @@ export default function SettingsPage() {
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
   const [showIosPwaHint, setShowIosPwaHint] = useState(false);
+
+  // Integrated Messages settings state (migrated from standalone Messages settings modal)
+  const [messagePrefs, setMessagePrefs] = useState<NotificationSettings>({
+    messages: true,
+    voiceCalls: true,
+    videoCalls: true,
+    sound: true,
+    messagePreview: true,
+    mutedConversations: [],
+  });
+  const [messagePrefsLoading, setMessagePrefsLoading] = useState(false);
+  const [messagePrefsSaving, setMessagePrefsSaving] = useState(false);
+  const [messagePrefsFeedback, setMessagePrefsFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const loadMessagePreferences = async () => {
+    try {
+      setMessagePrefsLoading(true);
+      const saved = await notificationService.getSettings();
+      if (saved) {
+        setMessagePrefs(saved);
+      }
+    } catch (err) {
+      console.warn('Failed to load message preferences:', err);
+    } finally {
+      setMessagePrefsLoading(false);
+    }
+  };
+
+  const handleSaveMessagePreferences = async () => {
+    try {
+      setMessagePrefsSaving(true);
+      setMessagePrefsFeedback(null);
+      const updated = await notificationService.updateSettings({
+        messages: messagePrefs.messages,
+        voiceCalls: messagePrefs.voiceCalls,
+        videoCalls: messagePrefs.videoCalls,
+        sound: messagePrefs.sound,
+        messagePreview: messagePrefs.messagePreview,
+      });
+      if (updated) {
+        setMessagePrefs(updated);
+      }
+      setMessagePrefsFeedback({ type: 'success', text: 'Messages settings saved successfully.' });
+      setTimeout(() => setMessagePrefsFeedback(null), 3500);
+    } catch (err: any) {
+      setMessagePrefsFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || 'Failed to save Messages settings.',
+      });
+    } finally {
+      setMessagePrefsSaving(false);
+    }
+  };
 
   const refreshNotificationStatus = async (
     verifiedOverride?: boolean,
@@ -75,12 +137,20 @@ export default function SettingsPage() {
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
       refreshNotificationStatus();
+      loadMessagePreferences();
     }
     const handleFocus = () => {
       if (isAuthenticated) refreshNotificationStatus();
     };
+    const handleNativePermChanged = () => {
+      if (isAuthenticated) refreshNotificationStatus();
+    };
     window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
+    window.addEventListener('goreflexa_native_notif_permission_changed', handleNativePermChanged);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('goreflexa_native_notif_permission_changed', handleNativePermChanged);
+    };
   }, [isAuthenticated, isLoading]);
 
   const handleEnableNotifications = async () => {
@@ -141,7 +211,7 @@ export default function SettingsPage() {
         },
       });
       await refreshUser();
-      setCompanionMsg('Companion settings updated successfully! 💚');
+      setCompanionMsg('Companion settings updated successfully.');
       setTimeout(() => setCompanionMsg(null), 4000);
     } catch (err: any) {
       console.error('Failed to update companion settings', err);
@@ -204,30 +274,258 @@ export default function SettingsPage() {
       <div className="flex flex-1">
         <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
 
-        <main className="flex-1 p-4 md:p-8 pb-24 md:pb-8 max-w-4xl mx-auto w-full space-y-6">
-          <div className="border-b border-[#2C2D31] pb-4">
-            <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-white">
-              Preferences &amp; Security
-            </h1>
-            <p className="text-xs md:text-sm text-[#8A8D93] mt-1">
-              Customize your interface theme, update your password, and manage your account security.
-            </p>
-          </div>
+        <main className="flex-1 p-4 md:p-8 pb-24 md:pb-8 max-w-4xl mx-auto w-full space-y-5">
+          {activeSection === null ? (
+            <>
+              <div className="border-b border-[#2C2D31] pb-4">
+                <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-white">
+                  Settings
+                </h1>
+                <p className="text-xs md:text-sm text-[#8A8D93] mt-1">
+                  Tap any category below to view and manage its full settings.
+                </p>
+              </div>
 
-          {successMsg && (
+              {/* Clean Click-to-View-Details Settings Menu */}
+              <div
+                data-testid="settings-menu-list"
+                className="rounded-3xl border border-[#2C2D31] bg-[#141416] divide-y divide-[#2C2D31] overflow-hidden shadow-xs"
+              >
+                {/* 1. Message & Call Notifications */}
+                <button
+                  type="button"
+                  data-testid="settings-row-messages"
+                  onClick={() => setActiveSection('messages')}
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <MessageSquare className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Message &amp; Call Notifications
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Message alerts, voice &amp; video calls, sounds, and lock-screen previews
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0B0B0C] text-[#C8CACF] border border-[#2C2D31]">
+                      {messagePrefs.messages ? 'On' : 'Off'}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                  </div>
+                </button>
+
+                {/* 2. Notifications & Reminders */}
+                <button
+                  type="button"
+                  data-testid="settings-row-notifications"
+                  onClick={() => setActiveSection('notifications')}
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <Bell className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Notifications &amp; Reminders
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Device permission, habit alarms, and proof reminders
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        nativePerm?.isGranted ||
+                        pushStatus?.state === 'device_subscribed' ||
+                        pushStatus?.state === 'delivery_verified'
+                          ? 'bg-[#A63D46]/20 text-[#E5A3A9] border-[#A63D46]/40'
+                          : 'bg-[#0B0B0C] text-[#8A8D93] border-[#2C2D31]'
+                      }`}
+                    >
+                      {nativePerm?.isGranted ||
+                      pushStatus?.state === 'device_subscribed' ||
+                      pushStatus?.state === 'delivery_verified'
+                        ? 'Enabled'
+                        : 'Off'}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                  </div>
+                </button>
+
+                {/* 3. Call Ringtones & Alarm Sounds */}
+                <Link
+                  href="/settings/ringtones"
+                  data-testid="settings-ringtones-link"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <BellRing className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Call Ringtones &amp; Alarm Sounds
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Preview and choose ringtones for audio calls, video calls, and habit alarms
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[#8A8D93] shrink-0" />
+                </Link>
+
+                {/* 4. Appearance & Theme */}
+                <button
+                  type="button"
+                  data-testid="settings-row-appearance"
+                  onClick={() => setActiveSection('appearance')}
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <Palette className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Appearance &amp; Theme
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Light Mode, Dark Mode, or System preference &amp; palette
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="hidden sm:inline-flex capitalize px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0B0B0C] text-[#C8CACF] border border-[#2C2D31]">
+                      {theme}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                  </div>
+                </button>
+
+                {/* 5. Interactive Companion Avatar */}
+                <button
+                  type="button"
+                  data-testid="settings-row-companion"
+                  onClick={() => setActiveSection('companion')}
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <Sparkles className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Companion Avatar
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Choose Rosie or Leo &amp; configure habit celebrations
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0B0B0C] text-[#C8CACF] border border-[#2C2D31]">
+                      {avatarPreference === 'boy' ? 'Leo' : 'Rosie'}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                  </div>
+                </button>
+
+                {/* 6. Saved Posts */}
+                <Link
+                  href="/settings/saved-posts"
+                  data-testid="settings-saved-posts-link"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <Bookmark className="h-5 w-5 fill-[#A63D46]" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Saved Posts
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Bookmarked community updates, habit proof moments &amp; inspirations
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[#8A8D93] shrink-0" />
+                </Link>
+
+                {/* 7. Change Password & Security */}
+                <button
+                  type="button"
+                  data-testid="settings-row-password"
+                  onClick={() => setActiveSection('password')}
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                      <KeyRound className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        Change Password &amp; Security
+                      </h3>
+                      <p className="text-xs text-[#8A8D93] truncate">
+                        Update your account password and keep your profile protected
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-[#8A8D93] shrink-0" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-5" data-testid={`settings-detail-${activeSection}`}>
+              {/* Detail Header with Back Button */}
+              <div className="flex items-center gap-3 border-b border-[#2C2D31] pb-4">
+                <button
+                  type="button"
+                  data-testid="settings-back-btn"
+                  onClick={() => setActiveSection(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] text-xs font-bold text-white transition cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="h-4 w-4 text-[#A63D46]" />
+                  <span>Back</span>
+                </button>
+                <div className="min-w-0">
+                  <h1 className="text-xl md:text-2xl font-extrabold font-serif text-white truncate">
+                    {activeSection === 'messages'
+                      ? 'Message & Call Notifications'
+                      : activeSection === 'notifications'
+                      ? 'Notifications & Reminders'
+                      : activeSection === 'appearance'
+                      ? 'Appearance & Theme'
+                      : activeSection === 'companion'
+                      ? 'Companion Avatar'
+                      : 'Change Password & Security'}
+                  </h1>
+                </div>
+              </div>
+
+          {activeSection === 'password' && successMsg && (
             <div className="rounded-xl border border-[#CBE0F8] dark:border-[#2C2D31] bg-[#141416] p-4 text-xs font-bold text-[#A63D46] flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4" />
               <span>{successMsg}</span>
             </div>
           )}
 
-          {errorMsg && (
+          {activeSection === 'password' && errorMsg && (
             <div className="rounded-xl border border-[#F5D5D0] dark:border-[#522] bg-[#FDF4F2] dark:bg-[#2D1B1B] p-4 text-xs font-bold text-[#C25447] dark:text-[#E88]">
               {errorMsg}
             </div>
           )}
 
-          {/* Theme & Appearance Card */}
+          {/* Theme & Appearance Detail */}
+          {activeSection === 'appearance' && (
           <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
               <div className="flex items-center space-x-3">
@@ -274,63 +572,10 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+          )}
 
-          {/* Call Ringtones & Alarm Sounds Card */}
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-4 transition-colors duration-150">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center space-x-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
-                  <BellRing className="h-5 w-5 text-[#A63D46]" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold font-serif text-white">
-                    Call Ringtones &amp; Alarm Sounds
-                  </h3>
-                  <p className="text-xs text-[#8A8D93]">
-                    Preview and choose from 10 original GoReflexa ringtones for audio calls, video calls, and loud habit alarms.
-                  </p>
-                </div>
-              </div>
-
-              <Link
-                href="/settings/ringtones"
-                data-testid="settings-ringtones-link"
-                className="inline-flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-98 self-start sm:self-auto"
-              >
-                <span>Manage Ringtones</span>
-                <ChevronRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
-
-          {/* Saved Posts Card */}
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-4 transition-colors duration-150">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center space-x-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] dark:bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
-                  <Bookmark className="h-5 w-5 fill-[#A63D46] dark:fill-[#A63D46]" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold font-serif text-white">
-                    Saved Posts
-                  </h3>
-                  <p className="text-xs text-[#8A8D93]">
-                    Review bookmarked community updates, habit proof moments, and saved inspirations.
-                  </p>
-                </div>
-              </div>
-
-              <Link
-                href="/settings/saved-posts"
-                className="inline-flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-98 self-start sm:self-auto"
-              >
-                <span>View Saved Posts</span>
-                <ChevronRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
-
-          {/* Interactive Companion Avatar & Motivation Card */}
+          {/* Interactive Companion Avatar & Motivation Detail */}
+          {activeSection === 'companion' && (
           <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
               <div className="flex items-center space-x-3">
@@ -474,13 +719,15 @@ export default function SettingsPage() {
                 disabled={isSavingCompanion}
                 className="flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-98 disabled:opacity-50"
               >
-                <Save className="h-4 w-4 text-[#A63D46]" />
+                <Save className="h-4 w-4 text-white" />
                 <span>{isSavingCompanion ? 'Saving...' : 'Save Companion Settings'}</span>
               </button>
             </div>
           </div>
+          )}
 
-          {/* Notification Preferences Card */}
+          {/* Notification Preferences Detail */}
+          {activeSection === 'notifications' && (
           <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
               <div className="flex items-center space-x-3">
@@ -554,6 +801,8 @@ export default function SettingsPage() {
                   pushStatus?.state === 'device_subscribed' ||
                   pushStatus?.state === 'delivery_verified'
                     ? 'Notifications enabled'
+                    : nativePerm?.isSupported && nativePerm.status === 'denied'
+                    ? 'Notifications turned off on this device'
                     : pushStatus?.state === 'configuration_error'
                     ? 'Notifications unavailable'
                     : pushStatus?.state === 'permission_denied' || webPushPerm === 'denied'
@@ -561,7 +810,9 @@ export default function SettingsPage() {
                     : 'Notifications'}
                 </h4>
                 <p className="text-xs text-[#8A8D93] mt-0.5 leading-relaxed">
-                  {pushStatus?.state === 'configuration_error'
+                  {nativePerm?.isSupported && !nativePerm.isGranted && nativePerm.status === 'denied'
+                    ? 'Android notification permission is currently denied. The app continues working normally, and you can enable alerts for messages, calls, and habit alarms anytime in Android Notification Settings.'
+                    : pushStatus?.state === 'configuration_error'
                     ? 'Notifications are temporarily unavailable.'
                     : pushStatus?.state === 'permission_denied' || webPushPerm === 'denied'
                     ? 'Allow notifications for GoReflexa in your browser site settings to turn them on.'
@@ -577,41 +828,22 @@ export default function SettingsPage() {
                 {nativePerm?.isGranted ||
                 pushStatus?.state === 'device_subscribed' ||
                 pushStatus?.state === 'delivery_verified' ? (
-                  <>
-                    <button
-                      type="button"
-                      data-testid="settings-test-push-btn"
-                      onClick={async () => {
-                        setNotifLoading(true);
-                        const res = await sendTestPushNotification();
-                        setDeliveryVerified(res.verified);
-                        await refreshNotificationStatus(res.verified);
-                        setNotifFeedback(res.message);
-                        setNotifLoading(false);
-                      }}
-                      disabled={notifLoading}
-                      className="flex items-center space-x-1.5 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-4 py-2 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
-                    >
-                      <BellRing className="h-3.5 w-3.5" />
-                      <span>{notifLoading ? 'Sending...' : 'Send Test'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="settings-disable-push-btn"
-                      onClick={async () => {
-                        setNotifLoading(true);
-                        setDeliveryVerified(false);
-                        const res = await unsubscribeFromPush();
-                        await refreshNotificationStatus(false);
-                        setNotifFeedback(res.message);
-                        setNotifLoading(false);
-                      }}
-                      disabled={notifLoading}
-                      className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] px-4 py-2 text-xs font-semibold text-[#8A8D93] hover:text-white transition cursor-pointer disabled:opacity-50"
-                    >
-                      <span>Turn Off</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    data-testid="settings-disable-push-btn"
+                    onClick={async () => {
+                      setNotifLoading(true);
+                      setDeliveryVerified(false);
+                      const res = await unsubscribeFromPush();
+                      await refreshNotificationStatus(false);
+                      setNotifFeedback(res.message);
+                      setNotifLoading(false);
+                    }}
+                    disabled={notifLoading}
+                    className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] px-4 py-2 text-xs font-semibold text-[#8A8D93] hover:text-white transition cursor-pointer disabled:opacity-50"
+                  >
+                    <span>Turn Off</span>
+                  </button>
                 ) : pushStatus?.state === 'granted_not_subscribed' ? (
                   <button
                     type="button"
@@ -622,6 +854,16 @@ export default function SettingsPage() {
                   >
                     <Bell className="h-3.5 w-3.5" />
                     <span>{notifLoading ? 'Enabling...' : 'Enable Notifications'}</span>
+                  </button>
+                ) : nativePerm?.isSupported && !nativePerm.isGranted && !nativePerm.canRequest ? (
+                  <button
+                    type="button"
+                    data-testid="settings-open-android-notif-btn"
+                    onClick={openDeviceNotificationSettings}
+                    className="flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                  >
+                    <SettingsIcon className="h-3.5 w-3.5" />
+                    <span>Open Notification Settings</span>
                   </button>
                 ) : pushStatus?.state !== 'permission_denied' &&
                   webPushPerm !== 'denied' &&
@@ -639,24 +881,191 @@ export default function SettingsPage() {
                 ) : null}
 
                 {/* Open Android App Settings Button */}
-                {(isNativeNotificationSupported() || isNativePushSupported()) && (
+                {(isNativeNotificationSupported() || isNativePushSupported()) &&
+                  !(nativePerm?.isSupported && !nativePerm.isGranted && !nativePerm.canRequest) && (
                   <button
                     type="button"
+                    data-testid="settings-device-notif-btn"
                     onClick={openDeviceNotificationSettings}
-                    className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:bg-[#141416] dark:hover:bg-[#23335A] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition"
+                    className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:bg-[#1A1A1D] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition cursor-pointer"
                   >
                     <SettingsIcon className="h-3.5 w-3.5 text-[#8A8D93]" />
-                    <span>Device Settings</span>
+                    <span>Open Notification Settings</span>
                   </button>
                 )}
               </div>
             </div>
-          </div>
 
-          {/* Change Password Card */}
+            {/* Android Alarm, Exact-Timing, Lock-Screen & Battery Readiness */}
+            <AndroidAlarmReadinessCard showWhenReady />
+          </div>
+          )}
+
+          {/* Messages Settings Detail */}
+          {activeSection === 'messages' && (
+          <div
+            data-testid="settings-messages-section"
+            className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-5 transition-colors duration-150"
+          >
+            <div className="flex items-center space-x-3 border-b border-[#2C2D31] pb-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+                <MessageSquare className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold font-serif text-white">Messages</h3>
+                <p className="text-xs text-[#8A8D93]">
+                  Manage direct message alerts, call alerts, sounds, and lock-screen previews.
+                </p>
+              </div>
+            </div>
+
+            {messagePrefsFeedback && (
+              <div
+                className={`rounded-xl border p-3.5 text-xs font-semibold flex items-center gap-2 ${
+                  messagePrefsFeedback.type === 'success'
+                    ? 'border-[#2C2D31] bg-[#0B0B0C] text-white'
+                    : 'border-[#A63D46]/45 bg-[#0B0B0C] text-[#E5A3A9]'
+                }`}
+              >
+                {messagePrefsFeedback.type === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 text-[#A63D46] shrink-0" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 text-[#A63D46] shrink-0" />
+                )}
+                <span>{messagePrefsFeedback.text}</span>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <MessageSquare className="h-4 w-4 text-[#A63D46] shrink-0" />
+                    <span>Message Notifications</span>
+                  </span>
+                  <p className="text-xs text-[#8A8D93] mt-1">
+                    Receive instant alerts when accepted friends send you direct messages.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={messagePrefs.messages}
+                  disabled={messagePrefsLoading}
+                  onChange={(e) =>
+                    setMessagePrefs((prev) => ({ ...prev, messages: e.target.checked }))
+                  }
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <Phone className="h-4 w-4 text-[#A63D46] shrink-0" />
+                    <span>Incoming Voice Calls</span>
+                  </span>
+                  <p className="text-xs text-[#8A8D93] mt-1">
+                    Show incoming audio call alerts with Answer and Decline actions.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={messagePrefs.voiceCalls}
+                  disabled={messagePrefsLoading}
+                  onChange={(e) =>
+                    setMessagePrefs((prev) => ({ ...prev, voiceCalls: e.target.checked }))
+                  }
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <Video className="h-4 w-4 text-[#A63D46] shrink-0" />
+                    <span>Incoming Video Calls</span>
+                  </span>
+                  <p className="text-xs text-[#8A8D93] mt-1">
+                    Show incoming video call alerts with Answer and Decline actions.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={messagePrefs.videoCalls}
+                  disabled={messagePrefsLoading}
+                  onChange={(e) =>
+                    setMessagePrefs((prev) => ({ ...prev, videoCalls: e.target.checked }))
+                  }
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <Volume2 className="h-4 w-4 text-[#A63D46] shrink-0" />
+                    <span>Message &amp; Call Sounds</span>
+                  </span>
+                  <p className="text-xs text-[#8A8D93] mt-1">
+                    Play audible chimes and ringtones for incoming messages and calls.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={messagePrefs.sound}
+                  disabled={messagePrefsLoading}
+                  onChange={(e) =>
+                    setMessagePrefs((prev) => ({ ...prev, sound: e.target.checked }))
+                  }
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-bold text-white flex items-center gap-2">
+                    <EyeOff className="h-4 w-4 text-[#A63D46] shrink-0" />
+                    <span>Message Content Previews</span>
+                  </span>
+                  <p className="text-xs text-[#8A8D93] mt-1">
+                    Show preview text in notification popups. Turn off to keep message text hidden on lock screen.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={messagePrefs.messagePreview}
+                  disabled={messagePrefsLoading}
+                  onChange={(e) =>
+                    setMessagePrefs((prev) => ({ ...prev, messagePreview: e.target.checked }))
+                  }
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <p className="text-[11px] text-[#8A8D93]">
+                Muting a specific conversation never silences incoming voice or video calls.
+              </p>
+              <button
+                type="button"
+                data-testid="settings-save-messages-btn"
+                onClick={handleSaveMessagePreferences}
+                disabled={messagePrefsSaving || messagePrefsLoading}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-5 py-2.5 text-xs sm:text-sm font-bold text-white transition disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                <Save className="h-4 w-4" />
+                <span>{messagePrefsSaving ? 'Saving...' : 'Save Messages Settings'}</span>
+              </button>
+            </div>
+          </div>
+          )}
+
+          {/* Change Password Detail */}
+          {activeSection === 'password' && (
           <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs transition-colors duration-150">
             <div className="flex items-center space-x-3 border-b border-[#2C2D31] pb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] dark:bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
@@ -670,13 +1079,14 @@ export default function SettingsPage() {
                 <label className="block text-xs font-semibold text-white mb-1">
                   Current Password
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 dark:placeholder-[#94A3B8]/60 focus:border-[#A63D46] dark:focus:border-[#A63D46] focus:bg-white dark:focus:bg-[#1A1A1D] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/10"
+                  autoComplete="current-password"
+                  toggleTestId="settings-current-password-toggle"
+                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20"
                 />
               </div>
 
@@ -684,13 +1094,14 @@ export default function SettingsPage() {
                 <label className="block text-xs font-semibold text-white mb-1">
                   New Password
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Min 6 characters"
-                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 dark:placeholder-[#94A3B8]/60 focus:border-[#A63D46] dark:focus:border-[#A63D46] focus:bg-white dark:focus:bg-[#1A1A1D] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/10"
+                  autoComplete="new-password"
+                  toggleTestId="settings-new-password-toggle"
+                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20"
                 />
               </div>
 
@@ -698,13 +1109,14 @@ export default function SettingsPage() {
                 <label className="block text-xs font-semibold text-white mb-1">
                   Confirm New Password
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat new password"
-                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 dark:placeholder-[#94A3B8]/60 focus:border-[#A63D46] dark:focus:border-[#A63D46] focus:bg-white dark:focus:bg-[#1A1A1D] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/10"
+                  autoComplete="new-password"
+                  toggleTestId="settings-confirm-password-toggle"
+                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20"
                 />
               </div>
 
@@ -712,7 +1124,7 @@ export default function SettingsPage() {
                 <button
                   type="submit"
                   disabled={isUpdating}
-                  className="flex items-center space-x-2 rounded-xl bg-[#A63D46] dark:bg-[#A63D46] px-6 py-2.5 text-sm font-semibold text-white dark:text-white shadow-xs hover:bg-[#8A3038] dark:hover:bg-[#BFDBFE] transition disabled:opacity-50"
+                  className="flex items-center space-x-2 rounded-xl bg-[#A63D46] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#8F333B] transition disabled:opacity-50 cursor-pointer"
                 >
                   <Lock className="h-4 w-4" />
                   <span>{isUpdating ? 'Updating...' : 'Update Password'}</span>
@@ -720,6 +1132,9 @@ export default function SettingsPage() {
               </div>
             </form>
           </div>
+          )}
+            </div>
+          )}
         </main>
       </div>
     </div>

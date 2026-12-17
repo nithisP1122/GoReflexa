@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/authMiddleware';
-import { requireSubscription } from '../middleware/subscriptionMiddleware';
 import { upload } from '../config/multer';
 import {
+  getUnreadMessageCount,
   getConversations,
   getConversationById,
   getOrCreateConversation,
   getMessages,
   sendMessage,
+  sendMediaMessage,
   markMessagesRead,
   sendTypingStatus,
   uploadAttachment,
@@ -22,9 +23,12 @@ import {
 
 const router = Router();
 
-router.use(authenticate, requireSubscription);
+// Existing accepted-friend conversations remain available to authenticated users regardless of subscription status.
+// Every message handler enforces strict participant and accepted-friendship authorization.
+router.use(authenticate);
 
 // 1. Conversation collection operations
+router.get('/unread-count', getUnreadMessageCount);
 router.get('/conversations', getConversations);
 router.get('/conversations/:conversationId', getConversationById);
 router.get('/user/:targetUserId', getOrCreateConversation);
@@ -39,6 +43,7 @@ router.post('/upload', upload.single('attachment'), uploadAttachment);
 router.get('/:conversationId/search', searchConversation);
 router.get('/:conversationId', getMessages);
 router.post('/:conversationId/send', sendMessage);
+router.post('/:conversationId/send-media', upload.single('attachment'), sendMediaMessage);
 router.post('/:conversationId/read', markMessagesRead);
 router.post('/:conversationId/typing', sendTypingStatus);
 

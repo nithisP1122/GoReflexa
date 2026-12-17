@@ -56,6 +56,31 @@ export const callService = {
     return res.data.data;
   },
 
+  async getIncomingSync(): Promise<{ incomingCall: any | null; groupCalls: GroupCallRoom[] }> {
+    try {
+      const res = await api.get('/calls/incoming-sync', {
+        headers: { 'x-skip-cache': 'true' },
+      });
+      return {
+        incomingCall: res.data?.data?.incomingCall || null,
+        groupCalls: Array.isArray(res.data?.data?.groupCalls) ? res.data.data.groupCalls : [],
+      };
+    } catch (err: any) {
+      // Backward-compatible fallback if talking to an older backend without /incoming-sync
+      if (err?.response?.status === 404) {
+        const [directRes, groupRes] = await Promise.all([
+          this.getIncomingCalls().catch(() => ({ incomingCall: null })),
+          this.getActiveGroupCalls().catch(() => ({ groupCalls: [] })),
+        ]);
+        return {
+          incomingCall: directRes?.incomingCall || null,
+          groupCalls: groupRes?.groupCalls || [],
+        };
+      }
+      throw err;
+    }
+  },
+
   async initiateCall(
     receiverId: string,
     callType: 'voice' | 'video',
@@ -119,7 +144,16 @@ export const callService = {
 
   async renegotiateCall(
     callId: string,
-    payload: { offer?: RTCSessionDescriptionInit; answer?: RTCSessionDescriptionInit }
+    payload: {
+      offer?: RTCSessionDescriptionInit;
+      answer?: RTCSessionDescriptionInit;
+      kind?:
+        | 'renegotiate'
+        | 'video_upgrade_request'
+        | 'video_upgrade_accept'
+        | 'video_upgrade_decline'
+        | 'video_upgrade_cancel';
+    }
   ): Promise<any> {
     const res = await api.post('/calls/renegotiate', {
       callId,
@@ -137,13 +171,26 @@ export const callService = {
 
   async getCallHistory(
     page = 1,
-    limit = 20
+    limit = 20,
+    options?: {
+      peerId?: string;
+      callType?: 'voice' | 'video';
+      status?: string;
+      direction?: 'incoming' | 'outgoing';
+    }
   ): Promise<{
     calls: CallLogItem[];
     pagination: { page: number; limit: number; total: number; totalPages: number };
   }> {
+    const params: Record<string, any> = { page, limit };
+    if (options?.peerId) params.peerId = options.peerId;
+    if (options?.callType) params.callType = options.callType;
+    if (options?.status) params.status = options.status;
+    if (options?.direction) params.direction = options.direction;
+
     const res = await api.get('/calls/history', {
-      params: { page, limit },
+      params,
+      headers: { 'x-skip-cache': 'true' },
     });
     return res.data.data;
   },
@@ -214,6 +261,11 @@ export const callService = {
 
   async leaveGroupCall(roomId: string, endForAll = false): Promise<any> {
     const res = await api.post(`/calls/group/${roomId}/leave`, { endForAll });
+    return res.data.data;
+  },
+
+  async inviteToGroupCall(roomId: string, targetUserId: string): Promise<{ roomId: string; participants: GroupCallParticipant[] }> {
+    const res = await api.post(`/calls/group/${roomId}/invite`, { targetUserId });
     return res.data.data;
   },
 };

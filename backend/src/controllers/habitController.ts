@@ -16,8 +16,9 @@ export const createHabit = async (req: AuthenticatedRequest, res: Response): Pro
   try {
     const validated = createHabitSchema.parse(req.body);
 
-    // Auto-assign current date in user timezone (Asia/Kolkata) without requiring manual startDate/endDate
-    const timeInfo = getTimeInfo('Asia/Kolkata');
+    // Auto-assign current date in user timezone without requiring manual startDate/endDate
+    const userTimezone = req.user?.timezone || 'Asia/Kolkata';
+    const timeInfo = getTimeInfo(userTimezone);
     const autoStartDate = validated.schedule.startDate ? new Date(validated.schedule.startDate) : new Date(timeInfo.dateStr);
     const autoEndDate = validated.schedule.endDate ? new Date(validated.schedule.endDate) : null;
 
@@ -36,7 +37,7 @@ export const createHabit = async (req: AuthenticatedRequest, res: Response): Pro
       totalCompletions: 0,
     });
 
-    // Schedule persistent push reminders: 1 hour and 30 minutes before start time
+    // Schedule persistent push reminders: strictly 1 hour and 10 minutes before start time
     await syncHabitReminders(habit._id);
 
     // Check "first_habit" achievement (non-blocking)
@@ -94,41 +95,46 @@ export const getMyHabits = async (req: AuthenticatedRequest, res: Response): Pro
     const mockDateHeader = (req.headers['x-mock-date'] as string) || undefined;
     const mockMinuteHeader = req.headers['x-mock-minute'] !== undefined ? Number(req.headers['x-mock-minute']) : undefined;
 
-    const timeInfo = getTimeInfo('Asia/Kolkata', mockHourHeader, mockDateHeader, mockMinuteHeader);
+    const userTimezone = req.user?.timezone || 'Asia/Kolkata';
+    const timeInfo = getTimeInfo(userTimezone, mockHourHeader, mockDateHeader, mockMinuteHeader);
     const todayStr = timeInfo.dateStr;
 
-    // Fetch habits, today's completions, and today's proof submissions in parallel
+    // Fetch habits, today's completions, and today's proof submissions in parallel (lean for speed)
     const [habits, todayCompletions, todaySubmissions] = await Promise.all([
-      Habit.find(query).sort({ createdAt: -1 }),
+      Habit.find(query).sort({ createdAt: -1 }).lean(),
       HabitCompletion.find({
         user: req.user!._id,
         date: todayStr,
-      }).populate('proof'),
+      })
+        .populate('proof')
+        .lean(),
       ProofSubmission.find({
         user: req.user!._id,
         occurrenceDate: todayStr,
-      }).sort({ createdAt: -1 }),
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
     ]);
 
     const completionMap = new Map();
-    todayCompletions.forEach((c) => {
+    todayCompletions.forEach((c: any) => {
       completionMap.set(c.habit.toString(), c);
     });
 
     const submissionMap = new Map();
-    todaySubmissions.forEach((s) => {
+    todaySubmissions.forEach((s: any) => {
       if (!submissionMap.has(s.habit.toString())) {
         submissionMap.set(s.habit.toString(), s);
       }
     });
 
-    const enrichedHabits = habits.map((h) => {
+    const enrichedHabits = habits.map((h: any) => {
       const completion = completionMap.get(h._id.toString());
       const submission = submissionMap.get(h._id.toString());
       const evaluation = evaluateHabitStatus(timeInfo, submission, completion, h);
 
       return {
-        ...h.toObject(),
+        ...h,
         isCompletedToday: evaluation.status === 'approved',
         occurrenceStatus: evaluation.status,
         canSubmitProof: evaluation.canSubmitProof,
@@ -252,8 +258,10 @@ export const getCalendarData = async (req: AuthenticatedRequest, res: Response):
 
     const completions = await HabitCompletion.find({
       user: req.user!._id,
-      date: { $regex: `^${prefix}` },
-    }).populate('habit', 'name category');
+      date: { $gte: `${prefix}-01`, $lte: `${prefix}-31` },
+    })
+      .populate('habit', 'name category')
+      .lean();
 
     sendSuccess(res, 'Calendar completions retrieved', {
       year: currentYear,

@@ -21,9 +21,27 @@ export interface NativePushPayload {
   image?: string;
 }
 
+export const EXPECTED_FIREBASE_PROJECT_ID = 'goreflexa-app-7e376';
+
+export interface FirebaseConfigStatus {
+  isConfigured: boolean;
+  projectId: string | null;
+  expectedProjectId: string;
+  isProjectMatched: boolean;
+  status: 'matched' | 'project_mismatch' | 'unconfigured';
+  warning: string | null;
+}
+
+interface ParsedServiceAccount extends admin.ServiceAccount {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+}
+
 let firebaseApp: admin.app.App | null = null;
 let isConfigured = false;
 let configuredProjectId: string | null = null;
+let lastInitWarning: string | null = null;
 
 /**
  * Safely masks a token or sensitive identifier for diagnostic logging.
@@ -36,21 +54,102 @@ export const maskToken = (token?: string): string => {
   return `${clean.slice(0, 6)}...${clean.slice(-6)}`;
 };
 
-export const getFirebaseConfigStatus = (): {
-  isConfigured: boolean;
-  projectId: string | null;
-  expectedProjectId: string;
-  isProjectMatched: boolean;
-} => {
+/**
+ * Safely parses FIREBASE_SERVICE_ACCOUNT from raw JSON or Base64-encoded JSON
+ * without ever including raw credential content in error messages.
+ */
+export const parseServiceAccountCredentials = (raw: string): ParsedServiceAccount => {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT is empty.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    try {
+      const decoded = Buffer.from(trimmed, 'base64').toString('utf-8').trim();
+      parsed = JSON.parse(decoded);
+    } catch {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT is neither valid JSON nor valid Base64-encoded JSON.');
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT must decode to a JSON object.');
+  }
+
+  const record = parsed as Record<string, unknown>;
+  const projectId = typeof record.project_id === 'string' ? record.project_id.trim() : '';
+  const clientEmail = typeof record.client_email === 'string' ? record.client_email.trim() : '';
+  const privateKeyRaw = typeof record.private_key === 'string' ? record.private_key : '';
+
+  if (!projectId || !clientEmail || !privateKeyRaw.trim()) {
+    throw new Error(
+      'FIREBASE_SERVICE_ACCOUNT is missing one or more required fields (project_id, client_email, private_key).'
+    );
+  }
+
+  return {
+    ...(record as admin.ServiceAccount),
+    project_id: projectId,
+    client_email: clientEmail,
+    private_key: privateKeyRaw.replace(/\\n/g, '\n'),
+  };
+};
+
+/**
+ * Validates whether the initialized Firebase Admin project ID matches the
+ * Android app's expected Firebase project ID.
+ */
+export const validateFirebaseProjectMatch = (
+  actualProjectId: string | null,
+  expectedProjectId: string = EXPECTED_FIREBASE_PROJECT_ID
+): { isProjectMatched: boolean; warning: string | null } => {
+  const normalizedActual = actualProjectId ? actualProjectId.trim() : null;
+  if (normalizedActual === expectedProjectId) {
+    return { isProjectMatched: true, warning: null };
+  }
+  return {
+    isProjectMatched: false,
+    warning: `Firebase project mismatch: configured project_id "${normalizedActual || 'unknown'}" does not match expected Android Firebase project "${expectedProjectId}". Native Android FCM dispatch may fail until aligned.`,
+  };
+};
+
+const logProjectMismatchIfNeeded = (actualProjectId: string | null): void => {
+  const { isProjectMatched, warning } = validateFirebaseProjectMatch(actualProjectId);
+  if (!isProjectMatched && warning) {
+    console.warn(`[FirebaseAdmin] WARNING: ${warning}`);
+  }
+};
+
+export const getFirebaseConfigStatus = (): FirebaseConfigStatus => {
   if (!firebaseApp) {
     initFirebaseAdmin();
   }
-  const expected = 'goreflexa-app';
+
+  if (!isConfigured || !firebaseApp) {
+    return {
+      isConfigured: false,
+      projectId: configuredProjectId,
+      expectedProjectId: EXPECTED_FIREBASE_PROJECT_ID,
+      isProjectMatched: false,
+      status: 'unconfigured',
+      warning:
+        lastInitWarning ||
+        'Firebase Admin is not configured in the backend environment. Native Android FCM push delivery is inactive.',
+    };
+  }
+
+  const { isProjectMatched, warning } = validateFirebaseProjectMatch(configuredProjectId);
   return {
-    isConfigured,
+    isConfigured: true,
     projectId: configuredProjectId,
-    expectedProjectId: expected,
-    isProjectMatched: configuredProjectId === expected,
+    expectedProjectId: EXPECTED_FIREBASE_PROJECT_ID,
+    isProjectMatched,
+    status: isProjectMatched ? 'matched' : 'project_mismatch',
+    warning,
   };
 };
 
@@ -63,42 +162,36 @@ export const initFirebaseAdmin = (): admin.app.App | null => {
       const app = admin.apps[0];
       firebaseApp = app;
       isConfigured = true;
-      configuredProjectId = app.options.projectId || null;
+      lastInitWarning = null;
+      configuredProjectId = app.options.projectId ? app.options.projectId.trim() : null;
       console.log(`[FirebaseAdmin] Using existing initialized Firebase app (project: ${configuredProjectId || 'unknown'}).`);
+      logProjectMismatchIfNeeded(configuredProjectId);
       return firebaseApp;
     }
 
     // 2. Check for FIREBASE_SERVICE_ACCOUNT environment variable (JSON string or base64)
     const serviceAccountRaw = process.env.FIREBASE_SERVICE_ACCOUNT;
     if (serviceAccountRaw) {
-      let parsedCreds: any;
-      try {
-        parsedCreds = JSON.parse(serviceAccountRaw);
-      } catch {
-        const decoded = Buffer.from(serviceAccountRaw, 'base64').toString('utf-8');
-        parsedCreds = JSON.parse(decoded);
-      }
-
-      configuredProjectId = parsedCreds.project_id || null;
+      const parsedCreds = parseServiceAccountCredentials(serviceAccountRaw);
+      configuredProjectId = parsedCreds.project_id;
       const maskedEmail = parsedCreds.client_email ? `${parsedCreds.client_email.split('@')[0]}@...` : 'unknown';
 
       firebaseApp = admin.initializeApp({
         credential: admin.credential.cert(parsedCreds),
+        projectId: configuredProjectId,
       });
       isConfigured = true;
+      lastInitWarning = null;
 
       console.log(`[FirebaseAdmin] Initialized successfully with FIREBASE_SERVICE_ACCOUNT. Project: "${configuredProjectId}", Account: "${maskedEmail}".`);
-
-      if (configuredProjectId && configuredProjectId !== 'goreflexa-app') {
-        console.warn(`[FirebaseAdmin] WARNING: Firebase project ID "${configuredProjectId}" does not match Android app google-services.json project ID "goreflexa-app"! Push dispatch may fail.`);
-      }
+      logProjectMismatchIfNeeded(configuredProjectId);
 
       return firebaseApp;
     }
 
     // 3. Check for individual env vars: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, FIREBASE_PRIVATE_KEY
-    const projectId = process.env.FIREBASE_PROJECT_ID;
-    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+    const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
     const privateKey = process.env.FIREBASE_PRIVATE_KEY;
 
     if (projectId && clientEmail && privateKey) {
@@ -112,9 +205,12 @@ export const initFirebaseAdmin = (): admin.app.App | null => {
           clientEmail,
           privateKey: formattedKey,
         }),
+        projectId: configuredProjectId,
       });
       isConfigured = true;
+      lastInitWarning = null;
       console.log(`[FirebaseAdmin] Initialized successfully with individual credentials. Project: "${configuredProjectId}", Account: "${maskedEmail}".`);
+      logProjectMismatchIfNeeded(configuredProjectId);
       return firebaseApp;
     }
 
@@ -124,16 +220,21 @@ export const initFirebaseAdmin = (): admin.app.App | null => {
         credential: admin.credential.applicationDefault(),
       });
       isConfigured = true;
-      configuredProjectId = firebaseApp.options.projectId || null;
+      lastInitWarning = null;
+      configuredProjectId = firebaseApp.options.projectId ? firebaseApp.options.projectId.trim() : null;
       console.log(`[FirebaseAdmin] Initialized successfully with applicationDefault (project: ${configuredProjectId || 'unknown'}).`);
+      logProjectMismatchIfNeeded(configuredProjectId);
       return firebaseApp;
     }
 
+    lastInitWarning =
+      'No Firebase service account credentials detected in environment. Native Android FCM push delivery is inactive.';
     console.warn(
       '[FirebaseAdmin] CRITICAL WARNING: No Firebase service account credentials detected in environment. FIREBASE_SERVICE_ACCOUNT is unset in production. Real native Android FCM push delivery to physical devices is inactive.'
     );
   } catch (err: any) {
-    console.error('[FirebaseAdmin] Initialization failure:', err.message);
+    lastInitWarning = 'Firebase Admin initialization failed due to invalid credentials configuration.';
+    console.error('[FirebaseAdmin] Initialization failure:', err?.message || 'Unknown error');
   }
 
   return null;
@@ -186,9 +287,22 @@ export const sendNativePush = async (
       payload.data?.notificationType === 'missed_call' ||
       payload.data?.notificationType === 'call_cancelled';
 
+    const isHabitReminder =
+      payload.data?.notificationType === 'habit' ||
+      payload.data?.notificationType === 'habit_reminder' ||
+      payload.data?.notificationType === 'proof_approved' ||
+      payload.data?.notificationType === 'proof_rejected' ||
+      payload.data?.type === 'habit';
+
     const channelId =
       payload.channelId ||
-      (isAlarm ? 'goreflexa_alarms_v2' : 'goreflexa_messages_v2');
+      (isAlarm
+        ? 'goreflexa_alarms_v3'
+        : isMissedOrEndedCall
+        ? 'goreflexa_missed_calls_v2'
+        : isHabitReminder
+        ? 'goreflexa_reminders_v2'
+        : 'goreflexa_messages_v2');
 
     // Format all data fields as strings for FCM compliance
     const stringifiedData: { [key: string]: string } = {};
@@ -211,30 +325,56 @@ export const sendNativePush = async (
         ? `alarm-${payload.data.alarmId}`
         : payload.data?.conversationId || payload.data?.callId || undefined;
 
-    // For incoming calls, send a high-priority data-only FCM message so Android's
-    // GoReflexaFirebaseMessagingService ALWAYS executes onMessageReceived() in foreground,
-    // background, locked, and swiped-away states (playing the user's selected ringtone,
-    // attaching Accept/Decline actions, and preventing OS duplicate notifications).
-    const message: admin.messaging.MulticastMessage = isCall
-      ? {
-          tokens: uniqueTokens,
-          data: {
-            ...stringifiedData,
-            title: payload.title,
-            body: payload.body,
-            channelId,
-            tag: resolvedTag || 'goreflexa-call',
-            fullScreenIntent: 'true',
-            actions: 'answer,reject',
-            sound: payload.sound || stringifiedData.ringtoneId || 'reflexa_pulse',
-          },
-          android: {
-            priority: 'high',
-            ttl: 45_000,
-            collapseKey: resolvedTag,
-          },
-        }
-      : {
+    const isCallCancelled =
+      payload.data?.notificationType === 'call_cancelled' ||
+      payload.data?.type === 'call_cancelled';
+
+    // For incoming calls, call cancellations, AND habit alarms, send a high-priority data-only FCM
+    // message so Android's GoReflexaFirebaseMessagingService ALWAYS executes onMessageReceived()
+    // in foreground, background, locked, and swiped-away states (playing/stopping the configured
+    // ringtone or alarm sound immediately via RingtonePlayerManager, showing Accept/Decline or
+    // Snooze/Dismiss + lock-screen UI, and preventing OS duplicate notifications).
+    const message: admin.messaging.MulticastMessage =
+      isCall || isCallCancelled || isAlarm
+        ? {
+            tokens: uniqueTokens,
+            data: {
+              ...stringifiedData,
+              title: payload.title,
+              body: payload.body,
+              channelId,
+              tag: resolvedTag || (isAlarm ? 'goreflexa-alarm' : 'goreflexa-call'),
+              ...(isCall
+                ? {
+                    fullScreenIntent: 'true',
+                    actions: 'answer,reject',
+                    sound: payload.sound || stringifiedData.ringtoneId || 'reflexa_pulse',
+                  }
+                : {}),
+              ...(isAlarm
+                ? {
+                    fullScreenIntent: 'true',
+                    actions: 'snooze,dismiss',
+                    alarmSound:
+                      stringifiedData.alarmSound ||
+                      payload.sound ||
+                      stringifiedData.sound ||
+                      'morning_horizon',
+                    sound:
+                      stringifiedData.alarmSound ||
+                      payload.sound ||
+                      stringifiedData.sound ||
+                      'morning_horizon',
+                  }
+                : {}),
+            },
+            android: {
+              priority: 'high',
+              ttl: isAlarm ? 300_000 : 45_000,
+              collapseKey: isCallCancelled && resolvedTag ? `cancel-${resolvedTag}` : resolvedTag,
+            },
+          }
+        : {
           tokens: uniqueTokens,
           notification: {
             title: payload.title,
@@ -246,23 +386,21 @@ export const sendNativePush = async (
             title: payload.title,
             body: payload.body,
             channelId,
-            ...(isAlarm ? { actions: 'snooze,dismiss', alarmSound: payload.sound || 'morning_horizon' } : {}),
           },
           android: {
             priority: 'high',
-            ttl: isAlarm ? 300_000 : 3600_000,
-            collapseKey: resolvedTag,
+            ttl: 3600_000,
+            collapseKey: isMissedOrEndedCall && resolvedTag ? `missed-${resolvedTag}` : resolvedTag,
             notification: {
               channelId,
-              sound: isAlarm ? `tone_${payload.sound || 'morning_horizon'}` : 'default',
-              defaultSound: !isAlarm,
+              sound: 'default',
+              defaultSound: true,
               defaultVibrateTimings: true,
-              priority: isAlarm ? 'max' : 'high',
+              priority: 'high',
               visibility: 'public',
-              icon: 'ic_launcher',
+              icon: 'ic_stat_goreflexa',
               color: '#A63D46',
               tag: resolvedTag,
-              clickAction: isAlarm ? 'GOREFLEXA_HABIT_ALARM' : 'GOREFLEXA_OPEN_CHAT',
             },
           },
         };

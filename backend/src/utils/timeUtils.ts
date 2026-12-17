@@ -599,3 +599,199 @@ export function evaluateHabitStatus(
     windowHours: 'Expired at Midnight',
   };
 }
+
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+export function normalizeTimezone(timezone?: string): string {
+  const candidate = typeof timezone === 'string' && timezone.trim().length > 0
+    ? timezone.trim()
+    : 'Asia/Kolkata';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
+    return candidate;
+  } catch {
+    return 'Asia/Kolkata';
+  }
+}
+
+export function getZonedDateTimeParts(
+  date: Date,
+  timezone: string = 'Asia/Kolkata'
+): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  dateStr: string;
+  timeStr: string;
+  weekdayShort: string;
+  timezone: string;
+} {
+  const tz = normalizeTimezone(timezone);
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(date);
+  const getPart = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+
+  const year = parseInt(getPart('year'), 10);
+  const month = parseInt(getPart('month'), 10);
+  const day = parseInt(getPart('day'), 10);
+  const hour = parseInt(getPart('hour'), 10) % 24;
+  const minute = parseInt(getPart('minute'), 10);
+  const second = parseInt(getPart('second'), 10);
+  const weekdayShort = getPart('weekday').slice(0, 3);
+
+  const mm = String(month).padStart(2, '0');
+  const dd = String(day).padStart(2, '0');
+  const hh = String(hour).padStart(2, '0');
+  const min = String(minute).padStart(2, '0');
+
+  return {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    second,
+    dateStr: `${year}-${mm}-${dd}`,
+    timeStr: `${hh}:${min}`,
+    weekdayShort,
+    timezone: tz,
+  };
+}
+
+/**
+ * Resolves a wall-clock date & time (YYYY-MM-DD HH:mm) in a specific IANA timezone
+ * into the exact UTC Date instant, safely handling DST transitions.
+ */
+export function resolveZonedDateTime(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timezone: string = 'Asia/Kolkata'
+): Date {
+  const tz = normalizeTimezone(timezone);
+  const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let utcMs = targetAsUtc;
+
+  for (let pass = 0; pass < 3; pass++) {
+    const zoned = getZonedDateTimeParts(new Date(utcMs), tz);
+    const zonedAsUtc = Date.UTC(
+      zoned.year,
+      zoned.month - 1,
+      zoned.day,
+      zoned.hour,
+      zoned.minute,
+      zoned.second,
+      0
+    );
+    const diffMs = targetAsUtc - zonedAsUtc;
+    if (diffMs === 0) break;
+    utcMs += diffMs;
+  }
+
+  return new Date(utcMs);
+}
+
+/**
+ * Timezone- and DST-safe next alarm occurrence calculator.
+ * Always evaluates wall-clock HH:mm and weekday repeat rules in the user's IANA timezone
+ * instead of the server host timezone (e.g. UTC on serverless).
+ */
+export function computeZonedNextOccurrence(options: {
+  dateStr?: string;
+  timeStr: string;
+  repeatDays?: string[];
+  timezone?: string;
+  now?: Date;
+  minFutureMs?: number;
+}): {
+  scheduledAt: Date;
+  dateStr: string;
+  timeStr: string;
+  timezone: string;
+} {
+  const tz = normalizeTimezone(options.timezone);
+  const [hoursStr, minsStr] = (options.timeStr || '08:00').split(':');
+  const hour = Math.min(23, Math.max(0, parseInt(hoursStr, 10) || 0));
+  const minute = Math.min(59, Math.max(0, parseInt(minsStr, 10) || 0));
+  const normalizedTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+  const cleanRepeat = (options.repeatDays || [])
+    .map((d) => String(d).trim().slice(0, 3).toLowerCase())
+    .filter((d) => SHORT_WEEKDAYS.some((w) => w.toLowerCase() === d));
+
+  const now = options.now || new Date();
+  const minThresholdMs = options.minFutureMs !== undefined ? options.minFutureMs : now.getTime();
+
+  // Explicit one-shot date
+  if (
+    cleanRepeat.length === 0 &&
+    options.dateStr &&
+    /^\d{4}-\d{2}-\d{2}$/.test(options.dateStr.trim())
+  ) {
+    const [y, m, d] = options.dateStr.trim().split('-').map((n) => parseInt(n, 10));
+    const scheduledAt = resolveZonedDateTime(y, m, d, hour, minute, tz);
+    return {
+      scheduledAt,
+      dateStr: options.dateStr.trim(),
+      timeStr: normalizedTime,
+      timezone: tz,
+    };
+  }
+
+  // Evaluate civil calendar days starting from minThresholdMs in user's timezone
+  const startParts = getZonedDateTimeParts(new Date(minThresholdMs), tz);
+  for (let offset = 0; offset <= 8; offset++) {
+    const civilNoon = new Date(
+      Date.UTC(startParts.year, startParts.month - 1, startParts.day + offset, 12, 0, 0, 0)
+    );
+    const cy = civilNoon.getUTCFullYear();
+    const cm = civilNoon.getUTCMonth() + 1;
+    const cd = civilNoon.getUTCDate();
+    const dayShort = SHORT_WEEKDAYS[civilNoon.getUTCDay()].toLowerCase();
+
+    if (cleanRepeat.length > 0 && !cleanRepeat.includes(dayShort)) {
+      continue;
+    }
+
+    const candidate = resolveZonedDateTime(cy, cm, cd, hour, minute, tz);
+    if (candidate.getTime() > minThresholdMs) {
+      const mm = String(cm).padStart(2, '0');
+      const dd = String(cd).padStart(2, '0');
+      return {
+        scheduledAt: candidate,
+        dateStr: `${cy}-${mm}-${dd}`,
+        timeStr: normalizedTime,
+        timezone: tz,
+      };
+    }
+  }
+
+  // Guaranteed fallback: tomorrow at requested wall-clock time in tz
+  const tomorrowNoon = new Date(
+    Date.UTC(startParts.year, startParts.month - 1, startParts.day + 1, 12, 0, 0, 0)
+  );
+  const ty = tomorrowNoon.getUTCFullYear();
+  const tm = tomorrowNoon.getUTCMonth() + 1;
+  const td = tomorrowNoon.getUTCDate();
+  return {
+    scheduledAt: resolveZonedDateTime(ty, tm, td, hour, minute, tz),
+    dateStr: `${ty}-${String(tm).padStart(2, '0')}-${String(td).padStart(2, '0')}`,
+    timeStr: normalizedTime,
+    timezone: tz,
+  };
+}

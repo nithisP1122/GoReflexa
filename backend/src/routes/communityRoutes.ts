@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/authMiddleware';
-import { requireSubscription } from '../middleware/subscriptionMiddleware';
 import { upload } from '../config/multer';
 import {
   createCommunity,
@@ -38,8 +37,9 @@ import {
 
 const router = Router();
 
-// All Huddle (Community) routes require authentication & friends-only enforcement
-router.use(authenticate, requireSubscription);
+// Existing huddle participation and invitations from existing accepted connections remain available to authenticated users.
+// Every huddle handler enforces strict membership and accepted-friendship authorization.
+router.use(authenticate);
 
 // Exact 8-digit Huddle code search (requires accepted friendship with creator)
 router.get('/search-by-code', searchCommunityByCode);

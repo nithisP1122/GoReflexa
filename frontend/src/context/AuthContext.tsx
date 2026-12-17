@@ -5,7 +5,6 @@ import { User } from '../types';
 import { authService } from '../services/authService';
 import { useRouter } from 'next/navigation';
 import { initNativePush, unregisterNativePush, isNativePushSupported } from '../utils/nativeNotifications';
-import { isDeveloperUser } from '../utils/roleUtils';
 
 interface AuthContextType {
   user: User | null;
@@ -50,15 +49,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       try {
         setToken(savedToken);
         const parsed = JSON.parse(savedUser);
-        
-        // Instant Developer Testing Mode Detection
-        if (isDeveloperUser(parsed) && (parsed.role !== 'developer' || parsed.subscriptionStatus !== 'active')) {
-          parsed.role = 'developer';
-          parsed.subscriptionStatus = 'active';
-          parsed.isBypassed = true;
-          localStorage.setItem('user', JSON.stringify(parsed));
-        }
-
         setUser(parsed);
         if (parsed.avatarPreference) {
           localStorage.setItem('goreflexa_avatar_preference', parsed.avatarPreference);

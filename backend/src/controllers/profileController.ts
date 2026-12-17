@@ -10,6 +10,7 @@ import { Habit } from '../models/Habit';
 import { UserAchievement } from '../models/UserAchievement';
 import { realtimeEngine } from '../utils/realtimeEngine';
 import { sendSuccess, sendError } from '../utils/responseHandler';
+import { evaluateAccountActivation } from '../config/developerBypass';
 import { uploadBufferToStorage } from '../utils/cloudStorage';
 
 // Helper to compute social stats (Instagram-style statistics: Posts, Followers, Following)
@@ -66,17 +67,11 @@ export const getMyProfile = async (req: AuthenticatedRequest, res: Response): Pr
     }
 
     const stats = await getSocialStats(userId);
-    const hasActiveSubscription =
-      user.subscriptionStatus === 'active' &&
-      (!user.subscriptionEndDate || new Date(user.subscriptionEndDate).getTime() > Date.now());
-    const effectiveSubscriptionStatus: 'active' | 'expired' | 'unpaid' = hasActiveSubscription
-      ? 'active'
-      : user.subscriptionStatus === 'expired' ||
-        (user.subscriptionStatus === 'active' &&
-          user.subscriptionEndDate &&
-          new Date(user.subscriptionEndDate).getTime() <= Date.now())
-      ? 'expired'
-      : 'unpaid';
+    const activation = evaluateAccountActivation(user);
+    if (activation.isExpired && user.subscriptionStatus !== 'expired') {
+      user.subscriptionStatus = 'expired';
+      await User.findByIdAndUpdate(user._id, { $set: { subscriptionStatus: 'expired' } }).catch(() => {});
+    }
 
     sendSuccess(res, 'Profile retrieved', {
       user: {
@@ -105,9 +100,11 @@ export const getMyProfile = async (req: AuthenticatedRequest, res: Response): Pr
         level: user.level,
         honorPoints: user.honorPoints,
         hpPoints: user.hpPoints ?? user.honorPoints ?? 0,
-        subscriptionStatus: effectiveSubscriptionStatus,
+        accountStatus: activation.accountStatus,
+        isActivated: activation.isActivated,
+        subscriptionStatus: activation.effectiveSubscriptionStatus,
         subscriptionEndDate: user.subscriptionEndDate || null,
-        isSubscriptionActive: hasActiveSubscription,
+        isSubscriptionActive: activation.isActivated,
         createdAt: user.createdAt,
       },
       stats,
@@ -188,8 +185,13 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
     // Strict messaging permission: ONLY accepted friends can message (and neither blocked)
     const canMessage = !isSelf && !isTargetBlockedByViewer && friendshipStatus === 'friends';
 
+    // Target account must have a backend-verified Activated status to accept new friend requests
+    const targetActivation = evaluateAccountActivation(targetUser);
     const canSendFriendRequest =
-      !isSelf && friendshipStatus === 'none' && !isTargetBlockedByViewer;
+      !isSelf &&
+      friendshipStatus === 'none' &&
+      !isTargetBlockedByViewer &&
+      targetActivation.isActivated;
 
     // Strict private/friends-only profile rule (Public profiles removed):
     // Only self and accepted friends can view full profile details.
@@ -256,7 +258,7 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
 
     const profileData: any = {
       _id: targetUser._id,
-      displayId: targetUser.displayId,
+      ...(isSelf ? { displayId: targetUser.displayId } : {}),
       name: targetUser.name,
       username: targetUser.username,
       avatar: targetUser.avatar,
@@ -313,6 +315,53 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
     sendSuccess(res, 'Profile retrieved', { profile: profileData });
   } catch (error: any) {
     sendError(res, error.message || 'Error fetching user profile', 500);
+  }
+};
+
+// GET /api/profile/check-username?username=... - Check username format & availability
+export const checkUsernameAvailability = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!._id;
+    const raw = typeof req.query.username === 'string' ? req.query.username : '';
+    const cleanUsername = raw.toLowerCase().trim();
+
+    if (!cleanUsername) {
+      sendSuccess(res, 'Username checked', {
+        available: false,
+        normalized: '',
+        reason: 'Username is required',
+      });
+      return;
+    }
+
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
+      sendSuccess(res, 'Username checked', {
+        available: false,
+        normalized: cleanUsername,
+        reason: 'Username must be 3-30 characters (letters, numbers, underscores)',
+      });
+      return;
+    }
+
+    const currentUser = await User.findById(userId).select('username');
+    if (currentUser && currentUser.username.toLowerCase() === cleanUsername) {
+      sendSuccess(res, 'Username checked', {
+        available: true,
+        isCurrent: true,
+        normalized: cleanUsername,
+      });
+      return;
+    }
+
+    const existing = await User.findOne({ username: cleanUsername }).select('_id');
+    sendSuccess(res, 'Username checked', {
+      available: !existing,
+      isCurrent: false,
+      normalized: cleanUsername,
+      reason: existing ? 'Username is already taken' : undefined,
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Error checking username', 500);
   }
 };
 

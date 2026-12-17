@@ -11,13 +11,14 @@ import { KeyRound, ArrowRight, ArrowLeft, ShieldCheck } from 'lucide-react';
 function VerifyOtpContent() {
   const searchParams = useSearchParams();
   const initialEmail = searchParams.get('email') || '';
+  const initialCooldown = Math.max(0, Math.min(300, Number(searchParams.get('cooldown') || 60) || 60));
   const mode = searchParams.get('mode') === 'register' ? 'register' : 'reset';
 
   const [email, setEmail] = useState(initialEmail);
   const [otp, setOtp] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resending, setResending] = useState(false);
-  const [cooldown, setCooldown] = useState(60);
+  const [cooldown, setCooldown] = useState(initialCooldown);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
@@ -60,11 +61,22 @@ function VerifyOtpContent() {
           setError(res.message || 'Verification failed');
         }
       } else {
-        const res = await authService.verifyOtp(email.trim().toLowerCase(), otp);
+        const cleanEmail = email.trim().toLowerCase();
+        const res = await authService.verifyOtp(cleanEmail, otp);
         if (res.success) {
-          router.push(
-            `/change-password?email=${encodeURIComponent(email.trim().toLowerCase())}&otp=${encodeURIComponent(otp)}`
-          );
+          const resetToken = res.data?.resetToken || '';
+          try {
+            sessionStorage.setItem(
+              'goreflexa_pwd_reset_session',
+              JSON.stringify({
+                email: cleanEmail,
+                resetToken,
+                verifiedAt: Date.now(),
+              })
+            );
+          } catch {}
+          setOtp('');
+          router.push(`/change-password?email=${encodeURIComponent(cleanEmail)}`);
         } else {
           setError(res.message || 'Verification failed');
         }
@@ -82,14 +94,19 @@ function VerifyOtpContent() {
       setResending(true);
       setError(null);
       setInfoMessage(null);
+      let res: any;
       if (mode === 'register') {
-        await authService.resendVerificationOtp(email.trim().toLowerCase());
+        res = await authService.resendVerificationOtp(email.trim().toLowerCase());
       } else {
-        await authService.forgotPassword(email.trim().toLowerCase());
+        res = await authService.forgotPassword(email.trim().toLowerCase());
       }
       setInfoMessage('A fresh 6-digit verification OTP has been sent to your email.');
-      setCooldown(60);
+      setCooldown(Number(res?.data?.resendCooldownSeconds || 60));
     } catch (err: any) {
+      const retrySec = Number(err.response?.data?.retryAfterSeconds || 0);
+      if (retrySec > 0) {
+        setCooldown(retrySec);
+      }
       setError(err.response?.data?.message || 'Failed to resend code. Please wait and try again.');
     } finally {
       setResending(false);

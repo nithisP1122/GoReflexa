@@ -87,6 +87,7 @@ const GroupCallSchema = new Schema<IGroupCall>(
 );
 
 GroupCallSchema.index({ status: 1, invitedUsers: 1, updatedAt: -1 });
+GroupCallSchema.index({ status: 1, invitedUsers: 1, createdAt: -1 });
 
 export const GroupCall: Model<IGroupCall> =
   mongoose.models.GroupCall || mongoose.model<IGroupCall>('GroupCall', GroupCallSchema);

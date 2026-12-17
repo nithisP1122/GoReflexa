@@ -95,6 +95,8 @@ const ProofSubmissionSchema = new Schema<IProofSubmission>(
 
 ProofSubmissionSchema.index({ user: 1, createdAt: -1 });
 ProofSubmissionSchema.index({ status: 1, createdAt: -1 });
+ProofSubmissionSchema.index({ user: 1, occurrenceDate: 1, createdAt: -1 });
+ProofSubmissionSchema.index({ habit: 1, occurrenceDate: 1, status: 1 });
 
 export const ProofSubmission: Model<IProofSubmission> =
   mongoose.models.ProofSubmission || mongoose.model<IProofSubmission>('ProofSubmission', ProofSubmissionSchema);

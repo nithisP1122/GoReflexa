@@ -33,7 +33,7 @@ const faqs: FAQItem[] = [
       'Yes! Through the Friends and Squads portal, you can search registered users by name, username, or unique user ID, send friend requests, form squads, and compare discipline streaks on leaderboards.',
   },
   {
-    question: 'Can I register and test the platform without making a payment?',
+    question: 'Can I register and explore the platform without making a payment?',
     answer:
       'Yes! Registration is completely free without requiring any payment. You can create your account, configure your profile, set up habits, and explore the application directly.',
   },

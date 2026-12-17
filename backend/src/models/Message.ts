@@ -13,6 +13,7 @@ export interface IMessage extends Document {
   text: string;
   mediaUrl?: string;
   mediaType?: 'image' | 'video' | 'file' | 'none';
+  clientMessageId?: string;
   replyTo?: mongoose.Types.ObjectId | null;
   reactions: IMessageReaction[];
   deletedFor: mongoose.Types.ObjectId[];
@@ -57,6 +58,11 @@ const MessageSchema = new Schema<IMessage>(
       type: String,
       enum: ['image', 'video', 'file', 'none'],
       default: 'none',
+    },
+    clientMessageId: {
+      type: String,
+      default: '',
+      trim: true,
     },
     replyTo: {
       type: Schema.Types.ObjectId,

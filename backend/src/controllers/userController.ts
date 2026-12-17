@@ -23,10 +23,12 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
     const sevenDaysAgoStr = sevenDaysAgo.toISOString().split('T')[0];
     const currentMonthPrefix = todayStr.substring(0, 7); // e.g. "2026-11"
 
-    // Execute all independent database queries in parallel for high performance
+    const currentMonthStart = `${currentMonthPrefix}-01`;
+    const currentMonthEnd = `${currentMonthPrefix}-31`;
+
+    // Execute all independent database queries in parallel with lean projections & index-backed ranges
     const [
       totalHabits,
-      todayCompletions,
       weeklyCompletions,
       monthlyCompletionsCount,
       recentCompletions,
@@ -34,14 +36,15 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
       earnedAchievementsCount,
     ] = await Promise.all([
       Habit.countDocuments({ user: userId, isArchived: false }),
-      HabitCompletion.find({ user: userId, date: todayStr }).lean(),
       HabitCompletion.find({
         user: userId,
         date: { $gte: sevenDaysAgoStr, $lte: todayStr },
-      }).lean(),
+      })
+        .select('date')
+        .lean(),
       HabitCompletion.countDocuments({
         user: userId,
-        date: { $regex: `^${currentMonthPrefix}` },
+        date: { $gte: currentMonthStart, $lte: currentMonthEnd },
       }),
       HabitCompletion.find({ user: userId })
         .populate('habit', 'name category')
@@ -53,7 +56,12 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
       UserAchievement.countDocuments({ user: userId }),
     ]);
 
-    const completedTodayCount = todayCompletions.length;
+    const weeklyDateCountMap = new Map<string, number>();
+    for (const c of weeklyCompletions as Array<{ date: string }>) {
+      weeklyDateCountMap.set(c.date, (weeklyDateCountMap.get(c.date) || 0) + 1);
+    }
+
+    const completedTodayCount = weeklyDateCountMap.get(todayStr) || 0;
     const pendingTodayCount = Math.max(0, totalHabits - completedTodayCount);
     const todayProgressPercent = totalHabits > 0 ? Math.round((completedTodayCount / totalHabits) * 100) : 0;
 
@@ -63,11 +71,10 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
       const d = new Date();
       d.setDate(d.getDate() - i);
       const dStr = d.toISOString().split('T')[0];
-      const count = weeklyCompletions.filter((c: any) => c.date === dStr).length;
       last7DaysData.push({
         date: dStr,
         dayName: d.toLocaleDateString('en-US', { weekday: 'short' }),
-        completed: count,
+        completed: weeklyDateCountMap.get(dStr) || 0,
       });
     }
 

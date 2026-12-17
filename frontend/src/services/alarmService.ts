@@ -5,11 +5,15 @@ export interface AlarmItem {
   userId: string;
   title: string;
   note?: string;
+  date?: string;
+  time?: string;
   scheduledAt: string; // ISO date string
   timezone?: string;
   repeatDays: string[];
   isEnabled: boolean;
   sound: string;
+  customSoundUri?: string;
+  customSoundName?: string;
   volume?: number;
   vibrate?: boolean;
   lastTriggeredAt?: string;
@@ -20,11 +24,15 @@ export interface AlarmItem {
 export interface CreateAlarmPayload {
   title: string;
   note?: string;
+  date?: string;
+  time?: string;
   scheduledAt: string;
   timezone?: string;
   repeatDays?: string[];
   isEnabled?: boolean;
   sound?: string;
+  customSoundUri?: string;
+  customSoundName?: string;
   volume?: number;
   vibrate?: boolean;
 }

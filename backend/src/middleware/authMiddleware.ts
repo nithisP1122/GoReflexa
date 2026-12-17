@@ -3,10 +3,45 @@ import jwt from 'jsonwebtoken';
 import { User, IUser } from '../models/User';
 import { sendError } from '../utils/responseHandler';
 import { isDeveloper, isSuperAdmin } from '../utils/roleUtils';
+import { getJwtSecret, JwtConfigurationError } from '../config/jwtConfig';
 
 export interface AuthenticatedRequest extends Request {
   user?: IUser;
 }
+
+// Throttle lastActiveAt writes to at most once every 2 minutes per user.
+// Preserves the 5-minute online window (profileController) and 30-minute active-session metric (adminController)
+// while eliminating per-request MongoDB write amplification.
+export const LAST_ACTIVE_THROTTLE_MS = 2 * 60 * 1000;
+const MAX_LOCAL_ACTIVITY_CACHE_SIZE = 10000;
+const localLastActiveTouch = new Map<string, number>();
+
+const shouldTouchLastActive = (userIdStr: string, dbLastActiveAt?: Date | string | null): boolean => {
+  const now = Date.now();
+  const lastDbMs = dbLastActiveAt ? new Date(dbLastActiveAt).getTime() : 0;
+  if (lastDbMs > 0 && now - lastDbMs < LAST_ACTIVE_THROTTLE_MS) {
+    return false;
+  }
+
+  const lastLocalMs = localLastActiveTouch.get(userIdStr) || 0;
+  if (lastLocalMs > 0 && now - lastLocalMs < LAST_ACTIVE_THROTTLE_MS) {
+    return false;
+  }
+
+  // Keep local burst-guard cache bounded
+  if (localLastActiveTouch.size >= MAX_LOCAL_ACTIVITY_CACHE_SIZE) {
+    for (const [key, ts] of localLastActiveTouch.entries()) {
+      if (now - ts >= LAST_ACTIVE_THROTTLE_MS) {
+        localLastActiveTouch.delete(key);
+      }
+    }
+    if (localLastActiveTouch.size >= MAX_LOCAL_ACTIVITY_CACHE_SIZE) {
+      localLastActiveTouch.clear();
+    }
+  }
+  localLastActiveTouch.set(userIdStr, now);
+  return true;
+};
 
 export const authenticate = async (
   req: AuthenticatedRequest,
@@ -27,7 +62,7 @@ export const authenticate = async (
       return;
     }
 
-    const secret = process.env.JWT_SECRET || 'goreflexa_super_secret_jwt_key_2026_xyz123!';
+    const secret = getJwtSecret();
     const decoded = jwt.verify(token, secret) as { id: string; role: string };
 
     const user = await User.findById(decoded.id).select('+role');
@@ -52,10 +87,33 @@ export const authenticate = async (
     }
 
     req.user = user;
-    // Track active user session timestamp
-    User.findByIdAndUpdate(user._id, { $set: { lastActiveAt: new Date() } }).exec();
+
+    // Throttled & race-safe lastActiveAt update (cross-instance safe via conditional DB filter)
+    const userIdStr = user._id.toString();
+    if (shouldTouchLastActive(userIdStr, user.lastActiveAt)) {
+      const now = new Date();
+      const staleBefore = new Date(now.getTime() - LAST_ACTIVE_THROTTLE_MS);
+      User.updateOne(
+        {
+          _id: user._id,
+          $or: [{ lastActiveAt: null }, { lastActiveAt: { $exists: false } }, { lastActiveAt: { $lt: staleBefore } }],
+        },
+        { $set: { lastActiveAt: now } }
+      )
+        .exec()
+        .catch(() => {});
+    }
+
     next();
   } catch (error: any) {
+    if (error instanceof JwtConfigurationError) {
+      res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
     if (error.name === 'TokenExpiredError') {
       sendError(res, 'Token has expired. Please sign in again.', 401);
       return;

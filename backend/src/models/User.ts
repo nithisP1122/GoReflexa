@@ -138,12 +138,15 @@ export interface IUser extends Document {
   isActive: boolean;
   lastActiveAt?: Date;
   subscriptionStatus: 'unpaid' | 'active' | 'expired';
+  subscriptionProvider?: 'razorpay' | 'google_play' | null;
   subscriptionPlan: string;
   subscriptionPrice: number;
   subscriptionCurrency: string;
   subscriptionStartDate?: Date | null;
   subscriptionEndDate?: Date | null;
   subscriptionOrderId?: string | null;
+  googlePlayPurchaseToken?: string | null;
+  googlePlayProductId?: string | null;
   introductoryOfferUsed?: boolean;
   introductoryEndDate?: Date | null;
   nextBillingAmount?: number;
@@ -152,6 +155,7 @@ export interface IUser extends Document {
   renewalMethod?: 'manual' | 'auto';
   resetPasswordOtp?: string;
   resetPasswordOtpExpires?: Date;
+  resetPasswordToken?: string;
   resetOtpVerified?: boolean;
   resetOtpVerifiedUntil?: Date;
   isEmailVerified?: boolean;
@@ -418,6 +422,20 @@ const UserSchema = new Schema<IUser>(
       type: String,
       default: null,
     },
+    subscriptionProvider: {
+      type: String,
+      enum: ['razorpay', 'google_play', null],
+      default: null,
+    },
+    googlePlayPurchaseToken: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    googlePlayProductId: {
+      type: String,
+      default: null,
+    },
     introductoryOfferUsed: {
       type: Boolean,
       default: false,
@@ -449,6 +467,10 @@ const UserSchema = new Schema<IUser>(
     },
     resetPasswordOtpExpires: {
       type: Date,
+      select: false,
+    },
+    resetPasswordToken: {
+      type: String,
       select: false,
     },
     resetOtpVerified: {
@@ -527,5 +549,8 @@ UserSchema.methods.comparePassword = async function (candidatePassword: string):
   }
   return bcrypt.compare(candidatePassword, this.password);
 };
+
+UserSchema.index({ 'privacySettings.blockedUsers': 1 });
+UserSchema.index({ isActive: 1, lastActiveAt: -1 });
 
 export const User: Model<IUser> = mongoose.models.User || mongoose.model<IUser>('User', UserSchema);

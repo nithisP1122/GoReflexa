@@ -4,6 +4,11 @@ import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { Alarm } from '../models/Alarm';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
+import {
+  computeZonedNextOccurrence,
+  getZonedDateTimeParts,
+  normalizeTimezone,
+} from '../utils/timeUtils';
 
 const VALID_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const VALID_SOUNDS = [
@@ -24,34 +29,33 @@ const VALID_SOUNDS = [
   'classic',
 ];
 
-const computeNextOccurrence = (dateStr: string | undefined, timeStr: string, repeatDays: string[]): Date => {
-  const [hoursStr, minsStr] = (timeStr || '08:00').split(':');
-  const hours = Math.min(23, Math.max(0, parseInt(hoursStr, 10) || 0));
-  const minutes = Math.min(59, Math.max(0, parseInt(minsStr, 10) || 0));
+const sanitizeCustomSoundUri = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // Accept Android SAF content:// or file:// URIs only (reject javascript: or arbitrary schemes)
+  if (!/^(content|file):\/\/[^\s]{3,1000}$/i.test(trimmed)) return '';
+  return trimmed.slice(0, 1024);
+};
 
-  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
-    return new Date(y, m - 1, d, hours, minutes, 0, 0);
-  }
+const sanitizeCustomSoundName = (raw: unknown): string => {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 200);
+};
 
-  const now = new Date();
-  const candidate = new Date(now);
-  candidate.setHours(hours, minutes, 0, 0);
-
-  if (repeatDays.length > 0) {
-    for (let offset = 0; offset < 8; offset++) {
-      const check = new Date(candidate.getTime() + offset * 24 * 60 * 60 * 1000);
-      const dayLabel = VALID_DAYS[check.getDay()];
-      if (repeatDays.includes(dayLabel) && check.getTime() > now.getTime()) {
-        return check;
-      }
-    }
-  }
-
-  if (candidate.getTime() <= now.getTime()) {
-    candidate.setDate(candidate.getDate() + 1);
-  }
-  return candidate;
+const computeNextOccurrence = (
+  dateStr: string | undefined,
+  timeStr: string,
+  repeatDays: string[],
+  timezone: string = 'Asia/Kolkata'
+): { scheduledAt: Date; dateStr: string } => {
+  const result = computeZonedNextOccurrence({
+    dateStr,
+    timeStr,
+    repeatDays,
+    timezone,
+  });
+  return { scheduledAt: result.scheduledAt, dateStr: result.dateStr };
 };
 
 // GET /api/alarms - List current user's alarms
@@ -79,13 +83,16 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       repeatDays = [],
       isEnabled = true,
       sound = 'morning_horizon',
+      customSoundUri = '',
+      customSoundName = '',
       volume = 1.0,
       vibrate = true,
     } = req.body;
-    const cleanTimezone =
+    const cleanTimezone = normalizeTimezone(
       typeof timezone === 'string' && timezone.trim().length > 0
         ? timezone.trim()
-        : (req.user as any)?.timezone || 'Asia/Kolkata';
+        : (req.user as any)?.timezone || 'Asia/Kolkata'
+    );
 
     if (!title || !String(title).trim()) {
       sendError(res, 'Alarm title is required', 400);
@@ -97,6 +104,8 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       : [];
 
     const cleanSound = VALID_SOUNDS.includes(sound) ? sound : 'morning_horizon';
+    const cleanCustomSoundUri = sanitizeCustomSoundUri(customSoundUri);
+    const cleanCustomSoundName = cleanCustomSoundUri ? sanitizeCustomSoundName(customSoundName) : '';
     const cleanVolume = typeof volume === 'number' && !Number.isNaN(volume) ? Math.max(0.1, Math.min(1, volume)) : 1.0;
     const cleanVibrate = vibrate !== false;
 
@@ -105,10 +114,10 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
     let normalizedDate = date ? String(date).trim() : '';
 
     if (!normalizedTime && hasValidScheduledAt) {
-      const dt = new Date(scheduledAt);
-      normalizedTime = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      const zonedParts = getZonedDateTimeParts(new Date(scheduledAt), cleanTimezone);
+      normalizedTime = zonedParts.timeStr;
       if (!normalizedDate) {
-        normalizedDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        normalizedDate = zonedParts.dateStr;
       }
     }
 
@@ -120,8 +129,15 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
     let finalScheduledAt: Date;
     if (hasValidScheduledAt) {
       finalScheduledAt = new Date(scheduledAt);
+      if (!normalizedDate) {
+        normalizedDate = getZonedDateTimeParts(finalScheduledAt, cleanTimezone).dateStr;
+      }
     } else {
-      finalScheduledAt = computeNextOccurrence(normalizedDate, normalizedTime, cleanRepeat);
+      const computed = computeNextOccurrence(normalizedDate, normalizedTime, cleanRepeat, cleanTimezone);
+      finalScheduledAt = computed.scheduledAt;
+      if (!normalizedDate) {
+        normalizedDate = computed.dateStr;
+      }
     }
 
     const alarm = await Alarm.create({
@@ -135,6 +151,8 @@ export const createAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       repeatDays: cleanRepeat,
       isEnabled: Boolean(isEnabled),
       sound: cleanSound,
+      customSoundUri: cleanCustomSoundUri,
+      customSoundName: cleanCustomSoundName,
       volume: cleanVolume,
       vibrate: cleanVibrate,
     });
@@ -160,7 +178,7 @@ export const updateAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       return;
     }
 
-    const { title, note, date, time, timezone, scheduledAt, repeatDays, isEnabled, sound, volume, vibrate } = req.body;
+    const { title, note, date, time, timezone, scheduledAt, repeatDays, isEnabled, sound, customSoundUri, customSoundName, volume, vibrate } = req.body;
 
     if (title !== undefined) {
       if (!String(title).trim()) {
@@ -184,6 +202,15 @@ export const updateAlarm = async (req: AuthenticatedRequest, res: Response): Pro
     if (sound !== undefined && VALID_SOUNDS.includes(sound)) {
       alarm.sound = sound;
     }
+    if (customSoundUri !== undefined) {
+      const cleanUri = sanitizeCustomSoundUri(customSoundUri);
+      alarm.customSoundUri = cleanUri;
+      alarm.customSoundName = cleanUri
+        ? sanitizeCustomSoundName(customSoundName !== undefined ? customSoundName : alarm.customSoundName)
+        : '';
+    } else if (customSoundName !== undefined && alarm.customSoundUri) {
+      alarm.customSoundName = sanitizeCustomSoundName(customSoundName);
+    }
     if (typeof volume === 'number' && !Number.isNaN(volume)) {
       alarm.volume = Math.max(0.1, Math.min(1, volume));
     }
@@ -191,16 +218,27 @@ export const updateAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       alarm.vibrate = vibrate;
     }
     if (typeof timezone === 'string' && timezone.trim().length > 0) {
-      alarm.timezone = timezone.trim();
+      alarm.timezone = normalizeTimezone(timezone.trim());
     }
     if (typeof isEnabled === 'boolean') {
       alarm.isEnabled = isEnabled;
     }
 
+    const activeTz = normalizeTimezone(alarm.timezone || (req.user as any)?.timezone || 'Asia/Kolkata');
+    alarm.timezone = activeTz;
+
     if (scheduledAt && !isNaN(new Date(scheduledAt).getTime())) {
       alarm.scheduledAt = new Date(scheduledAt);
-    } else if (date !== undefined || time !== undefined || repeatDays !== undefined) {
-      alarm.scheduledAt = computeNextOccurrence(alarm.date, alarm.time, alarm.repeatDays);
+      if (time === undefined) {
+        alarm.time = getZonedDateTimeParts(alarm.scheduledAt, activeTz).timeStr;
+      }
+      if (date === undefined) {
+        alarm.date = getZonedDateTimeParts(alarm.scheduledAt, activeTz).dateStr;
+      }
+    } else if (date !== undefined || time !== undefined || repeatDays !== undefined || timezone !== undefined) {
+      const computed = computeNextOccurrence(alarm.date, alarm.time, alarm.repeatDays, activeTz);
+      alarm.scheduledAt = computed.scheduledAt;
+      alarm.date = computed.dateStr;
     }
 
     await alarm.save();
@@ -229,11 +267,14 @@ export const toggleAlarm = async (req: AuthenticatedRequest, res: Response): Pro
       typeof req.body?.isEnabled === 'boolean' ? req.body.isEnabled : !alarm.isEnabled;
     alarm.isEnabled = nextEnabled;
 
-    // If re-enabling a past alarm, optionally accept new scheduledAt or advance it
+    // If re-enabling a past alarm, optionally accept new scheduledAt or advance it in user's timezone
+    const activeTz = normalizeTimezone(alarm.timezone || (req.user as any)?.timezone || 'Asia/Kolkata');
     if (nextEnabled && req.body?.scheduledAt && !isNaN(new Date(req.body.scheduledAt).getTime())) {
       alarm.scheduledAt = new Date(req.body.scheduledAt);
     } else if (nextEnabled && alarm.scheduledAt.getTime() < Date.now() && alarm.repeatDays.length > 0) {
-      alarm.scheduledAt = computeNextOccurrence('', alarm.time, alarm.repeatDays);
+      const computed = computeNextOccurrence('', alarm.time, alarm.repeatDays, activeTz);
+      alarm.scheduledAt = computed.scheduledAt;
+      alarm.date = computed.dateStr;
     }
 
     await alarm.save();
@@ -262,12 +303,15 @@ export const acknowledgeAlarm = async (req: AuthenticatedRequest, res: Response)
 
     alarm.lastTriggeredAt = new Date();
 
+    const activeTz = normalizeTimezone(alarm.timezone || (req.user as any)?.timezone || 'Asia/Kolkata');
     if (action === 'snooze') {
       const mins = Math.min(60, Math.max(1, Number(snoozeMinutes) || 5));
       alarm.scheduledAt = new Date(Date.now() + mins * 60 * 1000);
       alarm.isEnabled = true;
     } else if (alarm.repeatDays && alarm.repeatDays.length > 0) {
-      alarm.scheduledAt = computeNextOccurrence('', alarm.time, alarm.repeatDays);
+      const computed = computeNextOccurrence('', alarm.time, alarm.repeatDays, activeTz);
+      alarm.scheduledAt = computed.scheduledAt;
+      alarm.date = computed.dateStr;
       alarm.isEnabled = true;
     } else {
       alarm.isEnabled = false;

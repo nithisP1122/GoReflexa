@@ -105,6 +105,11 @@ export default function EditProfilePage() {
     customInterests: [] as string[],
   });
   const [customInterestInput, setCustomInterestInput] = useState('');
+  const [originalUsername, setOriginalUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<
+    'idle' | 'checking' | 'available' | 'taken' | 'invalid'
+  >('idle');
+  const [usernameMessage, setUsernameMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -120,6 +125,7 @@ export default function EditProfilePage() {
           const u = data.user;
           setName(u.name || '');
           setUsername(u.username || '');
+          setOriginalUsername(u.username || '');
           setHeadline(u.headline || '');
           setLocation(u.location || '');
           setWebsite((u as any).website || '');
@@ -285,9 +291,71 @@ export default function EditProfilePage() {
     });
   };
 
+  // Live username format & availability check
+  useEffect(() => {
+    const clean = username.trim().toLowerCase();
+    if (!clean) {
+      setUsernameStatus('invalid');
+      setUsernameMessage('Username is required.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(clean)) {
+      setUsernameStatus('invalid');
+      setUsernameMessage('3–30 characters: letters, numbers, underscores only.');
+      return;
+    }
+    if (originalUsername && clean === originalUsername.toLowerCase()) {
+      setUsernameStatus('idle');
+      setUsernameMessage(null);
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus('checking');
+    setUsernameMessage('Checking availability...');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await profileService.checkUsername(clean);
+        if (cancelled) return;
+        if (res.available) {
+          setUsernameStatus('available');
+          setUsernameMessage('Username is available.');
+        } else {
+          setUsernameStatus('taken');
+          setUsernameMessage(res.reason || 'Username is already taken.');
+        }
+      } catch {
+        if (!cancelled) {
+          setUsernameStatus('idle');
+          setUsernameMessage(null);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [username, originalUsername]);
+
   // Submit Handler
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanName = name.trim();
+    const cleanUsername = username.trim().toLowerCase();
+    if (!cleanName) {
+      setErrorMsg('Display name is required.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
+      setErrorMsg('Username must be 3–30 characters (letters, numbers, underscores only).');
+      return;
+    }
+    if (usernameStatus === 'taken') {
+      setErrorMsg('That username is already taken. Please choose another.');
+      return;
+    }
+
     setSaving(true);
     setSuccessMsg(null);
     setErrorMsg(null);
@@ -302,8 +370,8 @@ export default function EditProfilePage() {
       }
 
       const payload: any = {
-        name: name.trim(),
-        username: username.trim().toLowerCase(),
+        name: cleanName,
+        username: cleanUsername,
         headline: headline.trim(),
         location: location.trim(),
         website: website.trim(),
@@ -386,8 +454,8 @@ export default function EditProfilePage() {
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white font-bold text-xs sm:text-sm shadow-glow transition active:scale-95 disabled:opacity-50"
+            disabled={saving || usernameStatus === 'taken' || usernameStatus === 'invalid'}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] text-white font-bold text-xs sm:text-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
           >
             <Save className="h-4 w-4" />
             <span>{saving ? 'Saving...' : 'Save Changes'}</span>
@@ -422,8 +490,8 @@ export default function EditProfilePage() {
                 onClick={() => setActiveSection(sec.id as any)}
                 className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition cursor-pointer select-none text-center ${
                   isActive
-                    ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow shadow-xs font-bold'
-                    : 'bg-[#141416] dark:bg-[#141416] text-[#8A8D93] hover:text-white dark:hover:text-white hover:bg-[#141416] font-semibold border border-[#2C2D31]'
+                    ? 'bg-[#A63D46] text-white shadow-xs font-bold'
+                    : 'bg-[#141416] text-[#8A8D93] hover:text-white hover:bg-[#1A1A1D] font-semibold border border-[#2C2D31]'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -489,7 +557,7 @@ export default function EditProfilePage() {
                     <button
                       type="button"
                       onClick={() => avatarInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow text-xs font-bold shadow-xs transition"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] text-white text-xs font-bold shadow-xs transition cursor-pointer"
                     >
                       <Camera className="h-3.5 w-3.5" />
                       <span>Upload Avatar</span>
@@ -529,8 +597,21 @@ export default function EditProfilePage() {
                       setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
                     }
                     placeholder="username"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
                   />
+                  {usernameMessage && (
+                    <p
+                      className={`mt-1 text-[11px] font-medium ${
+                        usernameStatus === 'available'
+                          ? 'text-[#E1E2E5]'
+                          : usernameStatus === 'checking'
+                          ? 'text-[#8A8D93]'
+                          : 'text-[#E5A3A9]'
+                      }`}
+                    >
+                      {usernameMessage}
+                    </p>
+                  )}
                 </div>
 
                 <div>

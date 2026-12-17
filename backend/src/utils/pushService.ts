@@ -178,13 +178,22 @@ export const sendPushToUserDetailed = async (
   };
 
   try {
+    // Respect per-message mute flags passed in metadata while allowing unmuted messages,
+    // incoming calls, missed calls, alarms, habit reminders, friend requests, and Huddles.
+    const isMutedMessage =
+      (payload.data?.isMuted === true || payload.data?.isMuted === 'true') &&
+      String(payload.data?.notificationType || payload.data?.type || '').toLowerCase() === 'message';
+    if (isMutedMessage) {
+      return summary;
+    }
+
     const subscriptions = await PushSubscription.find({ user: userId });
     if (!subscriptions || subscriptions.length === 0) {
       console.log(`[PushService] User ${userId} has 0 registered push subscriptions.`);
       return summary;
     }
 
-    const nativeDeviceTokens: string[] = [];
+    const nativeDeviceTokenSet = new Set<string>();
     const webSubscriptions: any[] = [];
 
     for (const sub of subscriptions) {
@@ -194,11 +203,12 @@ export const sendPushToUserDetailed = async (
           ? sub.endpoint.replace(/^(device:|fcm:)/, '')
           : '');
       if (token && token.trim().length > 0) {
-        nativeDeviceTokens.push(token.trim());
+        nativeDeviceTokenSet.add(token.trim());
       } else if (sub.endpoint && sub.endpoint.startsWith('http') && sub.keys?.p256dh && sub.keys?.auth) {
         webSubscriptions.push(sub);
       }
     }
+    const nativeDeviceTokens = Array.from(nativeDeviceTokenSet);
 
     console.log(
       `[PushService] Found ${subscriptions.length} subscription(s) for user ${userId}: ${nativeDeviceTokens.length} native FCM device(s) [${nativeDeviceTokens.map(maskToken).join(', ')}], ${webSubscriptions.length} web push endpoint(s).`
@@ -237,28 +247,34 @@ export const sendPushToUserDetailed = async (
         }
       }
 
-      const nativeData: { [key: string]: string } = {
-        conversationId: payload.data?.conversationId || '',
-        messageId: payload.data?.messageId || '',
-        senderId: payload.data?.senderId || '',
-        senderName: payload.data?.senderName || payload.title || '',
-        notificationType: payload.data?.notificationType || payload.data?.type || 'message',
-        recipientId: String(userId),
-        callId: payload.data?.callId || '',
-        callType: payload.data?.callType || '',
-        url:
-          payload.data?.url ||
-          (payload.data?.conversationId
-            ? `/messages?conversationId=${payload.data.conversationId}`
-            : '/messages'),
-      };
+      const nativeData: { [key: string]: string } = {};
+      if (payload.data) {
+        for (const [key, value] of Object.entries(payload.data)) {
+          if (value !== undefined && value !== null) {
+            nativeData[key] = String(value);
+          }
+        }
+      }
+      nativeData.conversationId = nativeData.conversationId || '';
+      nativeData.messageId = nativeData.messageId || '';
+      nativeData.senderId = nativeData.senderId || nativeData.callerId || '';
+      nativeData.senderName = nativeData.senderName || nativeData.callerName || payload.title || '';
+      nativeData.notificationType = nativeData.notificationType || nativeData.type || 'general';
+      nativeData.recipientId = String(userId);
+      nativeData.callId = nativeData.callId || '';
+      nativeData.callType = nativeData.callType || '';
+      nativeData.url =
+        nativeData.url ||
+        (nativeData.conversationId
+          ? `/messages?conversationId=${nativeData.conversationId}`
+          : '/messages');
 
       const nativePayload: NativePushPayload = {
         title: payload.title,
         body: payload.body,
         data: nativeData,
         channelId,
-        sound: isCall ? 'ringtone' : payload.sound || 'default',
+        sound: payload.sound || (isCall ? nativeData.ringtoneId || 'reflexa_pulse' : 'default'),
         priority: 'high',
         image: payload.image,
       };

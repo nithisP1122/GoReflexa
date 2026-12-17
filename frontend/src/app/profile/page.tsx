@@ -148,6 +148,12 @@ function ProfileContent() {
   const [customInterestInput, setCustomInterestInput] = useState('');
   const [isSavingInterests, setIsSavingInterests] = useState(false);
 
+  // Live username availability validation while editing profile
+  const [usernameCheckStatus, setUsernameCheckStatus] = useState<
+    'idle' | 'checking' | 'available' | 'taken' | 'invalid'
+  >('idle');
+  const [usernameCheckMessage, setUsernameCheckMessage] = useState<string | null>(null);
+
   // About Modal / Form
   const [isEditAboutOpen, setIsEditAboutOpen] = useState(false);
   const [aboutForm, setAboutForm] = useState({
@@ -325,7 +331,7 @@ function ProfileContent() {
   };
 
   const handleCopyUserId = () => {
-    const idToCopy = profileData?.user?.displayId || profileData?.user?._id;
+    const idToCopy = profileData?.user?.displayId;
     if (idToCopy) {
       navigator.clipboard.writeText(idToCopy);
       setCopiedId(true);
@@ -382,8 +388,77 @@ function ProfileContent() {
     }
   };
 
+  // Validate username format & availability live while editing
+  useEffect(() => {
+    if (!isEditing) {
+      setUsernameCheckStatus('idle');
+      setUsernameCheckMessage(null);
+      return;
+    }
+    const clean = editUsername.trim().toLowerCase();
+    const current = (profileData?.user?.username || '').trim().toLowerCase();
+    if (!clean) {
+      setUsernameCheckStatus('invalid');
+      setUsernameCheckMessage('Username is required.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(clean)) {
+      setUsernameCheckStatus('invalid');
+      setUsernameCheckMessage('3–30 characters: letters, numbers, underscores only.');
+      return;
+    }
+    if (clean === current) {
+      setUsernameCheckStatus('idle');
+      setUsernameCheckMessage(null);
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameCheckStatus('checking');
+    setUsernameCheckMessage('Checking availability...');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await profileService.checkUsername(clean);
+        if (cancelled) return;
+        if (res.available) {
+          setUsernameCheckStatus('available');
+          setUsernameCheckMessage('Username is available.');
+        } else {
+          setUsernameCheckStatus('taken');
+          setUsernameCheckMessage(res.reason || 'Username is already taken.');
+        }
+      } catch {
+        if (!cancelled) {
+          setUsernameCheckStatus('idle');
+          setUsernameCheckMessage(null);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [editUsername, isEditing, profileData?.user?.username]);
+
   // Save Inline Changes
   const handleSaveInline = async () => {
+    const cleanName = editName.trim();
+    const cleanUsername = editUsername.trim().toLowerCase();
+
+    if (!cleanName) {
+      setInlineError('Display name is required.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername)) {
+      setInlineError('Username must be 3–30 characters (letters, numbers, underscores only).');
+      return;
+    }
+    if (usernameCheckStatus === 'taken') {
+      setInlineError('That username is already taken. Please choose another.');
+      return;
+    }
+
     try {
       setSavingInline(true);
       setInlineError(null);
@@ -398,8 +473,8 @@ function ProfileContent() {
 
       // Update core profile (profiles are strictly private/friends-only; public option removed)
       await profileService.updateProfile({
-        name: editName.trim(),
-        username: editUsername.trim().toLowerCase(),
+        name: cleanName,
+        username: cleanUsername,
         headline: editHeadline.trim(),
         location: editLocation.trim(),
         bio: editBio.trim(),
@@ -658,26 +733,43 @@ function ProfileContent() {
           />
           <div className="absolute inset-0 bg-black/25" />
 
-          {/* Subscription Status Badge (Corner of Profile Card — Read-only DB status, Active or Inactive only) */}
+          {/* Account Activation Status Badge (Top-Right Corner — Strictly Backend-Verified Activated / Deactivated) */}
           {!isEditing && (() => {
-            const isSubActive = Boolean(
-              (user as any).isSubscriptionActive ??
-                (user.subscriptionStatus === 'active' &&
-                  (!(user as any).subscriptionEndDate ||
-                    new Date((user as any).subscriptionEndDate).getTime() > Date.now()))
-            );
+            const isActivated =
+              (user as any).accountStatus === 'activated' ||
+              Boolean(
+                (user as any).isActivated ??
+                  (user as any).isSubscriptionActive ??
+                  (user.subscriptionStatus === 'active' &&
+                    (!(user as any).subscriptionEndDate ||
+                      new Date((user as any).subscriptionEndDate).getTime() > Date.now()))
+              );
             return (
-              <div
-                data-testid="profile-subscription-status"
-                data-subscription-status={isSubActive ? 'active' : 'inactive'}
-                className={`absolute top-3 right-3 sm:top-4 sm:right-4 z-20 inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold tracking-wide border shadow-xs ${
-                  isSubActive
-                    ? 'bg-[#A63D46] border-[#A63D46] text-white'
-                    : 'bg-[#141416] border-[#2C2D31] text-[#A5A8AE]'
-                }`}
-                title={isSubActive ? 'Subscription Active' : 'Subscription Inactive'}
-              >
-                <span>{isSubActive ? 'Active' : 'Inactive'}</span>
+              <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-2">
+                <div
+                  data-testid="profile-subscription-status"
+                  data-account-status={isActivated ? 'activated' : 'deactivated'}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide border shadow-xs backdrop-blur-sm ${
+                    isActivated
+                      ? 'bg-[#0B0B0C]/85 border-[#32D296]/50 text-[#32D296]'
+                      : 'bg-[#141416]/90 border-[#A63D46]/50 text-[#E5A3A9]'
+                  }`}
+                  title={isActivated ? 'Account Activated' : 'Account Deactivated — Subscription required'}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isActivated ? 'bg-[#32D296]' : 'bg-[#A63D46]'
+                    }`}
+                  />
+                  <span>{isActivated ? 'Activated' : 'Deactivated'}</span>
+                </div>
+                <Link
+                  href={isActivated ? '/payment?reason=manage' : '/payment?reason=activate&next=/profile'}
+                  data-testid="profile-subscription-action"
+                  className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#A63D46] hover:bg-[#B64B54] text-white border border-[#A63D46] shadow-xs transition"
+                >
+                  {isActivated ? 'Manage Plan' : 'Activate'}
+                </Link>
               </div>
             );
           })()}
@@ -881,22 +973,23 @@ function ProfileContent() {
                       <span>Joined {joinedYear}</span>
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={handleCopyUserId}
-                      className="flex items-center gap-1 font-mono text-white hover:text-[#A63D46] transition bg-[#141416] dark:bg-[#141416] px-2 py-0.5 rounded-md border border-[#2C2D31]"
-                      title="Click to copy unique User ID"
-                    >
-                      <span className="text-[11px] font-semibold">
-                        ID: {user.displayId || user._id?.slice(-8)}
-                      </span>
-                      <Copy className="h-3 w-3" />
-                      {copiedId && (
-                        <span className="text-[#16A779] font-sans text-[10px] font-bold">
-                          Copied!
-                        </span>
-                      )}
-                    </button>
+                    {user.displayId && (
+                      <button
+                        type="button"
+                        onClick={handleCopyUserId}
+                        data-testid="own-profile-user-id"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1A1A1D] border border-[#2C2D31] hover:border-[#A63D46] text-xs font-semibold text-white transition cursor-pointer"
+                        title="Copy your 8-digit User ID (only visible to you)"
+                      >
+                        <span className="text-[#8A8D93]">User ID:</span>
+                        <span className="font-mono tracking-wide">{user.displayId}</span>
+                        {copiedId ? (
+                          <Check className="h-3 w-3 text-[#E5A3A9]" />
+                        ) : (
+                          <Copy className="h-3 w-3 text-[#8A8D93]" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -907,7 +1000,7 @@ function ProfileContent() {
           {isEditing && (
             <div className="mt-4 pt-4 border-t border-[#2C2D31] space-y-4 animate-in fade-in">
               {inlineError && (
-                <div className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 p-2.5 text-xs text-red-600 dark:text-red-400">
+                <div className="rounded-xl border border-[#A63D46]/50 bg-[#0B0B0C] p-3 text-xs font-medium text-[#E5A3A9]">
                   {inlineError}
                 </div>
               )}
@@ -995,8 +1088,21 @@ function ProfileContent() {
                           setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
                         }
                         placeholder="username"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
                       />
+                      {usernameCheckMessage && (
+                        <p
+                          className={`mt-1 text-[11px] font-medium ${
+                            usernameCheckStatus === 'available'
+                              ? 'text-[#E1E2E5]'
+                              : usernameCheckStatus === 'checking'
+                              ? 'text-[#8A8D93]'
+                              : 'text-[#E5A3A9]'
+                          }`}
+                        >
+                          {usernameCheckMessage}
+                        </p>
+                      )}
                     </div>
 
                     <div>

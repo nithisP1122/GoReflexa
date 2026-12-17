@@ -368,34 +368,6 @@ export const subscribeToPush = async (): Promise<{
   }
 };
 
-export const sendTestPushNotification = async (): Promise<{
-  success: boolean;
-  verified: boolean;
-  deliveredCount: number;
-  message: string;
-}> => {
-  try {
-    const res = await api.post('/notifications/test-push');
-    const data = res.data?.data || {};
-    const deliveredCount = Number(data.deliveredCount || 0);
-    const verified = Boolean(data.verified && deliveredCount > 0);
-    return {
-      success: Boolean(res.data?.success && verified),
-      verified,
-      deliveredCount,
-      message: verified ? 'Test notification sent.' : 'Could not deliver test notification.',
-    };
-  } catch (err: any) {
-    console.warn('[PushManager] Test push error:', err?.response?.data?.message || err?.message);
-    return {
-      success: false,
-      verified: false,
-      deliveredCount: 0,
-      message: 'Could not deliver test notification.',
-    };
-  }
-};
-
 export const unsubscribeFromPush = async (): Promise<{ success: boolean; message: string }> => {
   if (Capacitor.isNativePlatform()) {
     await unregisterNativePush();

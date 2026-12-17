@@ -1,9 +1,16 @@
 import mongoose, { Document, Schema, Model } from 'mongoose';
 
+export type AppDistributionChannel = 'apk' | 'play_store' | 'hybrid';
+export type AppUpdateType = 'flexible' | 'immediate';
+
 export interface IAppRelease extends Document {
+  packageId: string;
   latestVersion: string;
   latestVersionCode: number;
   apkUrl: string;
+  playStoreUrl?: string;
+  distributionChannel: AppDistributionChannel;
+  updateType: AppUpdateType;
   releaseNotes: string;
   mandatoryUpdate: boolean;
   minimumSupportedVersionCode: number;
@@ -17,6 +24,11 @@ export interface IAppRelease extends Document {
 
 const AppReleaseSchema = new Schema<IAppRelease>(
   {
+    packageId: {
+      type: String,
+      default: 'com.goreflexa.app',
+      trim: true,
+    },
     latestVersion: {
       type: String,
       required: true,
@@ -31,6 +43,21 @@ const AppReleaseSchema = new Schema<IAppRelease>(
       type: String,
       required: true,
       trim: true,
+    },
+    playStoreUrl: {
+      type: String,
+      default: 'https://play.google.com/store/apps/details?id=com.goreflexa.app',
+      trim: true,
+    },
+    distributionChannel: {
+      type: String,
+      enum: ['apk', 'play_store', 'hybrid'],
+      default: 'apk',
+    },
+    updateType: {
+      type: String,
+      enum: ['flexible', 'immediate'],
+      default: 'flexible',
     },
     releaseNotes: {
       type: String,
@@ -70,13 +97,18 @@ const AppReleaseSchema = new Schema<IAppRelease>(
 
 // Fallback default release configuration if DB is empty or during cold start
 export const DEFAULT_APP_RELEASE = {
+  packageId: 'com.goreflexa.app',
   latestVersion: '1.0.2',
   latestVersionCode: 3,
   apkUrl: 'https://goreflexa.com/downloads/GoReflexa-v1.0.2-release.apk',
+  playStoreUrl: 'https://play.google.com/store/apps/details?id=com.goreflexa.app',
+  distributionChannel: 'apk' as AppDistributionChannel,
+  updateType: 'flexible' as AppUpdateType,
   releaseNotes: 'GoReflexa v1.0.2 includes Android native push notification audio channels, exact deep link chat navigation, and automatic in-app updates.',
   mandatoryUpdate: false,
   minimumSupportedVersionCode: 1,
   fileSize: '3.67 MB',
+  sha256: '',
 };
 
 export const AppRelease: Model<IAppRelease> =

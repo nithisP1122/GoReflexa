@@ -31,6 +31,56 @@ if (
 
 export const getPusherInstance = () => pusherInstance;
 
+export interface BackgroundTaskResult {
+  scheduled: boolean;
+  via: 'waitUntil' | 'node' | 'untracked-serverless';
+  promise: Promise<void>;
+}
+
+let warnedMissingWaitUntil = false;
+
+/**
+ * Schedules non-critical background work so Vercel Serverless Functions keep it alive
+ * after sending the HTTP response (via @vercel/request-context waitUntil when available),
+ * while staying non-blocking on standard Node/Express servers.
+ *
+ * Returns `{ scheduled, via, promise }` so callers on serverless runtimes without
+ * `waitUntil` can fall back to a bounded await instead of risking silent termination.
+ */
+export const runBackgroundTask = (
+  task: Promise<unknown>,
+  label = 'background'
+): BackgroundTaskResult => {
+  const safeTask: Promise<void> = Promise.resolve(task)
+    .then(() => undefined)
+    .catch((err: any) => {
+      console.warn(`[Background:${label}] Non-fatal error:`, err?.message || err);
+    });
+
+  try {
+    const reqCtxSymbol = Symbol.for('@vercel/request-context');
+    const reqCtx = (globalThis as any)[reqCtxSymbol]?.get?.();
+    if (reqCtx && typeof reqCtx.waitUntil === 'function') {
+      reqCtx.waitUntil(safeTask);
+      return { scheduled: true, via: 'waitUntil', promise: safeTask };
+    }
+  } catch {
+    // Fall through to environment check below
+  }
+
+  if (!process.env.VERCEL) {
+    return { scheduled: true, via: 'node', promise: safeTask };
+  }
+
+  if (!warnedMissingWaitUntil) {
+    warnedMissingWaitUntil = true;
+    console.warn(
+      '[Background] @vercel/request-context waitUntil unavailable on this Vercel runtime; falling back to bounded inline await.'
+    );
+  }
+  return { scheduled: false, via: 'untracked-serverless', promise: safeTask };
+};
+
 class RealtimeEngine {
   private clients: Map<string, Set<Response>> = new Map();
   private heartbeatInterval: NodeJS.Timeout | null = null;
@@ -93,9 +143,10 @@ class RealtimeEngine {
 
     // 1. Managed Serverless Delivery via authenticated Pusher Private Channel
     if (pusherInstance) {
-      pusherInstance.trigger(`private-user-${targetId}`, event, data).catch((err) => {
-        console.warn(`[Realtime] Pusher delivery error to private-user-${targetId}:`, err.message);
-      });
+      runBackgroundTask(
+        pusherInstance.trigger(`private-user-${targetId}`, event, data),
+        `pusher:${event}`
+      );
     }
 
     // 2. Authenticated SSE delivery (Local development & long-lived server)
@@ -108,6 +159,66 @@ class RealtimeEngine {
       this.sendToClient(res, event, data);
     });
     return true;
+  }
+
+  /**
+   * Sends a realtime event to a user, delivering immediately to local SSE streams
+   * and awaiting Pusher delivery up to `maxWaitMs` (keeping it alive via waitUntil
+   * if Pusher takes longer) so fast chat ACKs are never stalled by third-party latency.
+   */
+  public async sendToUserAsync(
+    userId: string,
+    event: string,
+    data: any,
+    maxWaitMs = 350
+  ): Promise<boolean> {
+    const targetId = userId.toString();
+
+    // 1. Immediate SSE delivery for connected local clients
+    const resSet = this.clients.get(targetId);
+    let deliveredSse = false;
+    if (resSet && resSet.size > 0) {
+      resSet.forEach((res) => {
+        this.sendToClient(res, event, data);
+      });
+      deliveredSse = true;
+    }
+
+    // 2. Managed Pusher Private Channel delivery with bounded wait + background completion
+    if (pusherInstance) {
+      const triggerPromise = pusherInstance
+        .trigger(`private-user-${targetId}`, event, data)
+        .then(() => true)
+        .catch((err) => {
+          console.warn(
+            `[Realtime] Pusher delivery error to private-user-${targetId}:`,
+            err?.message || err
+          );
+          return false;
+        });
+
+      const bg = runBackgroundTask(triggerPromise, `pusher:${event}`);
+      const effectiveWaitMs =
+        bg.via === 'untracked-serverless' ? Math.max(maxWaitMs, 1500) : maxWaitMs;
+
+      if (effectiveWaitMs > 0) {
+        let timer: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            triggerPromise,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, effectiveWaitMs);
+              if (timer && typeof timer.unref === 'function') timer.unref();
+            }),
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      return true;
+    }
+
+    return deliveredSse;
   }
 
   public sendToCommunity(communityId: string, event: string, data: any): void {

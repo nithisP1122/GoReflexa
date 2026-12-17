@@ -12,13 +12,15 @@ import { requireSubscription } from '../middleware/subscriptionMiddleware';
 
 const router = Router();
 
-router.use(authenticate, requireSubscription);
+// Signed-in users can view their basic dashboard/habits list; creating or mutating habits requires active subscription or developer bypass.
+router.use(authenticate);
 
-router.post('/', createHabit);
 router.get('/', getMyHabits);
 router.get('/calendar', getCalendarData);
 router.get('/:id', getHabitById);
-router.put('/:id', updateHabit);
-router.delete('/:id', deleteHabit);
+
+router.post('/', requireSubscription, createHabit);
+router.put('/:id', requireSubscription, updateHabit);
+router.delete('/:id', requireSubscription, deleteHabit);
 
 export default router;

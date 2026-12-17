@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, ArrowRight, ArrowLeft, Check, Calendar, Clock, Sparkles } from 'lucide-react';
 import { HABIT_CATEGORIES, DAYS_OF_WEEK } from '../utils/constants';
-import { HabitSchedule, FrequencyType } from '../types';
+import { Habit, HabitSchedule, FrequencyType } from '../types';
 
 interface CreateHabitModalProps {
   isOpen: boolean;
   onClose: () => void;
+  editingHabit?: Habit | null;
   onSubmit: (data: {
     name: string;
     description: string;
@@ -16,7 +17,12 @@ interface CreateHabitModalProps {
   }) => Promise<void>;
 }
 
-export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({ isOpen, onClose, onSubmit }) => {
+export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({
+  isOpen,
+  onClose,
+  editingHabit = null,
+  onSubmit,
+}) => {
   // STRICT 2-STEP FLOW: Step 1 = Basic Details, Step 2 = Schedule
   const [step, setStep] = useState<1 | 2>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -33,6 +39,39 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({ isOpen, onCl
   const [selectedMonthlyDates, setSelectedMonthlyDates] = useState<number[]>([1, 15]);
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('08:30');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep(1);
+    setError(null);
+    if (editingHabit) {
+      setName(editingHabit.name || '');
+      setDescription(editingHabit.description || '');
+      setCategory(editingHabit.category || HABIT_CATEGORIES[0]);
+      setFrequency(editingHabit.schedule?.frequency || 'daily');
+      setSelectedDays(
+        Array.isArray(editingHabit.schedule?.daysOfWeek) && editingHabit.schedule.daysOfWeek.length > 0
+          ? editingHabit.schedule.daysOfWeek
+          : ['Monday', 'Wednesday', 'Friday']
+      );
+      setSelectedMonthlyDates(
+        Array.isArray(editingHabit.schedule?.monthlyDates) && editingHabit.schedule.monthlyDates.length > 0
+          ? editingHabit.schedule.monthlyDates
+          : [1, 15]
+      );
+      setStartTime(editingHabit.schedule?.startTime || '08:00');
+      setEndTime(editingHabit.schedule?.endTime || '08:30');
+    } else {
+      setName('');
+      setDescription('');
+      setCategory(HABIT_CATEGORIES[0]);
+      setFrequency('daily');
+      setSelectedDays(['Monday', 'Wednesday', 'Friday']);
+      setSelectedMonthlyDates([1, 15]);
+      setStartTime('08:00');
+      setEndTime('08:30');
+    }
+  }, [isOpen, editingHabit]);
 
   if (!isOpen) return null;
 
@@ -116,7 +155,9 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({ isOpen, onCl
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">Create New Habit</h2>
+              <h2 className="text-lg font-bold text-white">
+                {editingHabit ? 'Edit Habit' : 'Create New Habit'}
+              </h2>
               <p className="text-xs text-[#8A8D93]">
                 Step {step} of 2: {step === 1 ? 'Basic Details' : 'Schedule Configuration'}
               </p>
@@ -337,7 +378,15 @@ export const CreateHabitModal: React.FC<CreateHabitModalProps> = ({ isOpen, onCl
                 disabled={isSubmitting}
                 className="flex items-center space-x-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] px-6 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-glow hover:opacity-90 transition active:scale-98 disabled:opacity-50 cursor-pointer"
               >
-                <span>{isSubmitting ? 'Creating...' : 'Create Habit Routine'}</span>
+                <span>
+                  {isSubmitting
+                    ? editingHabit
+                      ? 'Saving...'
+                      : 'Creating...'
+                    : editingHabit
+                      ? 'Save Habit Changes'
+                      : 'Create Habit Routine'}
+                </span>
                 <Check className="h-4 w-4 text-white" />
               </button>
             </div>

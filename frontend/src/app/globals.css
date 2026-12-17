@@ -379,9 +379,9 @@ body {
    iPhone Safari & Mobile Responsive Enhancements
    ========================================================================== */
 
-/* Prevent horizontal scrollbars on narrow screens */
+/* Prevent horizontal scrollbars on narrow screens without breaking sticky positioning */
 html, body {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100vw;
   -webkit-tap-highlight-color: transparent;
 }
@@ -420,6 +420,30 @@ html, body {
 /* Momentum scrolling for iOS */
 .scroll-touch {
   -webkit-overflow-scrolling: touch;
+}
+
+/* Hide scrollbars cleanly on vertical/horizontal rails while keeping smooth scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes swipeNudgeX {
+  0%, 100% {
+    transform: translateX(0px);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateX(4px);
+    opacity: 1;
+  }
+}
+
+.animate-swipe-nudge {
+  animation: swipeNudgeX 1.6s ease-in-out infinite;
 }
 
 /* Standalone PWA UI polish */

@@ -1,10 +1,10 @@
 /**
  * GoReflexa Background Notification & Expiry Scheduler
  * Manages:
- * - 5:00 PM – 5:50 PM reminders (every 10 minutes: :00, :10, :20, :30, :40, :50)
- * - 6:00 PM proof upload window opened announcement
+ * - Exact 2-reminder smart habit notifications (1 hour before + 10 minutes before each scheduled habit)
+ * - Due habit alarms (with atomic duplicate prevention)
  * - 12:00 AM midnight expiry for unsubmitted occurrences
- * Dispatches via persistent MongoDB Notification documents, real-time events, and Web Push.
+ * Dispatches via persistent MongoDB Notification documents, real-time events, FCM, and Web Push.
  * Supports timezone-aware grouping per user (default Asia/Kolkata).
  * Fully compatible with Vercel Cron Jobs and local in-process fallback.
  * Guarantees zero duplicate notifications via MongoDB deduplication keys.
@@ -16,7 +16,7 @@ import { ProofSubmission } from '../models/ProofSubmission';
 import { Notification } from '../models/Notification';
 import { User } from '../models/User';
 import { Alarm } from '../models/Alarm';
-import { getTimeInfo } from './timeUtils';
+import { getTimeInfo, computeZonedNextOccurrence } from './timeUtils';
 import { dispatchNotification } from './notificationDispatcher';
 import { realtimeEngine } from './realtimeEngine';
 import {
@@ -27,104 +27,17 @@ import {
 let schedulerInterval: NodeJS.Timeout | null = null;
 let lastExecutedSlot: string = '';
 
-const getReminderTitleAndMessage = (minuteSlot: number): { title: string; message: string } => {
-  const reminderIndex = Math.floor(minuteSlot / 10) + 1;
-  const minutesLeft = 60 - minuteSlot;
-  return {
-    title: `⏰ Habit Reminder #${reminderIndex}: Proof Window in ${minutesLeft}m`,
-    message: `Your daily habit proof upload window opens at 6:00 PM (${minutesLeft} minutes left). Prepare your photo or video!`,
-  };
-};
-
+/**
+ * Legacy 5:00 PM – 5:50 PM every-10-minute broadcast reminder loop is disabled.
+ * Habit reminders are strictly delivered by `habitReminderService` at ONLY TWO times per habit:
+ * 1 hour before and 10 minutes before the scheduled habit start time.
+ */
 export async function dispatchReminderNotifications(
-  dateStr: string,
-  minuteSlot: number,
-  userIdsFilter?: string[]
+  _dateStr: string,
+  _minuteSlot: number,
+  _userIdsFilter?: string[]
 ): Promise<number> {
-  let count = 0;
-  try {
-    const currentDayOfMonth = parseInt(dateStr.split('-')[2], 10);
-    const query: any = { isArchived: false };
-    if (userIdsFilter && userIdsFilter.length > 0) {
-      query.user = { $in: userIdsFilter };
-    }
-
-    const allHabits = await Habit.find(query);
-
-    // Filter to habits scheduled for today
-    const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const currentWeekday = WEEKDAYS[new Date(`${dateStr}T12:00:00Z`).getUTCDay()];
-
-    const habits = allHabits.filter((h) => {
-      if (h.schedule.frequency === 'monthly') {
-        const dates =
-          h.schedule.monthlyDates && h.schedule.monthlyDates.length > 0 ? h.schedule.monthlyDates : [1];
-        return dates.includes(currentDayOfMonth);
-      }
-      if (h.schedule.frequency === 'weekly') {
-        const days = (h.schedule.daysOfWeek && h.schedule.daysOfWeek.length > 0
-          ? h.schedule.daysOfWeek
-          : ['Monday']
-        ).map((d) => d.toLowerCase());
-        return days.some((d) => currentWeekday.toLowerCase().startsWith(d.slice(0, 3)));
-      }
-      return true;
-    });
-
-    const userHabitsMap = new Map<string, string[]>();
-
-    for (const habit of habits) {
-      const uId = habit.user.toString();
-      if (!userHabitsMap.has(uId)) {
-        userHabitsMap.set(uId, []);
-      }
-      userHabitsMap.get(uId)!.push(habit._id.toString());
-    }
-
-    const { title, message } = getReminderTitleAndMessage(minuteSlot);
-
-    for (const [userId, habitIds] of userHabitsMap.entries()) {
-      // Deduplication: check if already notified for this date & slot
-      const existingNotif = await Notification.findOne({
-        user: userId,
-        'metadata.reminderDate': dateStr,
-        'metadata.minuteSlot': minuteSlot,
-      });
-
-      if (existingNotif) continue;
-
-      // Check if any habits are still pending submission or completion
-      const completedCount = await HabitCompletion.countDocuments({
-        user: userId,
-        date: dateStr,
-        habit: { $in: habitIds },
-      });
-
-      const submittedCount = await ProofSubmission.countDocuments({
-        user: userId,
-        occurrenceDate: dateStr,
-        habit: { $in: habitIds },
-        status: { $in: ['pending', 'approved'] },
-      });
-
-      // Only notify if there are pending unsubmitted habits
-      if (completedCount + submittedCount < habitIds.length) {
-        await dispatchNotification({
-          userId,
-          title,
-          message,
-          type: 'habit',
-          metadata: { reminderDate: dateStr, minuteSlot },
-          url: '/habits',
-          tag: `habit-reminder-${dateStr}-${minuteSlot}`,
-        });
-        count++;
-      }
-    }
-  } catch (err: any) {
-    console.error('[Scheduler] Error dispatching reminders:', err.message);
-  }
-  return count;
+  return 0;
 }
 
 export async function dispatchWindowOpenedNotifications(
@@ -273,20 +186,17 @@ export async function processDueAlarms(): Promise<number> {
       let nextDate = alarm.date;
       let nextEnabled = alarm.isEnabled;
 
-      // Advance repeat alarms or disable one-shot alarms after firing
+      // Advance repeat alarms in the alarm's IANA timezone (DST-safe) or disable one-shot alarms after firing
       if (alarm.repeatDays && alarm.repeatDays.length > 0) {
-        const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        const normalizedRepeat = alarm.repeatDays.map((d) => String(d).slice(0, 3).toLowerCase());
-        const next = new Date(originalScheduledAt.getTime() + 24 * 60 * 60 * 1000);
-        for (let i = 0; i < 8; i++) {
-          const dayName = DAY_NAMES[next.getDay()].toLowerCase();
-          if (normalizedRepeat.includes(dayName) && next.getTime() > now.getTime()) {
-            break;
-          }
-          next.setDate(next.getDate() + 1);
-        }
-        nextScheduledAt = next;
-        nextDate = next.toISOString().split('T')[0];
+        const nextOcc = computeZonedNextOccurrence({
+          timeStr: alarm.time || '08:00',
+          repeatDays: alarm.repeatDays,
+          timezone: alarm.timezone || 'Asia/Kolkata',
+          now,
+          minFutureMs: Math.max(now.getTime(), originalScheduledAt.getTime()) + 60_000,
+        });
+        nextScheduledAt = nextOcc.scheduledAt;
+        nextDate = nextOcc.dateStr;
         nextEnabled = true;
       } else {
         nextEnabled = false;
@@ -313,31 +223,42 @@ export async function processDueAlarms(): Promise<number> {
 
       if (!claimed) continue;
 
+      const resolvedAlarmSound = alarm.sound || 'morning_horizon';
+      const resolvedVolume = typeof alarm.volume === 'number' ? alarm.volume : 1.0;
+      const resolvedVibrate = alarm.vibrate !== false;
+
       realtimeEngine.sendToUser(alarm.user.toString(), 'alarm_triggered', {
         alarmId: alarm._id.toString(),
         title: alarm.title,
         note: alarm.note,
         time: alarm.time,
+        scheduledAt: originalScheduledAt.toISOString(),
         timezone: alarm.timezone || 'Asia/Kolkata',
-        sound: alarm.sound,
+        sound: resolvedAlarmSound,
+        volume: resolvedVolume,
+        vibrate: resolvedVibrate,
         triggeredAt: now.toISOString(),
       });
 
       await dispatchNotification({
         userId: alarm.user,
-        title: `⏰ Alarm: ${alarm.title}`,
-        message: alarm.note || `Your scheduled alarm for ${alarm.time} is ringing.`,
+        title: alarm.title ? `Habit Alarm: ${alarm.title}` : 'Habit Alarm',
+        message: alarm.note || `It's time for your scheduled habit (${alarm.time}).`,
         type: 'alarm',
-        url: '/habits?panel=alarms',
+        url: `/habits?panel=alarms&alarmId=${alarm._id.toString()}`,
         tag: `alarm-${alarm._id}-${originalScheduledAt.getTime()}`,
-        sound: alarm.sound || 'chime',
+        sound: resolvedAlarmSound,
         requireInteraction: true,
         silent: false,
         metadata: {
           alarmId: alarm._id.toString(),
           time: alarm.time,
+          scheduledAt: originalScheduledAt.toISOString(),
           timezone: alarm.timezone || 'Asia/Kolkata',
-          sound: alarm.sound || 'chime',
+          sound: resolvedAlarmSound,
+          alarmSound: resolvedAlarmSound,
+          volume: String(resolvedVolume),
+          vibrate: String(resolvedVibrate),
         },
         dedupeKey: `alarm-${alarm._id}-${originalScheduledAt.getTime()}`,
         dedupeWindowMs: 120000,
@@ -367,10 +288,11 @@ export async function executeSchedulerTick(forcedTimezone?: string): Promise<{
   let expiriesProcessed = 0;
   let habitRemindersProcessed = 0;
 
-  // Process due user alarms & pending 1-hour / 30-minute habit reminders
+  // Process due user alarms & exact 2-reminder smart habit notifications (1 hour & 10 minutes before)
   try {
     await processDueAlarms();
     habitRemindersProcessed = await processDueHabitReminders();
+    remindersSent += habitRemindersProcessed;
   } catch (err: any) {
     console.error('[Scheduler] Error executing habit reminders tick:', err.message);
   }
@@ -397,20 +319,9 @@ export async function executeSchedulerTick(forcedTimezone?: string): Promise<{
       const timeInfo = getTimeInfo(tz);
       const { dateStr, yesterdayStr, hour, minute } = timeInfo;
 
-      // 1. Reminders: 5:00 PM to 5:50 PM every 10 min
-      if (hour === 17) {
-        const nearestSlot = Math.floor(minute / 10) * 10;
-        const count = await dispatchReminderNotifications(dateStr, nearestSlot, userIds);
-        remindersSent += count;
-      }
-
-      // 2. 6:00 PM Window Open Announcement
-      if (hour === 18 && minute < 15) {
-        const count = await dispatchWindowOpenedNotifications(dateStr, userIds);
-        windowsOpened += count;
-      }
-
-      // 3. 12:00 AM Midnight Expiry for unsubmitted habits from yesterday
+      // Per-habit reminders are strictly handled by processDueHabitReminders()
+      // (exactly 1 hour before and 10 minutes before each scheduled habit).
+      // 1. 12:00 AM Midnight Expiry for unsubmitted habits from yesterday
       if (hour === 0 && minute < 15) {
         const count = await dispatchMidnightExpiryNotifications(yesterdayStr, userIds);
         expiriesProcessed += count;
@@ -438,9 +349,9 @@ export function startScheduler(): void {
     console.warn('[Scheduler] Startup habit reminders generation error:', e.message)
   );
 
-  // Check every 15 seconds for local development (alarms + habit reminders)
+  // Check every 15 seconds for local development (alarms + exact 1h/10m habit reminders)
   schedulerInterval = setInterval(async () => {
-    // 0. Process due alarms & 1-hour / 30-minute habit reminders
+    // 0. Process due alarms & exact 1-hour / 10-minute habit reminders
     try {
       await processDueAlarms();
       await processDueHabitReminders();
@@ -456,19 +367,10 @@ export function startScheduler(): void {
 
     // Refresh upcoming reminders once per hour
     if (minute === 0) {
+      lastExecutedSlot = currentSlotKey;
       generateAllUpcomingHabitReminders().catch((e) =>
         console.warn('[Scheduler] Hourly habit reminders generation error:', e.message)
       );
-    }
-
-    if (hour === 17 && [0, 10, 20, 30, 40, 50].includes(minute)) {
-      lastExecutedSlot = currentSlotKey;
-      await dispatchReminderNotifications(dateStr, minute);
-    }
-
-    if (hour === 18 && minute === 0) {
-      lastExecutedSlot = currentSlotKey;
-      await dispatchWindowOpenedNotifications(dateStr);
     }
 
     if (hour === 0 && minute === 0) {

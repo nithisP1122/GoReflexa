@@ -6,6 +6,7 @@ import { FriendRequest } from '../models/FriendRequest';
 import { Notification } from '../models/Notification';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
+import { evaluateAccountActivation } from '../config/developerBypass';
 
 /**
  * Helper to compute squadmates count for any user
@@ -17,42 +18,83 @@ const getSquadmatesCount = async (userId: string | mongoose.Types.ObjectId): Pro
   });
 };
 
+const escapeRegex = (input: string): string => input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
  * GET /api/friends/search?q=
- * Strictly searches ONLY by exact 8-digit numeric User ID.
- * Partial IDs, >8 digit IDs, names, and usernames are rejected and return no users.
- * Returns only minimal identifying information (no private profile/post/habit data).
+ * Supports:
+ * 1. Exact 8-digit numeric User ID (displayId)
+ * 2. Display name (case-insensitive substring match, >= 2 chars)
+ * 3. Username (with or without leading @, case-insensitive substring match, >= 2 chars)
+ * Partial numeric-only IDs are rejected to prevent User ID enumeration.
+ * Strictly enforces owner-only displayId privacy (never exposes another user's displayId).
  */
 export const searchUsers = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const currentUserId = req.user!._id;
-    const q = req.query.q ? req.query.q.toString().trim() : '';
+    const rawQ = req.query.q ? req.query.q.toString().trim() : '';
 
-    if (!/^\d{8}$/.test(q)) {
-      sendSuccess(res, 'Enter an exact 8-digit numeric User ID', []);
+    if (!rawQ) {
+      sendSuccess(res, 'Enter a name, username, or exact 8-digit User ID', []);
       return;
     }
 
-    const candidates = await User.find({
-      displayId: q,
-      isActive: true,
-      role: { $in: ['user', 'developer'] },
-    })
-      .select('_id name username displayId avatar privacySettings.blockedUsers')
-      .limit(1)
+    const isExactDisplayId = /^\d{8}$/.test(rawQ);
+    const isPartialNumeric = /^\d+$/.test(rawQ) && !isExactDisplayId;
+    if (isPartialNumeric) {
+      sendSuccess(res, 'Enter an exact 8-digit User ID, name, or username', []);
+      return;
+    }
+
+    const cleanTextQuery = rawQ.replace(/^@+/, '').trim();
+    if (!isExactDisplayId && cleanTextQuery.length < 2) {
+      sendSuccess(res, 'Enter at least 2 characters to search by name or username', []);
+      return;
+    }
+
+    let userQuery: any;
+    let queryLimit = 20;
+    if (isExactDisplayId) {
+      userQuery = {
+        displayId: rawQ,
+        isActive: true,
+        role: { $in: ['user', 'developer'] },
+      };
+      queryLimit = 1;
+    } else {
+      const safePattern = escapeRegex(cleanTextQuery);
+      userQuery = {
+        isActive: true,
+        role: { $in: ['user', 'developer'] },
+        $or: [
+          { username: { $regex: safePattern, $options: 'i' } },
+          { name: { $regex: safePattern, $options: 'i' } },
+        ],
+      };
+    }
+
+    const candidates = await User.find(userQuery)
+      .select(
+        '_id name username displayId avatar isActive role subscriptionStatus subscriptionEndDate privacySettings.blockedUsers'
+      )
+      .limit(queryLimit * 3)
       .lean();
 
     const myBlockedSet = new Set(
       (req.user?.privacySettings?.blockedUsers || []).map((id: any) => id.toString())
     );
 
-    const visibleCandidates = candidates.filter((u: any) => {
-      if (myBlockedSet.has(u._id.toString())) return false;
-      const blockedMe = (u.privacySettings?.blockedUsers || []).some(
-        (id: any) => id.toString() === currentUserId.toString()
-      );
-      return !blockedMe;
-    });
+    const visibleCandidates = candidates
+      .filter((u: any) => {
+        // Strictly hide deactivated accounts (unsubscribed / expired non-developer users) from friend search
+        if (!evaluateAccountActivation(u).isActivated) return false;
+        if (myBlockedSet.has(u._id.toString())) return false;
+        const blockedMe = (u.privacySettings?.blockedUsers || []).some(
+          (id: any) => id.toString() === currentUserId.toString()
+        );
+        return !blockedMe;
+      })
+      .slice(0, queryLimit);
 
     if (visibleCandidates.length === 0) {
       sendSuccess(res, 'No matching users found', []);
@@ -104,12 +146,12 @@ export const searchUsers = async (req: AuthenticatedRequest, res: Response): Pro
         }
       }
 
-      // Minimal identifying information ONLY (no bio, habits, email, or private details)
+      // Minimal identifying information ONLY (never expose other users' displayId or private details)
       return {
         _id: u._id,
         name: u.name,
         username: u.username,
-        displayId: u.displayId,
+        ...(isSelf ? { displayId: u.displayId } : {}),
         avatar: u.avatar || '',
         isSelf,
         relationship,
@@ -149,8 +191,8 @@ export const sendFriendRequest = async (req: AuthenticatedRequest, res: Response
     }
 
     const receiver = await User.findById(receiverId);
-    if (!receiver || !receiver.isActive) {
-      sendError(res, 'Recipient user not found or deactivated', 404);
+    if (!receiver || !receiver.isActive || !evaluateAccountActivation(receiver).isActivated) {
+      sendError(res, 'Recipient user not found or account is not currently activated', 404);
       return;
     }
 
@@ -197,11 +239,12 @@ export const sendFriendRequest = async (req: AuthenticatedRequest, res: Response
       existing.status = 'pending';
       await existing.save();
 
+      const senderLabel = req.user!.name || `@${req.user!.username}`;
       await dispatchNotification({
         userId: receiverId,
         senderId: currentUserId,
-        title: 'New Friend Request',
-        message: `@${req.user!.username} sent you a friend request.`,
+        title: 'Friend Request',
+        message: `${senderLabel} sent you a friend request.`,
         type: 'friend_request',
         url: '/friends?tab=received',
         metadata: { requestId: existing._id, senderId: currentUserId },
@@ -218,11 +261,12 @@ export const sendFriendRequest = async (req: AuthenticatedRequest, res: Response
       status: 'pending',
     });
 
+    const senderLabel = req.user!.name || `@${req.user!.username}`;
     await dispatchNotification({
       userId: receiverId,
       senderId: currentUserId,
-      title: 'New Friend Request',
-      message: `@${req.user!.username} sent you a friend request.`,
+      title: 'Friend Request',
+      message: `${senderLabel} sent you a friend request.`,
       type: 'friend_request',
       url: '/friends?tab=received',
       metadata: { requestId: newRequest._id, senderId: currentUserId },
@@ -247,7 +291,7 @@ export const getReceivedRequests = async (req: AuthenticatedRequest, res: Respon
       receiver: currentUserId,
       status: 'pending',
     })
-      .populate('sender', '_id name username displayId avatar')
+      .populate('sender', '_id name username avatar')
       .sort({ createdAt: -1 });
 
     const formatted = await Promise.all(
@@ -260,7 +304,6 @@ export const getReceivedRequests = async (req: AuthenticatedRequest, res: Respon
             _id: sender?._id,
             name: sender?.name || sender?.username || 'User',
             username: sender?.username || 'Unknown',
-            displayId: sender?.displayId || '',
             avatar: sender?.avatar || '',
             squadmatesCount,
           },
@@ -287,7 +330,7 @@ export const getSentRequests = async (req: AuthenticatedRequest, res: Response):
       sender: currentUserId,
       status: 'pending',
     })
-      .populate('receiver', '_id name username displayId avatar')
+      .populate('receiver', '_id name username avatar')
       .sort({ createdAt: -1 });
 
     const formatted = requests.map((r: any) => ({
@@ -296,7 +339,6 @@ export const getSentRequests = async (req: AuthenticatedRequest, res: Response):
         _id: r.receiver?._id,
         name: r.receiver?.name || r.receiver?.username || 'User',
         username: r.receiver?.username || 'Unknown',
-        displayId: r.receiver?.displayId || '',
         avatar: r.receiver?.avatar || '',
       },
       status: r.status,
@@ -418,28 +460,53 @@ export const getFriends = async (req: AuthenticatedRequest, res: Response): Prom
       status: 'accepted',
       $or: [{ sender: currentUserId }, { receiver: currentUserId }],
     })
-      .populate('sender', '_id name username displayId avatar')
-      .populate('receiver', '_id name username displayId avatar')
-      .sort({ updatedAt: -1 });
+      .populate('sender', '_id name username avatar')
+      .populate('receiver', '_id name username avatar')
+      .sort({ updatedAt: -1 })
+      .lean();
 
-    const friendsList = await Promise.all(
-      friendships.map(async (f: any) => {
-        const isCurrentSender = f.sender._id.toString() === currentUserId.toString();
+    const friendEntries = friendships
+      .map((f: any) => {
+        const isCurrentSender = f.sender?._id?.toString() === currentUserId.toString();
         const friend = isCurrentSender ? f.receiver : f.sender;
-        const squadmatesCount = friend ? await getSquadmatesCount(friend._id) : 0;
-
-        return {
-          _id: friend?._id,
-          name: friend?.name || friend?.username || 'User',
-          username: friend?.username || 'Unknown',
-          displayId: friend?.displayId || '',
-          avatar: friend?.avatar || '',
-          squadmatesCount,
-          friendshipId: f._id,
-          friendsSince: f.updatedAt || f.createdAt,
-        };
+        return friend?._id ? { friendship: f, friend } : null;
       })
-    );
+      .filter(Boolean) as Array<{ friendship: any; friend: any }>;
+
+    // Single batched aggregation eliminates N+1 squadmates count queries
+    const friendObjectIds = friendEntries.map((e) => e.friend._id);
+    const squadCountMap = new Map<string, number>();
+
+    if (friendObjectIds.length > 0) {
+      const friendIdStrSet = new Set(friendObjectIds.map((id) => id.toString()));
+      const aggCounts = await FriendRequest.aggregate([
+        {
+          $match: {
+            status: 'accepted',
+            $or: [{ sender: { $in: friendObjectIds } }, { receiver: { $in: friendObjectIds } }],
+          },
+        },
+        { $project: { participants: ['$sender', '$receiver'] } },
+        { $unwind: '$participants' },
+        { $group: { _id: '$participants', count: { $sum: 1 } } },
+      ]);
+      for (const row of aggCounts) {
+        const key = row._id?.toString();
+        if (key && friendIdStrSet.has(key)) {
+          squadCountMap.set(key, row.count);
+        }
+      }
+    }
+
+    const friendsList = friendEntries.map(({ friendship: f, friend }) => ({
+      _id: friend._id,
+      name: friend.name || friend.username || 'User',
+      username: friend.username || 'Unknown',
+      avatar: friend.avatar || '',
+      squadmatesCount: squadCountMap.get(friend._id.toString()) || 0,
+      friendshipId: f._id,
+      friendsSince: f.updatedAt || f.createdAt,
+    }));
 
     sendSuccess(res, 'Friends list retrieved successfully', friendsList);
   } catch (error: any) {

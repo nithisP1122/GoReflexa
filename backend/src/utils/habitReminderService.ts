@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 import { Habit, IHabit } from '../models/Habit';
-import { HabitReminder, ReminderType } from '../models/HabitReminder';
+import { HabitReminder, ActiveReminderType } from '../models/HabitReminder';
 import { HabitCompletion } from '../models/HabitCompletion';
+import { ProofSubmission } from '../models/ProofSubmission';
 import { Notification } from '../models/Notification';
 import { User } from '../models/User';
 import { sendPushToUser } from './pushService';
@@ -9,6 +10,48 @@ import { realtimeEngine } from './realtimeEngine';
 import { getTimeInfo } from './timeUtils';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * Strictly TWO smart reminders per scheduled habit occurrence:
+ * 1) 1 hour (60 minutes) before the habit start time
+ * 2) 10 minutes before the habit start time
+ * No every-10-minute spam or extra reminders.
+ */
+export const SMART_HABIT_REMINDER_OFFSETS: ReadonlyArray<{
+  type: ActiveReminderType;
+  offsetMinutes: number;
+}> = [
+  { type: '1_hour', offsetMinutes: -60 },
+  { type: '10_mins', offsetMinutes: -10 },
+];
+
+/**
+ * Adds `days` calendar days to a YYYY-MM-DD date string without local-timezone drift.
+ */
+export function addDaysToDateStr(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const yyyy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Pure deterministic helper: given a habit date (YYYY-MM-DD), start time (HH:mm), and IANA timezone,
+ * returns strictly the TWO reminder UTC timestamps: 60 minutes before and 10 minutes before.
+ */
+export function computeSmartReminderSchedule(
+  dateStr: string,
+  startTime: string,
+  timezone: string = 'Asia/Kolkata'
+): Array<{ type: ActiveReminderType; offsetMinutes: number; scheduledTime: Date }> {
+  return SMART_HABIT_REMINDER_OFFSETS.map(({ type, offsetMinutes }) => ({
+    type,
+    offsetMinutes,
+    scheduledTime: calculateReminderUtcDate(dateStr, startTime, offsetMinutes, timezone),
+  }));
+}
 
 /**
  * Given a local date (YYYY-MM-DD), a local time (HH:mm), an offset in minutes (e.g. -60 or -30),
@@ -146,17 +189,15 @@ export async function syncHabitReminders(habitId: string | mongoose.Types.Object
       { $set: { status: 'cancelled' } }
     );
 
-    // Generate upcoming dates (today, tomorrow, and day after tomorrow)
+    // Generate upcoming dates in the user's IANA timezone (today, tomorrow, and day after tomorrow)
     const timeInfo = getTimeInfo(timezone);
     const todayStr = timeInfo.dateStr;
 
-    const datesToEvaluate: string[] = [todayStr];
-    for (let i = 1; i <= 2; i++) {
-      const d = new Date();
-      d.setDate(d.getDate() + i);
-      const nextTimeInfo = getTimeInfo(timezone, undefined, d.toISOString().split('T')[0]);
-      datesToEvaluate.push(nextTimeInfo.dateStr);
-    }
+    const datesToEvaluate: string[] = [
+      todayStr,
+      addDaysToDateStr(todayStr, 1),
+      addDaysToDateStr(todayStr, 2),
+    ];
 
     const now = new Date();
     const startTime = habit.schedule.startTime || '08:00';
@@ -166,23 +207,22 @@ export async function syncHabitReminders(habitId: string | mongoose.Types.Object
         continue;
       }
 
-      // Check if habit is already completed for dateStr
-      const isCompleted = await HabitCompletion.exists({
-        habit: habit._id,
-        date: dateStr,
-      });
-      if (isCompleted) {
+      // Check if habit is already completed or proof already submitted for dateStr
+      const [isCompleted, hasProof] = await Promise.all([
+        HabitCompletion.exists({ habit: habit._id, date: dateStr }),
+        ProofSubmission.exists({
+          habit: habit._id,
+          occurrenceDate: dateStr,
+          status: { $in: ['pending', 'approved'] },
+        }),
+      ]);
+      if (isCompleted || hasProof) {
         continue;
       }
 
-      const remindersToSchedule: { type: ReminderType; offset: number }[] = [
-        { type: '1_hour', offset: -60 },
-        { type: '30_mins', offset: -30 },
-      ];
+      const remindersToSchedule = computeSmartReminderSchedule(dateStr, startTime, timezone);
 
-      for (const { type, offset } of remindersToSchedule) {
-        const scheduledTime = calculateReminderUtcDate(dateStr, startTime, offset, timezone);
-
+      for (const { type, scheduledTime } of remindersToSchedule) {
         // Only schedule if the reminder time is in the future
         if (scheduledTime.getTime() > now.getTime()) {
           const dedupKey = `${habit._id}_${dateStr}_${type}`;
@@ -277,44 +317,76 @@ export async function processDueHabitReminders(): Promise<number> {
       const habit = reminder.habit as any;
       const user = reminder.user as any;
 
+      // 0. Cancel any legacy non-standard reminder types (e.g., old '30_mins' rows)
+      if (reminder.reminderType !== '1_hour' && reminder.reminderType !== '10_mins') {
+        await HabitReminder.updateOne({ _id: reminder._id, status: 'pending' }, { $set: { status: 'cancelled' } });
+        continue;
+      }
+
       // 1. If habit deleted, not found, or archived: cancel
       if (!habit || habit.isArchived) {
-        reminder.status = 'cancelled';
-        await reminder.save();
+        await HabitReminder.updateOne({ _id: reminder._id, status: 'pending' }, { $set: { status: 'cancelled' } });
         continue;
       }
 
-      // 2. If habit already completed for occurrence date: skip
-      const isCompleted = await HabitCompletion.exists({
-        habit: habit._id,
-        date: reminder.occurrenceDate,
-      });
-      if (isCompleted) {
-        reminder.status = 'skipped';
-        await reminder.save();
+      // 1b. Skip stale reminders whose habit start time has already passed (e.g. after extended offline downtime)
+      const userTz = user?.timezone || 'Asia/Kolkata';
+      const habitStartUtc = calculateReminderUtcDate(
+        reminder.occurrenceDate,
+        reminder.habitStartTime,
+        0,
+        userTz
+      );
+      if (now.getTime() > habitStartUtc.getTime() + 10 * 60 * 1000) {
+        await HabitReminder.updateOne({ _id: reminder._id, status: 'pending' }, { $set: { status: 'skipped' } });
         continue;
       }
 
-      // 3. Prepare notification copy
+      // 2. If habit already completed or proof already submitted for occurrence date: skip
+      const [isCompleted, hasProof] = await Promise.all([
+        HabitCompletion.exists({ habit: habit._id, date: reminder.occurrenceDate }),
+        ProofSubmission.exists({
+          habit: habit._id,
+          occurrenceDate: reminder.occurrenceDate,
+          status: { $in: ['pending', 'approved'] },
+        }),
+      ]);
+      if (isCompleted || hasProof) {
+        await HabitReminder.updateOne({ _id: reminder._id, status: 'pending' }, { $set: { status: 'skipped' } });
+        continue;
+      }
+
+      // 2b. Atomic claim prevents duplicate notifications across concurrent cron ticks or multi-instance workers
+      const claimed = await HabitReminder.findOneAndUpdate(
+        { _id: reminder._id, status: 'pending' },
+        { $set: { status: 'sent', sentAt: now } },
+        { new: true }
+      );
+      if (!claimed) {
+        continue;
+      }
+
+      // 3. Prepare notification copy (exact 1 hour before or 10 minutes before)
       const formattedTime = formatTime12h(reminder.habitStartTime);
       const is1Hour = reminder.reminderType === '1_hour';
 
-      const title = is1Hour
-        ? `⏰ Habit Reminder: ${habit.name}`
-        : `⚡ Habit Reminder: ${habit.name}`;
+      const title = `Habit Reminder: ${habit.name}`;
 
       const message = is1Hour
-        ? `Your habit "${habit.name}" is scheduled in 1 hour (at ${formattedTime}). Get ready!`
-        : `Your habit "${habit.name}" starts in 30 minutes (at ${formattedTime}). You've got this!`;
+        ? `"${habit.name}" starts in 1 hour at ${formattedTime}.`
+        : `"${habit.name}" starts in 10 minutes at ${formattedTime}.`;
 
       const tag = `habit-reminder-${habit._id}-${reminder.occurrenceDate}-${reminder.reminderType}`;
+      const targetUserId = user?._id || reminder.user;
 
       // 4. Create in-app Notification record
       const notifDoc = await Notification.create({
-        user: reminder.user,
+        user: targetUserId,
         title,
         message,
         type: 'habit',
+        url: '/habits',
+        dedupeKey: tag,
         metadata: {
           habitId: habit._id,
           occurrenceDate: reminder.occurrenceDate,
@@ -326,16 +398,16 @@ export async function processDueHabitReminders(): Promise<number> {
 
       // 5. Real-time SSE dispatch to open tabs
       try {
-        realtimeEngine.sendToUser(reminder.user.toString(), 'new_notification', {
+        realtimeEngine.sendToUser(targetUserId.toString(), 'new_notification', {
           notification: notifDoc,
         });
       } catch (e: any) {
         console.warn('[HabitReminder] SSE send error:', e.message);
       }
 
-      // 6. Direct Phone Push Notification (Web Push via Service Worker / FCM)
+      // 6. Direct Phone Push Notification (FCM Lock-Screen + Web Push via Service Worker)
       try {
-        await sendPushToUser(reminder.user, {
+        await sendPushToUser(targetUserId, {
           title,
           body: message,
           tag,
@@ -343,7 +415,9 @@ export async function processDueHabitReminders(): Promise<number> {
           badge: '/icons/badge-72x72.png',
           data: {
             url: '/habits',
-            type: 'habit',
+            type: 'habit_reminder',
+            notificationType: 'habit_reminder',
+            channelId: 'goreflexa_reminders_v2',
             habitId: habit._id.toString(),
             occurrenceDate: reminder.occurrenceDate,
             reminderType: reminder.reminderType,
@@ -351,13 +425,9 @@ export async function processDueHabitReminders(): Promise<number> {
           },
         });
       } catch (pushErr: any) {
-        console.warn('[HabitReminder] Web push dispatch warning:', pushErr.message);
+        console.warn('[HabitReminder] Push dispatch warning:', pushErr.message);
       }
 
-      // 7. Mark reminder as sent
-      reminder.status = 'sent';
-      reminder.sentAt = new Date();
-      await reminder.save();
       count++;
     }
   } catch (err: any) {

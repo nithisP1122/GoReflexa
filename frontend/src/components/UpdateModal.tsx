@@ -1,10 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
 import {
   checkForUpdates,
-  triggerApkDownload,
+  startAppUpdate,
+  openAndroidUnknownSourcesSettings,
+  retryPendingNativeInstall,
+  savePendingUpdateAttempt,
   AppReleaseInfo,
+  NativeUpdateEventDetail,
 } from '../utils/appUpdateChecker';
 import {
   Sparkles,
@@ -12,91 +18,230 @@ import {
   AlertCircle,
   X,
   CheckCircle2,
-  ExternalLink,
   ShieldCheck,
+  RefreshCw,
+  Settings,
 } from 'lucide-react';
+
+type UpdateUiStage =
+  | 'idle'
+  | 'downloading'
+  | 'verifying'
+  | 'permission_required'
+  | 'installing'
+  | 'failed'
+  | 'interrupted';
 
 export const UpdateModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [release, setRelease] = useState<AppReleaseInfo | null>(null);
   const [currentVersion, setCurrentVersion] = useState<string>('');
+  const [currentVersionCode, setCurrentVersionCode] = useState<number>(0);
+  const [installedFromPlayStore, setInstalledFromPlayStore] = useState<boolean>(false);
   const [isMandatory, setIsMandatory] = useState<boolean>(false);
-  const [downloading, setDownloading] = useState<boolean>(false);
-  const [downloadStarted, setDownloadStarted] = useState<boolean>(false);
 
-  useEffect(() => {
-    let isMounted = true;
+  const [stage, setStage] = useState<UpdateUiStage>('idle');
+  const [progress, setProgress] = useState<number>(0);
+  const [statusMessage, setStatusMessage] = useState<string>('');
 
-    async function runCheck() {
-      try {
-        const result = await checkForUpdates();
-        if (isMounted && result.updateAvailable && result.release) {
-          setRelease(result.release);
-          setCurrentVersion(result.currentVersion);
-          setIsMandatory(result.isMandatory);
-          setIsOpen(true);
-        }
-      } catch (err) {
-        console.error('[UpdateModal] Check error:', err);
+  // Session-only hide flag when user taps "Later" on an OPTIONAL update before starting download.
+  // NEVER suppresses the popup after the user actually clicks "Update Now" or on a future release.
+  const hiddenThisSessionVersionRef = useRef<number>(0);
+  const activeAttemptRef = useRef<boolean>(false);
+  const releaseRef = useRef<AppReleaseInfo | null>(null);
+  releaseRef.current = release;
+
+  const verifyUpdateStatus = useCallback(async (force = false) => {
+    try {
+      const result = await checkForUpdates({ force });
+
+      if (!result.updateAvailable || !result.release) {
+        // Installed version is verified >= latest release -> automatically dismiss popup!
+        activeAttemptRef.current = false;
+        setIsOpen(false);
+        setRelease(null);
+        setStage('idle');
+        setProgress(0);
+        setStatusMessage('');
+        return;
       }
-    }
 
-    // Delay slightly to let app initialize smoothly
+      const targetCode = Number(result.release.latestVersionCode);
+      setRelease(result.release);
+      setCurrentVersion(result.currentVersion);
+      setCurrentVersionCode(result.currentVersionCode);
+      setInstalledFromPlayStore(result.installedFromPlayStore);
+      setIsMandatory(result.isMandatory);
+
+      // If an update attempt was started and user returned without completing install,
+      // keep the popup open and inform them clearly so they can retry.
+      if (result.previousAttemptIncomplete) {
+        activeAttemptRef.current = true;
+        setStage('interrupted');
+        setStatusMessage(
+          `Update to v${result.release.latestVersion} was not completed yet. Tap Retry Update to finish installing.`
+        );
+        setIsOpen(true);
+        return;
+      }
+
+      if (!result.isMandatory && hiddenThisSessionVersionRef.current === targetCode) {
+        return;
+      }
+
+      setIsOpen(true);
+    } catch (err) {
+      console.error('[UpdateModal] Check error:', err);
+    }
+  }, []);
+
+  // 1. Single startup version check (delayed slightly so initial screen renders fast)
+  useEffect(() => {
     const timer = setTimeout(() => {
-      runCheck();
+      verifyUpdateStatus(false);
     }, 1500);
 
+    return () => clearTimeout(timer);
+  }, [verifyUpdateStatus]);
+
+  // 2. Listen for native Android AppUpdateInstaller progress/verification/error events
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onNativeUpdateEvent = (evt: Event) => {
+      const detail = (evt as CustomEvent<NativeUpdateEventDetail>)?.detail;
+      if (!detail || !detail.stage) return;
+
+      setStage(detail.stage);
+      if (typeof detail.progress === 'number') {
+        setProgress(Math.max(0, Math.min(100, detail.progress)));
+      }
+      if (detail.message) {
+        setStatusMessage(detail.message);
+      }
+
+      const rel = releaseRef.current;
+      if (rel) {
+        savePendingUpdateAttempt({
+          targetVersion: rel.latestVersion,
+          targetVersionCode: Number(rel.latestVersionCode),
+          startedAt: Date.now(),
+          stage: detail.stage,
+          lastError: detail.stage === 'failed' || detail.stage === 'interrupted' ? detail.message : undefined,
+        });
+      }
+    };
+
+    window.addEventListener('goreflexa_app_update_event', onNativeUpdateEvent);
     return () => {
-      isMounted = false;
-      clearTimeout(timer);
+      window.removeEventListener('goreflexa_app_update_event', onNativeUpdateEvent);
     };
   }, []);
+
+  // 3. Re-verify actual installed version when user returns from Android Package Installer or Settings
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleResumeCheck = () => {
+      // If user was granting 'Install unknown apps' permission, retry pending verified APK install
+      if (stage === 'permission_required' && retryPendingNativeInstall()) {
+        return;
+      }
+      // Force re-verification whenever returning from an active update attempt
+      verifyUpdateStatus(activeAttemptRef.current);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        handleResumeCheck();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('App')) {
+      App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) {
+          handleResumeCheck();
+        }
+      })
+        .then((handle) => {
+          appStateHandle = handle;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (appStateHandle) {
+        appStateHandle.remove().catch(() => {});
+      }
+    };
+  }, [stage, verifyUpdateStatus]);
 
   if (!isOpen || !release) {
     return null;
   }
 
-  const handleDismiss = () => {
-    if (isMandatory) return;
-    try {
-      if (typeof window !== 'undefined' && release) {
-        localStorage.setItem('goreflexa_dismissed_update_version', release.latestVersion);
-      }
-    } catch (e) {
-      console.warn('Could not store dismissal preference:', e);
-    }
+  // Optional session-only close (NEVER allowed once mandatory or during active install)
+  const canCloseTemporarily =
+    !isMandatory && stage !== 'downloading' && stage !== 'verifying';
+
+  const handleCloseLater = () => {
+    if (!canCloseTemporarily) return;
+    hiddenThisSessionVersionRef.current = Number(release.latestVersionCode);
     setIsOpen(false);
   };
 
+  // Clicking "Update Now" NEVER dismisses the popup — it stays visible until
+  // Android completes installation and version verification confirms installed >= latest.
   const handleUpdateNow = () => {
-    setDownloading(true);
-    triggerApkDownload(release.apkUrl);
-    setTimeout(() => {
-      setDownloading(false);
-      setDownloadStarted(true);
-    }, 1200);
+    activeAttemptRef.current = true;
+    setProgress(0);
+
+    const mode = startAppUpdate(release, installedFromPlayStore);
+    if (mode === 'play_store') {
+      setStage('installing');
+      setStatusMessage(
+        'Opening Google Play Store. Complete the update there and return to GoReflexa — your account and data remain safe.'
+      );
+    } else if (mode === 'native_apk') {
+      setStage('downloading');
+      setStatusMessage('Starting secure verified download...');
+    } else {
+      setStage('installing');
+      setStatusMessage(
+        'Download started. Open the downloaded GoReflexa APK from your notification bar to install in-place without losing your account or data.'
+      );
+    }
   };
+
+  const isBusy = stage === 'downloading' || stage === 'verifying';
+  const hasProblem = stage === 'failed' || stage === 'interrupted';
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm transition-opacity duration-300"
+      data-testid="app-update-modal"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm transition-opacity duration-300"
       onClick={() => {
-        if (!isMandatory) handleDismiss();
+        if (canCloseTemporarily && !activeAttemptRef.current) handleCloseLater();
       }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="update-modal-title"
     >
       <div
-        className="relative w-full max-w-md rounded-3xl bg-[#0B0B0C] dark:bg-[#141416] border border-[#2C2D31] dark:border-[#2C2D31] p-6 sm:p-7 shadow-2xl text-[#A63D46] dark:text-white transition-all transform animate-in fade-in zoom-in-95 duration-200"
+        className="relative w-full max-w-md rounded-3xl bg-[#141416] border border-[#2C2D31] p-6 sm:p-7 shadow-2xl text-white transition-all transform animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Dismiss Button (Only if update is optional) */}
-        {!isMandatory && (
+        {/* Temporary Dismiss Button (Only if optional & not currently downloading) */}
+        {canCloseTemporarily && (
           <button
-            onClick={handleDismiss}
-            aria-label="Close update prompt"
-            className="absolute top-4 right-4 p-2 rounded-full text-[#8A8D93] hover:text-[#A63D46] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 transition"
+            type="button"
+            onClick={handleCloseLater}
+            aria-label="Remind me later"
+            className="absolute top-4 right-4 p-2 rounded-full text-[#8A8D93] hover:text-white hover:bg-white/5 transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -104,86 +249,125 @@ export const UpdateModal: React.FC = () => {
 
         {/* Brand & App Icon Header */}
         <div className="flex items-center gap-3.5 mb-5">
-          <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#A63D46] to-[#141416] flex items-center justify-center shadow-md shadow-[#A63D46]/20 shrink-0">
-            <Sparkles className="h-6 w-6 text-[#F7FAFE]" />
+          <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#A63D46] to-[#1A1A1D] flex items-center justify-center shadow-md shadow-[#A63D46]/25 shrink-0 border border-[#A63D46]/30">
+            <Sparkles className="h-6 w-6 text-white" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#A63D46] dark:text-[#A63D46]">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#A63D46]">
                 GoReflexa Update
               </span>
               {isMandatory && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/25">
                   Required
                 </span>
               )}
             </div>
-            <h2 id="update-modal-title" className="text-xl font-bold tracking-tight text-[#A63D46] dark:text-white">
+            <h2 id="update-modal-title" className="text-xl font-bold tracking-tight text-white">
               New Version Available
             </h2>
           </div>
         </div>
 
         {/* Version Comparison Card */}
-        <div className="mb-4 p-3.5 rounded-2xl bg-white dark:bg-[#0B0B0C] border border-[#2C2D31] dark:border-[#2C2D31] flex items-center justify-between">
+        <div className="mb-4 p-3.5 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-medium text-[#8A8D93] dark:text-[#8A8D93] block">
-              Current Build
-            </span>
-            <span className="text-sm font-semibold text-[#8A8D93] dark:text-[#8A8D93]">
-              v{currentVersion || '1.0.1'}
+            <span className="text-[11px] font-medium text-[#8A8D93] block">Installed Version</span>
+            <span className="text-sm font-semibold text-[#8A8D93]">
+              {currentVersion ? `v${currentVersion}` : 'Installed'}
+              {currentVersionCode > 0 ? ` (${currentVersionCode})` : ''}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#0B0B0C] dark:bg-[#A63D46] text-[#1E40AF] dark:text-white text-xs font-medium">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#A63D46] text-white text-xs font-bold">
             <span>&rarr;</span>
           </div>
           <div className="text-right">
-            <span className="text-[11px] font-medium text-[#8A8D93] dark:text-[#8A8D93] block">
-              Latest Release
-            </span>
-            <span className="text-sm font-bold text-[#A63D46] dark:text-[#16A779]">
-              v{release.latestVersion} (Build {release.latestVersionCode})
+            <span className="text-[11px] font-medium text-[#8A8D93] block">Latest Version</span>
+            <span className="text-sm font-bold text-[#32D296]">
+              v{release.latestVersion} ({release.latestVersionCode})
             </span>
           </div>
         </div>
 
-        {/* Mandatory notice */}
+        {/* Mandatory Notice */}
         {isMandatory && (
-          <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-300">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
             <span>
-              This update is mandatory to ensure continued compatibility with notifications and habit tracking services.
+              This update is required to keep notifications, alarms, and habit tracking synchronized.
             </span>
           </div>
         )}
 
         {/* Release Notes */}
-        <div className="mb-5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#8A8D93] dark:text-[#8A8D93] block mb-1.5">
+        <div className="mb-4">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#8A8D93] block mb-1.5">
             What&apos;s New
           </span>
-          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#0B0B0C] border border-[#2C2D31] dark:border-[#2C2D31] text-xs leading-relaxed text-white dark:text-[#E2E8F0] max-h-36 overflow-y-auto">
+          <div className="p-3.5 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] text-xs leading-relaxed text-[#E2E8F0] max-h-32 overflow-y-auto">
             {release.releaseNotes}
           </div>
-          {release.fileSize && (
-            <div className="mt-2 flex items-center justify-between text-[11px] text-[#8A8D93] dark:text-[#8A8D93] px-1">
-              <span>Download package:</span>
-              <span className="font-semibold text-[#A63D46] dark:text-white">
-                {release.fileSize}
-              </span>
+          {release.fileSize && !installedFromPlayStore && (
+            <div className="mt-2 flex items-center justify-between text-[11px] text-[#8A8D93] px-1">
+              <span>Verified package size:</span>
+              <span className="font-semibold text-white">{release.fileSize}</span>
             </div>
           )}
         </div>
 
-        {/* Download Guide Notice once triggered */}
-        {downloadStarted && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-[#0B0B0C] dark:bg-[#A63D46]/60 border border-[#DCE7F7] dark:border-[#2C2D31] flex items-start gap-2.5 text-xs text-[#A63D46] dark:text-white animate-in fade-in duration-200">
-            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#1E40AF] dark:text-[#16A779]" />
-            <div>
-              <strong className="block mb-0.5">Download in progress!</strong>
-              <span>
-                Tap the downloaded file in your notification bar or Downloads folder to install. Your existing account and habits remain safe.
+        {/* Live Progress / Verification / Permission / Error Feedback */}
+        {isBusy && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-white">
+                {stage === 'verifying' ? 'Verifying Package...' : 'Downloading Update...'}
               </span>
+              <span className="font-bold text-[#A63D46]">{progress}%</span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#1A1A1D] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#A63D46] to-[#B64B54] transition-all duration-200"
+                style={{ width: `${Math.max(8, progress)}%` }}
+              />
+            </div>
+            {statusMessage && <p className="text-[11px] text-[#8A8D93]">{statusMessage}</p>}
+          </div>
+        )}
+
+        {stage === 'permission_required' && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 text-xs text-amber-200">
+            <div className="flex items-start gap-2">
+              <Settings className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+              <span>{statusMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={openAndroidUnknownSourcesSettings}
+              className="w-full py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold text-xs border border-amber-500/40 transition cursor-pointer"
+            >
+              Open Android Install Settings
+            </button>
+          </div>
+        )}
+
+        {stage === 'installing' && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#32D296]/10 border border-[#32D296]/30 flex items-start gap-2.5 text-xs text-[#E2E8F0]">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#32D296]" />
+            <div>
+              <strong className="block text-[#32D296] mb-0.5">Ready to Finish Installation</strong>
+              <span>{statusMessage}</span>
+            </div>
+          </div>
+        )}
+
+        {hasProblem && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#A63D46]/15 border border-[#A63D46]/40 flex items-start gap-2.5 text-xs text-rose-200">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#A63D46]" />
+            <div>
+              <strong className="block text-white mb-0.5">
+                {stage === 'interrupted' ? 'Update Not Completed' : 'Update Failed'}
+              </strong>
+              <span>{statusMessage || 'Please check your connection and try again.'}</span>
             </div>
           </div>
         )}
@@ -191,37 +375,45 @@ export const UpdateModal: React.FC = () => {
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
           <button
+            type="button"
+            data-testid="update-now-btn"
             onClick={handleUpdateNow}
-            disabled={downloading}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#A63D46] hover:bg-[#B64B54] active:scale-[0.99] text-white font-semibold text-sm transition-all shadow-md shadow-[#A63D46]/20 disabled:opacity-70 cursor-pointer"
+            disabled={isBusy}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#A63D46] hover:bg-[#B64B54] active:scale-[0.99] text-white font-semibold text-sm transition-all shadow-md shadow-[#A63D46]/25 disabled:opacity-70 cursor-pointer"
           >
-            {downloading ? (
+            {isBusy ? (
               <>
                 <div className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>Opening Download...</span>
+                <span>{stage === 'verifying' ? 'Verifying...' : `Downloading ${progress}%`}</span>
+              </>
+            ) : hasProblem || stage === 'installing' ? (
+              <>
+                <RefreshCw className="h-4 w-4" />
+                <span>{hasProblem ? 'Retry Update' : 'Install Again'}</span>
               </>
             ) : (
               <>
                 <Download className="h-4 w-4" />
-                <span>{downloadStarted ? 'Download Again' : 'Update Now'}</span>
+                <span>Update Now</span>
               </>
             )}
           </button>
 
-          {!isMandatory && (
+          {canCloseTemporarily && (
             <button
-              onClick={handleDismiss}
-              className="w-full sm:w-auto px-5 py-3 rounded-2xl text-xs font-semibold text-[#8A8D93] hover:text-[#A63D46] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 transition"
+              type="button"
+              onClick={handleCloseLater}
+              className="w-full sm:w-auto px-5 py-3 rounded-2xl text-xs font-semibold text-[#8A8D93] hover:text-white hover:bg-white/5 transition cursor-pointer"
             >
               Later
             </button>
           )}
         </div>
 
-        {/* Security badge footer */}
-        <div className="mt-4 pt-3 border-t border-[#2C2D31] dark:border-[#2C2D31] flex items-center justify-center gap-1.5 text-[10px] text-[#8A8D93] dark:text-[#8A8D93]">
-          <ShieldCheck className="h-3 w-3 text-[#A63D46] dark:text-[#A63D46]" />
-          <span>Official Signed Release &bull; Safe In-Place Update</span>
+        {/* Security & Data Preservation Footer */}
+        <div className="mt-4 pt-3 border-t border-[#2C2D31] flex items-center justify-center gap-1.5 text-[10px] text-[#8A8D93] text-center">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#32D296] shrink-0" />
+          <span>In-Place Update &bull; Preserves Your Login, Habits &amp; Data</span>
         </div>
       </div>
     </div>

@@ -1,0 +1,7 @@
+node_modules
+.next
+.next_prod
+.env.local
+.env.*.local
+android
+tsconfig.tsbuildinfo

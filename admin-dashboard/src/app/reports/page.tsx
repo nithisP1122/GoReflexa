@@ -1,26 +1,23 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import { AdminNavbar } from '../../components/AdminNavbar';
 import { AdminSidebar } from '../../components/AdminSidebar';
 import { adminService } from '../../services/adminService';
 import { Award, Download } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
-} from 'recharts';
 
-const COLORS = ['#A63D46', '#8A8D93', '#8A8D93', '#FFB547', '#A63D46', '#8A8D93'];
+const AdminReportsCharts = dynamic(() => import('../../components/AdminReportsCharts'), {
+  ssr: false,
+  loading: () => (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="h-80 rounded-3xl border border-[#2C2D31] bg-[#141416] animate-pulse" />
+      <div className="h-80 rounded-3xl border border-[#2C2D31] bg-[#141416] animate-pulse" />
+    </div>
+  ),
+});
 
 export default function AdminReportsPage() {
   const { isAuthenticated, isLoading } = useAdminAuth();
@@ -101,74 +98,10 @@ export default function AdminReportsPage() {
           ) : (
             <>
               {/* Category Breakdown & Proof Breakdown Charts */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Category popularity */}
-                <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 shadow-xs">
-                  <h3 className="text-base font-bold font-serif text-[#FFFFFF] border-b border-[#2C2D31] pb-3">
-                    Habits by Category
-                  </h3>
-                  <div className="h-64 w-full pt-4">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={(reports?.categoryDistribution || []).map((c: any) => ({
-                          name: c._id,
-                          count: c.count,
-                        }))}
-                        layout="vertical"
-                      >
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#2C2D31" />
-                        <XAxis type="number" stroke="#8A8D93" fontSize={11} />
-                        <YAxis type="category" dataKey="name" stroke="#8A8D93" fontSize={11} width={100} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#ffffff',
-                            borderRadius: '16px',
-                            border: '1px solid #2C2D31',
-                            fontSize: '12px',
-                          }}
-                        />
-                        <Bar dataKey="count" name="Habits" fill="#A63D46" radius={[0, 6, 6, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                {/* Proof Type Breakdown */}
-                <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 shadow-xs">
-                  <h3 className="text-base font-bold font-serif text-[#FFFFFF] border-b border-[#2C2D31] pb-3">
-                    Verification Mode Distribution
-                  </h3>
-                  <div className="h-64 w-full pt-4">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={(reports?.proofTypeDistribution || []).map((p: any) => ({
-                            name: `${p._id.toUpperCase()} Proofs`,
-                            value: p.count,
-                          }))}
-                          cx="50%"
-                          cy="50%"
-                          outerRadius={80}
-                          label
-                          dataKey="value"
-                        >
-                          {(reports?.proofTypeDistribution || []).map((_: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#ffffff',
-                            borderRadius: '16px',
-                            border: '1px solid #2C2D31',
-                            fontSize: '12px',
-                          }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              </div>
+              <AdminReportsCharts
+                categoryDistribution={reports?.categoryDistribution || []}
+                proofTypeDistribution={reports?.proofTypeDistribution || []}
+              />
 
               {/* Top Users Leaderboard */}
               <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 shadow-xs">

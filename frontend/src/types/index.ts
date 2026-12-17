@@ -18,6 +18,9 @@ export interface User {
   level: number;
   honorPoints: number;
   hpPoints?: number;
+  accountStatus?: 'activated' | 'deactivated';
+  isActivated?: boolean;
+  isSubscriptionActive?: boolean;
   subscriptionStatus?: 'unpaid' | 'active' | 'expired';
   subscriptionPlan?: string;
   subscriptionPrice?: number;
@@ -308,9 +311,11 @@ export interface ProfileUser {
   level: number;
   honorPoints: number;
   hpPoints?: number;
+  accountStatus?: 'activated' | 'deactivated';
+  isActivated?: boolean;
+  isSubscriptionActive?: boolean;
   subscriptionStatus?: 'unpaid' | 'active' | 'expired';
   subscriptionEndDate?: string | Date | null;
-  isSubscriptionActive?: boolean;
   createdAt: string;
   isPrivateProfile?: boolean;
   isLocked?: boolean;
@@ -401,6 +406,12 @@ export interface MessageItem {
   text: string;
   mediaUrl?: string;
   mediaType?: 'image' | 'video' | 'file' | 'none';
+  clientMessageId?: string;
+  deliveryStatus?: 'pending' | 'sent' | 'failed';
+  localError?: string;
+  localPreviewUrl?: string;
+  uploadProgress?: number;
+  uploadStage?: 'optimizing' | 'uploading' | 'sending';
   replyTo?: {
     _id: string;
     text: string;
