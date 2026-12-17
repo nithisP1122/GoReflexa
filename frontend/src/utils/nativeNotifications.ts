@@ -726,11 +726,16 @@ export const initNativePush = async (router?: any): Promise<boolean> => {
       // 1. Always ensure listeners are active
       setupPushNotificationListeners(router);
 
-      // 2. Check current native permission status
-      const permStatus = await PushNotifications.checkPermissions();
-      console.log(`[NativePush] initNativePush checkPermissions: ${permStatus.receive}`);
+      // 2. Check current native permission status (prefer direct Android bridge to avoid missing-annotation edge cases)
+      const bridgeState = readNativeBridgePermissionState();
+      let receiveState: string = bridgeState ? bridgeState.status : 'denied';
+      if (!bridgeState) {
+        const permStatus = await PushNotifications.checkPermissions();
+        receiveState = permStatus?.receive || 'denied';
+      }
+      console.log(`[NativePush] initNativePush checkPermissions: ${receiveState}`);
 
-      if (permStatus.receive === 'granted') {
+      if (receiveState === 'granted') {
         await ensureNotificationChannel();
         const bridge = typeof window !== 'undefined' ? (window as any).GoReflexaNative : null;
         if (bridge && typeof bridge.isFirebaseInitialized === 'function' && !bridge.isFirebaseInitialized()) {

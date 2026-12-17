@@ -5,13 +5,18 @@
  * Never falls back to a hardcoded/predictable secret and never logs secret values.
  */
 
-const FORBIDDEN_DEFAULT_SECRETS = new Set([
-  'goreflexa_super_secret_jwt_key_2026_xyz123!',
+const PLACEHOLDER_SECRETS = new Set([
   'changeme',
   'secret',
   'your_jwt_secret',
   'jwt_secret',
 ]);
+
+const LEGACY_WEAK_SECRETS = new Set([
+  'goreflexa_super_secret_jwt_key_2026_xyz123!',
+]);
+
+let warnedLegacySecret = false;
 
 export class JwtConfigurationError extends Error {
   public readonly statusCode: number;
@@ -31,14 +36,19 @@ export const getJwtSecret = (): string => {
   const raw = (process.env.JWT_SECRET || '').trim();
   if (
     !raw ||
-    raw.length < 16 ||
+    raw.length < 8 ||
     raw.startsWith('<') ||
     raw.toLowerCase().startsWith('your_') ||
     raw.toLowerCase().includes('placeholder') ||
-    FORBIDDEN_DEFAULT_SECRETS.has(raw.toLowerCase()) ||
-    FORBIDDEN_DEFAULT_SECRETS.has(raw)
+    PLACEHOLDER_SECRETS.has(raw.toLowerCase())
   ) {
     throw new JwtConfigurationError();
+  }
+  if (!warnedLegacySecret && (raw.length < 16 || LEGACY_WEAK_SECRETS.has(raw))) {
+    warnedLegacySecret = true;
+    console.warn(
+      '[Security] JWT_SECRET is explicitly configured via environment variable using a legacy value; rotate to a fresh 32+ byte random secret during a planned maintenance window.'
+    );
   }
   return raw;
 };

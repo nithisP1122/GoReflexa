@@ -242,10 +242,12 @@ export const MomentsPanel: React.FC<MomentsPanelProps> = ({
           data-testid="capture-moment-section"
           className="relative w-full flex flex-col items-center py-4 my-1"
         >
-          {/* Vertical connector above & below the camera shutter */}
+          {/* Vertical connector: connects from Unseen above, and only extends down when Viewed Moments exist */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-gradient-to-b from-[#A63D46]/40 via-[#2C2D31] to-[#2C2D31]/50"
+            className={`pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[2px] bg-gradient-to-b from-[#A63D46]/45 via-[#2C2D31] to-transparent ${
+              viewedGroups.length > 0 ? 'bottom-0' : 'h-12'
+            }`}
           />
 
           <button
@@ -273,17 +275,19 @@ export const MomentsPanel: React.FC<MomentsPanelProps> = ({
               Capture the moment
             </span>
 
-            {/* Subtle horizontal swipe cue — fades softly once user interacts */}
+            {/* Clean animated horizontal swipe hint arrow — dims softly after user interacts */}
             <span
               data-testid="capture-moment-swipe-indicator"
               aria-hidden="true"
-              className={`mt-1 inline-flex items-center gap-0.5 text-[9px] font-semibold tracking-wide text-[#C77D84] bg-[#0F0F12]/90 px-1.5 py-0.5 rounded-full border border-[#2C2D31]/80 transition-opacity duration-300 ${
-                hasInteractedWithSwipe ? 'opacity-25' : 'opacity-90'
+              className={`mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-[#F3B7BD] bg-[#16161A] px-2 py-0.5 rounded-full border border-[#A63D46]/45 shadow-xs transition-opacity duration-300 ${
+                hasInteractedWithSwipe ? 'opacity-25' : 'opacity-95'
               }`}
             >
-              <ChevronLeft className="h-2.5 w-2.5 opacity-70" />
               <span>Swipe</span>
-              <ChevronRight className={`h-2.5 w-2.5 ${hasInteractedWithSwipe ? '' : 'animate-swipe-nudge'}`} />
+              <span className={`inline-flex items-center -space-x-1.5 ${hasInteractedWithSwipe ? '' : 'animate-swipe-nudge'}`}>
+                <ChevronRight className="h-3 w-3 text-[#A63D46]" />
+                <ChevronRight className="h-3 w-3 text-[#F3B7BD]" />
+              </span>
             </span>
           </button>
         </section>

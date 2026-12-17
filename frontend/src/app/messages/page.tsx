@@ -1918,12 +1918,12 @@ function MessagesContent() {
         </div>
       )}
 
-      {/* MESSENGER CONTAINER with compact top Messages / Huddles / Friends bar + '+' button */}
+      {/* MESSENGER CONTAINER with compact top Messages / Friends / Calls bar + '+' button */}
       <div
         className={`bg-[#141416] border-[#2C2D31] shadow-card overflow-hidden flex flex-col flex-1 transition-colors ${
           isMobileChatOnly
             ? 'fixed inset-0 z-40 h-[100dvh] w-full rounded-none border-0 md:static md:z-auto md:min-h-[460px] md:h-[calc(100vh-8rem)] md:max-h-[860px] md:rounded-3xl md:border'
-            : 'relative rounded-2xl sm:rounded-3xl border min-h-[460px] h-[calc(100dvh-10rem)] sm:h-[calc(100vh-8rem)] sm:max-h-[860px]'
+            : 'relative rounded-2xl sm:rounded-3xl border min-h-[460px] h-[calc(100dvh-8.75rem)] sm:h-[calc(100vh-8rem)] sm:max-h-[860px]'
         }`}
       >
         {/* COMPACT TOP BAR: Messages | Friends | Calls + '+' icon beside them */}
@@ -1933,12 +1933,12 @@ function MessagesContent() {
             isMobileChatOnly ? 'hidden md:flex' : 'flex'
           }`}
         >
-          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 flex-1 min-w-0">
             <button
               type="button"
               data-testid="messages-top-tab-messages"
               onClick={() => switchMessagesTab('messages')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeNav === 'messages' || activeNav === 'huddles'
                   ? 'bg-[#A63D46] text-white shadow-xs'
                   : 'bg-[#1A1A1D] text-[#8A8D93] hover:text-white border border-[#2C2D31]'
@@ -1963,7 +1963,7 @@ function MessagesContent() {
               type="button"
               data-testid="messages-top-tab-friends"
               onClick={() => switchMessagesTab('friends')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeNav === 'friends'
                   ? 'bg-[#A63D46] text-white shadow-xs'
                   : 'bg-[#1A1A1D] text-[#8A8D93] hover:text-white border border-[#2C2D31]'
@@ -1988,7 +1988,7 @@ function MessagesContent() {
               type="button"
               data-testid="messages-top-tab-calls"
               onClick={() => switchMessagesTab('calls')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
                 activeNav === 'calls'
                   ? 'bg-[#A63D46] text-white shadow-xs'
                   : 'bg-[#1A1A1D] text-[#8A8D93] hover:text-white border border-[#2C2D31]'
