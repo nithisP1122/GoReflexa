@@ -12,6 +12,7 @@ import {
   deleteEducation,
   updateInterests,
   updatePrivacySettings,
+  getBlockedUsers,
   uploadAvatar,
   uploadCoverImage,
   blockUser,
@@ -35,6 +36,7 @@ router.delete('/education/:eduId', deleteEducation);
 router.put('/interests', updateInterests);
 
 // Privacy & Media
+router.get('/blocked-users', getBlockedUsers);
 router.put('/privacy', updatePrivacySettings);
 router.post('/upload-avatar', upload.single('avatar'), uploadAvatar);
 router.post('/upload-cover', upload.single('cover'), uploadCoverImage);

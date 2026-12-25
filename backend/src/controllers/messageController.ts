@@ -1543,8 +1543,8 @@ export const markMessagesRead = async (
       ),
     ]);
 
-    // Notify the other participant
-    if (otherUserId) {
+    // Notify the other participant only when user has Read Receipts enabled
+    if (otherUserId && req.user?.privacySettings?.readReceipts !== false) {
       await realtimeEngine.sendToUserAsync(
         otherUserId.toString(),
         'messages_read',

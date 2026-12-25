@@ -13,6 +13,8 @@ import {
   LogOut,
   ShieldAlert,
   Globe,
+  CreditCard,
+  MessageSquare,
 } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { getMediaUrl, getDefaultAvatar } from '../utils/media';
@@ -28,6 +30,8 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) =
 
   const navigation = [
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+    { name: 'Payments & Plans', href: '/payments', icon: CreditCard },
+    { name: 'Contact Queries', href: '/contact-queries', icon: MessageSquare },
     { name: 'Users & admin profile', href: '/users', icon: Users },
     { name: 'Submissions', href: '/submissions', icon: ShieldCheck },
     { name: 'Moderation & Reports', href: '/moderation', icon: ShieldAlert },

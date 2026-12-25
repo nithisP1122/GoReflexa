@@ -1,40 +1,44 @@
 import React from "react";
-import { Badge } from "./Badge";
 
 interface SectionHeadingProps {
-  badge?: string;
-  badgeDot?: boolean;
+  eyebrow?: string;
   title: string;
-  subtitle?: string;
-  centered?: boolean;
+  description?: string;
+  align?: "left" | "center";
   className?: string;
 }
 
 export function SectionHeading({
-  badge,
-  badgeDot = true,
+  eyebrow,
   title,
-  subtitle,
-  centered = true,
+  description,
+  align = "center",
   className = "",
 }: SectionHeadingProps) {
+  const alignment =
+    align === "center" ? "text-center mx-auto max-w-2xl" : "text-left max-w-2xl";
+
   return (
-    <div
-      className={`max-w-3xl mb-12 lg:mb-16 ${
-        centered ? "mx-auto text-center" : "text-left"
-      } ${className}`}
-    >
-      {badge && (
-        <div className="mb-4">
-          <Badge variant="cherry" withDot={badgeDot}>{badge}</Badge>
+    <div className={`${alignment} space-y-3.5 ${className}`}>
+      {eyebrow && (
+        <div
+          className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#DCE7DF]/75 border border-[#174F4B]/15 text-[#174F4B] text-xs font-semibold tracking-wider uppercase ${
+            align === "center" ? "mx-auto" : ""
+          }`}
+        >
+          <span
+            className="h-1.5 w-1.5 rounded-full bg-[#174F4B]"
+            aria-hidden="true"
+          />
+          <span>{eyebrow}</span>
         </div>
       )}
-      <h2 className="text-3xl sm:text-4xl lg:text-5xl font-serif font-bold tracking-tight text-white leading-tight">
+      <h2 className="text-3xl sm:text-4xl lg:text-[2.65rem] font-semibold tracking-tight text-[#263746] leading-[1.14]">
         {title}
       </h2>
-      {subtitle && (
-        <p className="mt-4 text-base sm:text-lg text-[#A5A8AE] leading-relaxed max-w-2xl mx-auto">
-          {subtitle}
+      {description && (
+        <p className="text-base sm:text-lg text-[#48565C] leading-relaxed">
+          {description}
         </p>
       )}
     </div>

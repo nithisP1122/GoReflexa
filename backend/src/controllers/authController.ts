@@ -174,6 +174,31 @@ const formatUserPayload = (user: IUser) => {
     avatarPreference: user.avatarPreference || '',
     companionSettings: user.companionSettings || { enabled: true },
     bio: user.bio,
+    phone: user.phone || '',
+    recoveryEmail: user.recoveryEmail || '',
+    timezone: user.timezone || 'Asia/Kolkata',
+    securitySettings: user.securitySettings || { twoFactorEnabled: false, lastPasswordChangedAt: null },
+    appearanceSettings: user.appearanceSettings || {
+      theme: 'light',
+      accentColor: '#174F4B',
+      appIcon: 'classic',
+      fontSize: 'medium',
+      animationsEnabled: true,
+      reduceMotion: false,
+    },
+    appPreferences: user.appPreferences || {
+      language: 'English',
+      mediaQuality: 'high',
+      autoPlayVideos: true,
+      downloadOverWifiOnly: false,
+      openLinksInApp: true,
+      hapticsEnabled: true,
+      focusModeEnabled: false,
+      streaksEnabled: true,
+      mediaAutoDeleteDays: 30,
+    },
+    privacySettings: user.privacySettings || {},
+    notificationSettings: user.notificationSettings || {},
     xp: user.xp,
     level: user.level,
     honorPoints: user.honorPoints,
@@ -1056,6 +1081,10 @@ export const changePassword = async (req: AuthenticatedRequest, res: Response): 
     }
 
     user.password = newPassword;
+    user.securitySettings = {
+      ...(user.securitySettings || {}),
+      lastPasswordChangedAt: new Date(),
+    };
     user.tokenVersion = (typeof user.tokenVersion === 'number' ? user.tokenVersion : 0) + 1;
     await user.save();
 

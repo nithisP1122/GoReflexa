@@ -110,4 +110,31 @@ export const profileService = {
     const res = await api.delete(`/profile/block/${userId}`);
     return res.data;
   },
+
+  async getBlockedUsers(): Promise<Array<{ _id: string; name: string; username: string; avatar?: string }>> {
+    const res = await api.get('/profile/blocked-users');
+    return res.data?.data?.blockedUsers || [];
+  },
+
+  async getSettingsBundle(): Promise<any> {
+    const res = await api.get('/users/settings-bundle');
+    return res.data?.data;
+  },
+
+  async updatePreferences(payload: Record<string, any>): Promise<any> {
+    const res = await api.put('/users/preferences', payload);
+    return res.data?.data;
+  },
+
+  async exportMyData(): Promise<Blob> {
+    const res = await api.get('/users/export-data', { responseType: 'blob' });
+    return res.data;
+  },
+
+  async deleteAccount(password: string, confirmationText: string): Promise<any> {
+    const res = await api.delete('/users/account', {
+      data: { password, confirmationText },
+    });
+    return res.data;
+  },
 };

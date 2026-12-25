@@ -1,51 +1,68 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600&display=swap');
+@import "tailwindcss";
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 
-:root {
-  --background: #0B0B0C;
-  --foreground: #FFFFFF;
-  --card-bg: #141416;
-  --elevated-bg: #1A1A1D;
-  --brand-primary: #A63D46;
-  --brand-primary-hover: #8F333B;
-  --border-color: #2C2D31;
-  --secondary-text: #A5A8AE;
-  --muted-text: #8A8D93;
-}
-
-html {
-  scroll-behavior: smooth;
-  color-scheme: dark;
+  --color-warm-ivory: #f5f0e6;
+  --color-soft-cream: #faf7f0;
+  --color-cream-white: #fffdf8;
+  --color-deep-teal: #174f4b;
+  --color-deep-teal-hover: #1F635D;
+  --color-dark-slate: #263746;
+  --color-muted-grey: #48565C;
+  --color-sage: #dce7df;
+  --color-warm-stone: #e7e0d5;
 }
 
-body {
-  background-color: #0B0B0C;
-  color: #FFFFFF;
-  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: light;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: #f5f0e6;
+    color: #263746;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: auto;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-sans);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
 }
 
-.font-serif {
-  font-family: "Playfair Display", Georgia, serif;
+/* Subtle architectural grid in deep teal opacity on Warm Ivory */
+.bg-warm-grid {
+  background-image: radial-gradient(rgba(23, 79, 75, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+/* Refined warm elevation shadows (zero harsh black) */
+.shadow-warm-sm {
+  box-shadow: 0 2px 10px rgba(38, 55, 70, 0.05), 0 1px 2px rgba(23, 79, 75, 0.04);
 }
-::-webkit-scrollbar-track {
-  background: #0B0B0C;
+
+.shadow-warm-md {
+  box-shadow: 0 12px 32px -8px rgba(38, 55, 70, 0.08), 0 2px 6px rgba(23, 79, 75, 0.05);
 }
-::-webkit-scrollbar-thumb {
-  background: #2C2D31;
-  border-radius: 4px;
+
+.shadow-warm-lg {
+  box-shadow: 0 24px 56px -14px rgba(23, 79, 75, 0.14), 0 8px 20px -6px rgba(38, 55, 70, 0.08);
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #A63D46;
+
+/* Accessible focus rings in Deep Teal */
+:focus-visible {
+  outline: 2px solid #174f4b;
+  outline-offset: 2px;
 }

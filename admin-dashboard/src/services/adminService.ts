@@ -190,4 +190,57 @@ export const adminService = {
     const res = await api.get('/admin/moderation/communities', { params });
     return res.data;
   },
+
+  // Payments & Subscriptions Management
+  getPayments: async (params?: {
+    status?: string;
+    refundStatus?: string;
+    platform?: string;
+    environment?: string;
+    plan?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const res = await api.get('/admin/payments', { params });
+    return res.data;
+  },
+
+  // Website Contact Queries Management
+  getContactQueries: async (params?: {
+    status?: string;
+    search?: string;
+    sort?: 'newest' | 'oldest';
+    page?: number;
+    limit?: number;
+  }) => {
+    const res = await api.get('/admin/contact-queries', { params });
+    return res.data;
+  },
+
+  getContactQueryById: async (id: string) => {
+    const res = await api.get(`/admin/contact-queries/${id}`);
+    return res.data;
+  },
+
+  updateContactQuery: async (
+    id: string,
+    data: { status?: 'new' | 'in_progress' | 'resolved'; adminNotes?: string }
+  ) => {
+    const res = await api.patch(`/admin/contact-queries/${id}`, data);
+    return res.data;
+  },
+
+  replyToContactQuery: async (
+    id: string,
+    data: { subject: string; message: string; markResolved?: boolean }
+  ) => {
+    const res = await api.post(`/admin/contact-queries/${id}/reply`, data);
+    return res.data;
+  },
+
+  deleteContactQuery: async (id: string) => {
+    const res = await api.delete(`/admin/contact-queries/${id}`);
+    return res.data;
+  },
 };

@@ -204,9 +204,12 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
       !isTargetBlockedByViewer &&
       targetActivation.isActivated;
 
-    // Strict private/friends-only profile rule (Public profiles removed):
-    // Only self and accepted friends can view full profile details.
-    const isRestricted = !isSelf && friendshipStatus !== 'friends';
+    // Visibility evaluation respects user privacy settings while keeping strangers friends-only by default
+    const profVis = targetUser.privacySettings?.profileVisibility || 'friends';
+    const actVis = targetUser.privacySettings?.activityVisibility || 'friends';
+    const isRestricted =
+      !isSelf &&
+      (profVis === 'private' || (friendshipStatus !== 'friends' && profVis !== 'everyone'));
 
     if (isRestricted) {
       sendSuccess(res, 'Profile retrieved (restricted to friends)', {
@@ -251,12 +254,17 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
           totalHabitsCount: rawStats.totalHabitsCount,
         };
 
-    // Online status: check real-time connection or recent activity within 5 minutes
-    const isConnectedNow = realtimeEngine.isUserOnline(targetUserId.toString());
+    // Online status: check real-time connection or recent activity within 5 minutes (respects showOnlineStatus)
+    const showOnlineAllowed = isSelf || targetUser.privacySettings?.showOnlineStatus !== false;
+    const isConnectedNow = showOnlineAllowed && realtimeEngine.isUserOnline(targetUserId.toString());
     const isRecentlyActive =
+      showOnlineAllowed &&
       targetUser.lastActiveAt &&
       new Date().getTime() - new Date(targetUser.lastActiveAt).getTime() < 5 * 60 * 1000;
     const isOnline = isConnectedNow || !!isRecentlyActive;
+
+    const activityAllowed =
+      isSelf || (actVis !== 'private' && (friendshipStatus === 'friends' || actVis === 'everyone'));
 
     const visibleSections = targetUser.privacySettings?.visibleSections || {
       about: true,
@@ -281,8 +289,8 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
       level: targetUser.level,
       honorPoints: targetUser.honorPoints,
       hpPoints: targetUser.hpPoints ?? targetUser.honorPoints ?? 0,
-      isPublicProfile: false,
-      isPrivateProfile: true,
+      isPublicProfile: profVis === 'everyone',
+      isPrivateProfile: profVis !== 'everyone',
       isLocked: false,
       relationship: {
         isSelf,
@@ -294,7 +302,13 @@ export const getUserProfile = async (req: AuthenticatedRequest, res: Response): 
         canSendFriendRequest,
         isBlocked: isTargetBlockedByViewer,
       },
-      stats,
+      stats: activityAllowed
+        ? stats
+        : {
+            ...stats,
+            habitsCompletedCount: 0,
+            totalHabitsCount: 0,
+          },
       isOnline,
     };
 
@@ -846,7 +860,17 @@ export const updatePrivacySettings = async (
 ): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const { isPrivateProfile, visibleSections, whoCanMessage, whoCanSendFriendRequests } = req.body;
+    const {
+      isPrivateProfile,
+      profileVisibility,
+      activityVisibility,
+      showOnlineStatus,
+      readReceipts,
+      dataUsageConsent,
+      visibleSections,
+      whoCanMessage,
+      whoCanSendFriendRequests,
+    } = req.body;
 
     const user = await User.findById(userId);
     if (!user) {
@@ -858,6 +882,15 @@ export const updatePrivacySettings = async (
       user.privacySettings = {
         isPublicProfile: false,
         isPrivateProfile: true,
+        profileVisibility: 'friends',
+        activityVisibility: 'friends',
+        showOnlineStatus: true,
+        readReceipts: true,
+        dataUsageConsent: {
+          analytics: true,
+          personalizedSuggestions: true,
+          crashDiagnostics: true,
+        },
         visibleSections: {
           about: true,
           education: true,
@@ -872,9 +905,37 @@ export const updatePrivacySettings = async (
       };
     }
 
-    // Profiles are always private (friends-only); public option is disabled
-    user.privacySettings.isPrivateProfile = true;
-    user.privacySettings.isPublicProfile = false;
+    if (profileVisibility === 'everyone' || profileVisibility === 'friends' || profileVisibility === 'private') {
+      user.privacySettings.profileVisibility = profileVisibility;
+      user.privacySettings.isPrivateProfile = profileVisibility !== 'everyone';
+      user.privacySettings.isPublicProfile = profileVisibility === 'everyone';
+    } else if (typeof isPrivateProfile === 'boolean') {
+      user.privacySettings.isPrivateProfile = true;
+      user.privacySettings.isPublicProfile = false;
+    }
+
+    if (activityVisibility === 'everyone' || activityVisibility === 'friends' || activityVisibility === 'private') {
+      user.privacySettings.activityVisibility = activityVisibility;
+    }
+    if (typeof showOnlineStatus === 'boolean') {
+      user.privacySettings.showOnlineStatus = showOnlineStatus;
+    }
+    if (typeof readReceipts === 'boolean') {
+      user.privacySettings.readReceipts = readReceipts;
+    }
+    if (dataUsageConsent && typeof dataUsageConsent === 'object') {
+      user.privacySettings.dataUsageConsent = {
+        ...(user.privacySettings.dataUsageConsent || {}),
+        ...(typeof dataUsageConsent.analytics === 'boolean' ? { analytics: dataUsageConsent.analytics } : {}),
+        ...(typeof dataUsageConsent.personalizedSuggestions === 'boolean'
+          ? { personalizedSuggestions: dataUsageConsent.personalizedSuggestions }
+          : {}),
+        ...(typeof dataUsageConsent.crashDiagnostics === 'boolean'
+          ? { crashDiagnostics: dataUsageConsent.crashDiagnostics }
+          : {}),
+      };
+    }
+
     user.privacySettings.whoCanMessage = 'friends';
 
     if (visibleSections) {
@@ -894,6 +955,23 @@ export const updatePrivacySettings = async (
     });
   } catch (error: any) {
     sendError(res, error.message || 'Error updating privacy settings', 500);
+  }
+};
+
+// GET /api/profile/blocked-users - Retrieve user's blocked users list
+export const getBlockedUsers = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  try {
+    const me = await User.findById(req.user!._id)
+      .select('privacySettings.blockedUsers')
+      .populate('privacySettings.blockedUsers', '_id name username avatar')
+      .lean();
+    const blockedUsers = (me?.privacySettings?.blockedUsers || []).filter(Boolean);
+    sendSuccess(res, 'Blocked users retrieved', { blockedUsers });
+  } catch (error: any) {
+    sendError(res, error.message || 'Error fetching blocked users', 500);
   }
 };
 

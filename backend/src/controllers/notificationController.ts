@@ -175,7 +175,14 @@ export const getNotificationSettings = async (req: AuthenticatedRequest, res: Re
     const user = await User.findById(req.user!._id).select('notificationSettings').lean();
     const raw = user?.notificationSettings || ({} as any);
     const settings = {
+      pushEnabled: raw.pushEnabled !== false,
+      habitReminders: raw.habitReminders !== false,
+      taskAlerts: raw.taskAlerts !== false,
       messages: raw.messages !== false,
+      activityMentions: raw.activityMentions !== false,
+      productUpdates: raw.productUpdates !== false,
+      habitReminderLeadMinutes:
+        typeof raw.habitReminderLeadMinutes === 'number' ? raw.habitReminderLeadMinutes : 10,
       voiceCalls: raw.voiceCalls !== false,
       videoCalls: raw.videoCalls !== false,
       sound: raw.sound !== false,
@@ -199,7 +206,13 @@ export const getNotificationSettings = async (req: AuthenticatedRequest, res: Re
 export const updateNotificationSettings = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const {
+      pushEnabled,
+      habitReminders,
+      taskAlerts,
       messages,
+      activityMentions,
+      productUpdates,
+      habitReminderLeadMinutes,
       voiceCalls,
       videoCalls,
       sound,
@@ -220,7 +233,13 @@ export const updateNotificationSettings = async (req: AuthenticatedRequest, res:
 
     if (!user.notificationSettings) {
       user.notificationSettings = {
+        pushEnabled: true,
+        habitReminders: true,
+        taskAlerts: true,
         messages: true,
+        activityMentions: true,
+        productUpdates: true,
+        habitReminderLeadMinutes: 10,
         voiceCalls: true,
         videoCalls: true,
         sound: true,
@@ -236,7 +255,15 @@ export const updateNotificationSettings = async (req: AuthenticatedRequest, res:
       };
     }
 
+    if (typeof pushEnabled === 'boolean') user.notificationSettings.pushEnabled = pushEnabled;
+    if (typeof habitReminders === 'boolean') user.notificationSettings.habitReminders = habitReminders;
+    if (typeof taskAlerts === 'boolean') user.notificationSettings.taskAlerts = taskAlerts;
     if (typeof messages === 'boolean') user.notificationSettings.messages = messages;
+    if (typeof activityMentions === 'boolean') user.notificationSettings.activityMentions = activityMentions;
+    if (typeof productUpdates === 'boolean') user.notificationSettings.productUpdates = productUpdates;
+    if (typeof habitReminderLeadMinutes === 'number' && !Number.isNaN(habitReminderLeadMinutes)) {
+      user.notificationSettings.habitReminderLeadMinutes = Math.max(5, Math.min(120, habitReminderLeadMinutes));
+    }
     if (typeof voiceCalls === 'boolean') user.notificationSettings.voiceCalls = voiceCalls;
     if (typeof videoCalls === 'boolean') user.notificationSettings.videoCalls = videoCalls;
     if (typeof sound === 'boolean') user.notificationSettings.sound = sound;

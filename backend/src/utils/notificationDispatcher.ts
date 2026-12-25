@@ -135,7 +135,22 @@ export const dispatchNotification = async (options: DispatchNotificationOptions)
         }
 
         const prefs = recipient.notificationSettings;
+        if (prefs?.pushEnabled === false && !forcePush) {
+          return;
+        }
         if (type === 'message' && prefs?.messages === false) {
+          return;
+        }
+        if ((type === 'habit' || metadata?.isHabitReminder === true) && prefs?.habitReminders === false) {
+          return;
+        }
+        if ((type === 'alarm' || type === 'goal') && prefs?.taskAlerts === false) {
+          return;
+        }
+        if (
+          (type === 'social' || type === 'like' || type === 'comment' || type === 'story_reaction') &&
+          prefs?.activityMentions === false
+        ) {
           return;
         }
 

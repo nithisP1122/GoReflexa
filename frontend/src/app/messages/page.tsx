@@ -75,12 +75,7 @@ const EditCommunityModal = dynamic(() => import('../../components/communities/Ed
 });
 import { ChatComposer } from '../../components/messages/ChatComposer';
 import { VoiceOnlyModePanel } from '../../components/messages/VoiceOnlyModePanel';
-import {
-  ActiveUndoEntry,
-  VoiceAutoSendResult,
-  UNDO_WINDOW_MS,
-  isUndoWindowActive,
-} from '../../utils/voiceOnlyMode';
+import { VoiceAutoSendResult } from '../../utils/voiceOnlyMode';
 import {
   playMessageSentTone,
   playMessageReceivedTone,
@@ -455,11 +450,9 @@ function MessagesContent() {
   const [isOtherTyping, setIsOtherTyping] = useState(false);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Voice Only Mode & Oops/Undo recall state (strictly scoped to active conversation)
+  // Persistent Voice Only Mode state (strictly scoped to active conversation; stays ON until explicit exit)
   const [isVoiceModeActive, setIsVoiceModeActive] = useState(false);
   const [voiceLiveTranscript, setVoiceLiveTranscript] = useState('');
-  const [activeVoiceUndo, setActiveVoiceUndo] = useState<ActiveUndoEntry | null>(null);
-  const [undoRemainingSec, setUndoRemainingSec] = useState(0);
   const [restoredDraftText, setRestoredDraftText] = useState<string | null>(null);
   const clientToServerMsgIdRef = useRef<Record<string, string>>({});
   const pendingRecallClientIdsRef = useRef<Set<string>>(new Set());
@@ -467,28 +460,8 @@ function MessagesContent() {
   useEffect(() => {
     setIsVoiceModeActive(false);
     setVoiceLiveTranscript('');
-    setActiveVoiceUndo(null);
     setRestoredDraftText(null);
   }, [activeConversation?._id]);
-
-  useEffect(() => {
-    if (!activeVoiceUndo) {
-      setUndoRemainingSec(0);
-      return;
-    }
-    const updateTick = () => {
-      const remMs = activeVoiceUndo.expiresAtMs - Date.now();
-      if (remMs <= 0) {
-        setActiveVoiceUndo(null);
-        setUndoRemainingSec(0);
-      } else {
-        setUndoRemainingSec(Math.ceil(remMs / 1000));
-      }
-    };
-    updateTick();
-    const timer = setInterval(updateTick, 500);
-    return () => clearInterval(timer);
-  }, [activeVoiceUndo]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
@@ -1451,17 +1424,6 @@ function MessagesContent() {
 
       if (confirmedMsg?._id) {
         clientToServerMsgIdRef.current[clientMsgId] = confirmedMsg._id;
-        setActiveVoiceUndo((curr) =>
-          curr && curr.clientMessageId === clientMsgId
-            ? { ...curr, serverMessageId: confirmedMsg._id }
-            : curr
-        );
-
-        if (pendingRecallClientIdsRef.current.has(clientMsgId)) {
-          pendingRecallClientIdsRef.current.delete(clientMsgId);
-          void handleDeleteForEveryone(confirmedMsg._id);
-          return { ok: true, message: confirmedMsg };
-        }
       }
 
       updateConversationMessages(convId, (prev) =>
@@ -1670,10 +1632,7 @@ function MessagesContent() {
   };
 
   // Send Message (Immediate Optimistic UI for BOTH text & images — zero lag, keeps keyboard open, plays sent tone)
-  const handleSendMessage = async (
-    rawText: string,
-    options?: { trackVoiceUndo?: boolean }
-  ) => {
+  const handleSendMessage = async (rawText: string) => {
     const trimmedText = rawText.trim();
     if ((!trimmedText && !attachmentFile) || !activeConversation) return;
 
@@ -1692,18 +1651,6 @@ function MessagesContent() {
 
     // Generate stable idempotency key and render optimistically immediately (< 16ms)
     const clientMessageId = generateClientMessageId();
-    if (options?.trackVoiceUndo && trimmedText) {
-      const nowMs = Date.now();
-      setActiveVoiceUndo({
-        clientMessageId,
-        text: trimmedText,
-        sentAtMs: nowMs,
-        expiresAtMs: nowMs + UNDO_WINDOW_MS,
-      });
-    } else if (activeVoiceUndo) {
-      // Sending another message expires previous auto-send Undo window cleanly
-      setActiveVoiceUndo(null);
-    }
     const localPreviewUrl = fileToUpload
       ? existingPreviewUrl || URL.createObjectURL(fileToUpload)
       : undefined;
@@ -1838,50 +1785,15 @@ function MessagesContent() {
         playMessageSentTone(true);
       }
 
-      const nowMs = Date.now();
-      setActiveVoiceUndo({
-        clientMessageId,
-        serverMessageId: sendResult.message?._id,
-        text: trimmedText,
-        sentAtMs: nowMs,
-        expiresAtMs: nowMs + UNDO_WINDOW_MS,
-      });
-
-      // Automatically close Voice Mode and return to normal chat conversation showing the sent bubble + Undo
+      // Persistent Voice Mode: clear sent transcript only, NEVER deactivate Voice Mode after sending
       setVoiceLiveTranscript('');
       setRestoredDraftText('');
-      setIsVoiceModeActive(false);
 
       return { ok: true, clientMessageId };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeConversation?._id, currentUserId, replyingTo, authUser?.name, authUser?.username, authUser?.avatar]
   );
-
-  // Voice Only Mode: Undo button or "Oops" voice command -> synced recall for sender AND recipient
-  const handleRecallLastVoiceMessage = useCallback(() => {
-    if (!activeVoiceUndo || !isUndoWindowActive(activeVoiceUndo)) {
-      setActiveVoiceUndo(null);
-      return;
-    }
-    const target = activeVoiceUndo;
-    setActiveVoiceUndo(null);
-    const serverId =
-      target.serverMessageId || clientToServerMsgIdRef.current[target.clientMessageId];
-    if (serverId) {
-      void handleDeleteForEveryone(serverId);
-      showToast('Message recalled for everyone');
-      return;
-    }
-    pendingRecallClientIdsRef.current.add(target.clientMessageId);
-    const convId = activeConversationIdRef.current;
-    if (convId) {
-      updateConversationMessages(convId, (prev) =>
-        removeOptimisticMessage(prev, target.clientMessageId)
-      );
-    }
-    showToast('Cancelling last message...');
-  }, [activeVoiceUndo]);
 
   // Action: Copy Message
   const handleCopyMessage = async (msg: MessageItem) => {
@@ -4318,16 +4230,13 @@ function MessagesContent() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Floating ChatGPT-style Voice Orb docked cleanly above ChatComposer without covering chat */}
+            {/* Persistent Floating ChatGPT-style Voice Orb docked cleanly above ChatComposer without covering chat */}
             {isVoiceModeActive && (
               <VoiceOnlyModePanel
                 conversationId={activeConversation._id}
+                voiceModeEnabled={isVoiceModeActive}
                 onAutoSendText={handleVoiceAutoSend}
                 onTranscriptChange={setVoiceLiveTranscript}
-                onRecallLastSent={handleRecallLastVoiceMessage}
-                activeUndo={activeVoiceUndo}
-                undoSecondsRemaining={undoRemainingSec}
-                onDismissUndo={() => setActiveVoiceUndo(null)}
                 onExit={(keepTranscript) => {
                   setIsVoiceModeActive(false);
                   setVoiceLiveTranscript('');
@@ -4354,15 +4263,13 @@ function MessagesContent() {
               onTypingActivity={handleTypingActivity}
               onSend={handleSendMessage}
               onActivateVoiceMode={() => {
-                setVoiceLiveTranscript('');
-                setIsVoiceModeActive(true);
+                if (!isVoiceModeActive) {
+                  setVoiceLiveTranscript('');
+                  setIsVoiceModeActive(true);
+                }
               }}
               isVoiceModeActive={isVoiceModeActive}
               liveVoiceText={voiceLiveTranscript}
-              activeUndo={activeVoiceUndo}
-              undoSecondsRemaining={undoRemainingSec}
-              onRecallLastSent={handleRecallLastVoiceMessage}
-              onDismissUndo={() => setActiveVoiceUndo(null)}
               restoredDraftText={restoredDraftText}
               onRestoredDraftApplied={() => setRestoredDraftText(null)}
             />

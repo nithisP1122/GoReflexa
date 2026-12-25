@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Image as ImageIcon, X, Reply, AlertCircle, ChevronUp, RotateCcw } from 'lucide-react';
+import { Send, Image as ImageIcon, X, Reply, AlertCircle, ChevronUp } from 'lucide-react';
 import { MessageItem } from '../../types';
-import { ActiveUndoEntry } from '../../utils/voiceOnlyMode';
 import { unlockChatAudio } from '../../utils/chatSounds';
 
 const VOICE_HINT_SEEN_KEY = 'goreflexa_voice_mode_hint_seen';
@@ -23,10 +22,6 @@ interface ChatComposerProps {
   onActivateVoiceMode: () => void;
   isVoiceModeActive?: boolean;
   liveVoiceText?: string;
-  activeUndo?: ActiveUndoEntry | null;
-  undoSecondsRemaining?: number;
-  onRecallLastSent?: () => void;
-  onDismissUndo?: () => void;
   restoredDraftText?: string | null;
   onRestoredDraftApplied?: () => void;
 }
@@ -53,10 +48,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(function Cha
   onActivateVoiceMode,
   isVoiceModeActive = false,
   liveVoiceText = '',
-  activeUndo,
-  undoSecondsRemaining = 0,
-  onRecallLastSent,
-  onDismissUndo,
   restoredDraftText,
   onRestoredDraftApplied,
 }) {
@@ -99,6 +90,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(function Cha
 
   const triggerVoiceMode = () => {
     dismissVoiceHint();
+    if (isVoiceModeActive) return;
     try {
       inputRef.current?.blur();
     } catch {
@@ -226,46 +218,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(function Cha
           >
             <X className="h-4 w-4" />
           </button>
-        </div>
-      )}
-
-      {/* Undo Banner after Auto-Send (matches Reference Image 3 right phone) */}
-      {activeUndo && onRecallLastSent && (
-        <div
-          data-testid="chat-undo-banner"
-          className="mx-3 sm:mx-4 mb-2 rounded-2xl bg-[#174F4B] text-[#FAF7F0] px-3.5 py-2.5 shadow-md flex items-center justify-between gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <RotateCcw className="h-4 w-4 text-[#DCE7DF] shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold leading-tight">
-                Message sent ({undoSecondsRemaining}s)
-              </p>
-              <p className="text-[11px] text-[#DCE7DF] truncate">
-                Say &ldquo;Oops&rdquo; or tap Undo to cancel.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="chat-undo-recall-btn"
-              onClick={onRecallLastSent}
-              className="px-3 py-1 rounded-full bg-[#FAF7F0] hover:bg-[#DCE7DF] text-[#174F4B] text-xs font-extrabold cursor-pointer transition"
-            >
-              Undo
-            </button>
-            {onDismissUndo && (
-              <button
-                type="button"
-                onClick={onDismissUndo}
-                aria-label="Dismiss undo notice"
-                className="p-1 text-[#DCE7DF] hover:text-[#FAF7F0] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
         </div>
       )}
 

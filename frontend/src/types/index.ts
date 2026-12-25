@@ -263,6 +263,15 @@ export interface GoalsPersonality {
 export interface PrivacySettings {
   isPrivateProfile?: boolean;
   isPublicProfile?: boolean;
+  profileVisibility?: 'everyone' | 'friends' | 'private';
+  activityVisibility?: 'everyone' | 'friends' | 'private';
+  showOnlineStatus?: boolean;
+  readReceipts?: boolean;
+  dataUsageConsent?: {
+    analytics?: boolean;
+    personalizedSuggestions?: boolean;
+    crashDiagnostics?: boolean;
+  };
   visibleSections?: {
     about: boolean;
     education: boolean;
@@ -422,7 +431,13 @@ export interface ConversationItem {
 }
 
 export interface NotificationSettings {
+  pushEnabled?: boolean;
+  habitReminders?: boolean;
+  taskAlerts?: boolean;
   messages: boolean;
+  activityMentions?: boolean;
+  productUpdates?: boolean;
+  habitReminderLeadMinutes?: number;
   voiceCalls: boolean;
   videoCalls: boolean;
   sound: boolean;

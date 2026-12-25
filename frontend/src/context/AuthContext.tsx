@@ -40,6 +40,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (nextUser.avatarPreference) {
         localStorage.setItem('goreflexa_avatar_preference', nextUser.avatarPreference);
       }
+      if ((nextUser as any).appearanceSettings && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('goreflexa_sync_appearance', {
+            detail: (nextUser as any).appearanceSettings,
+          })
+        );
+      }
     }
   }, []);
 

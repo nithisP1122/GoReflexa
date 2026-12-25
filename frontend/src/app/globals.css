@@ -9,6 +9,7 @@
   --primary: #174F4B;
   --primary-hover: #1F635D;
   --primary-sage: #DCE7DF;
+  --gr-accent: #174F4B;
   --secondary: #DCE7DF;
   --bg-main: #F5F0E6;
   --bg-secondary: #FAF7F0;
@@ -32,7 +33,7 @@
   --gr-sage: #DCE7DF;
 }
 
-.dark, [data-theme='dark'], [data-theme='light'] {
+[data-theme='light'] {
   --primary: #174F4B;
   --primary-hover: #1F635D;
   --primary-sage: #DCE7DF;
@@ -49,9 +50,75 @@
   --border-color: #E3DDD0;
   --btn-primary: #174F4B;
   --btn-primary-text: #FAF7F0;
-  --success: #174F4B;
-  --warning: #D97706;
-  --danger: #B93844;
+}
+
+/* Designed GoReflexa Dark Theme — Deep Charcoal surfaces + Deep Teal / Muted Mint accents */
+.dark, [data-theme='dark'] {
+  --primary: #2A7E77;
+  --primary-hover: #34988F;
+  --primary-sage: #1E2E2E;
+  --secondary: #1E282A;
+  --bg-main: #0E1415;
+  --bg-secondary: #161E20;
+  --card-bg: #172022;
+  --card-secondary: #1E2A2D;
+  --header-bg: #141C1E;
+  --sidebar-bg: #141C1E;
+  --text-primary: #F2EEE6;
+  --text-secondary: #A7B5B7;
+  --text-muted: #8B9B9D;
+  --border-color: #273437;
+  --btn-primary: #226B65;
+  --btn-primary-text: #FAF7F0;
+  --success: #34D399;
+  --warning: #FBBF24;
+  --danger: #E05D68;
+}
+
+.dark body,
+[data-theme='dark'] body {
+  background-color: var(--bg-main) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Adapt core warm-ivory / soft-cream utility classes cleanly inside designed Dark Theme */
+[data-theme='dark'] .bg-\[\#F5F0E6\] {
+  background-color: #0E1415 !important;
+}
+[data-theme='dark'] .bg-\[\#FAF7F0\],
+[data-theme='dark'] .bg-\[\#FAF7F0\]\/95,
+[data-theme='dark'] .bg-\[\#FAF7F0\]\/92 {
+  background-color: #172022 !important;
+}
+[data-theme='dark'] .bg-\[\#DCE7DF\],
+[data-theme='dark'] .bg-\[\#DCE7DF\]\/55 {
+  background-color: #1E2B2B !important;
+}
+[data-theme='dark'] .text-\[\#263746\] {
+  color: #F2EEE6 !important;
+}
+[data-theme='dark'] .text-\[\#48565C\] {
+  color: #A7B5B7 !important;
+}
+[data-theme='dark'] .border-\[\#E3DDD0\] {
+  border-color: #273437 !important;
+}
+[data-theme='dark'] .divide-\[\#E3DDD0\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #273437 !important;
+}
+[data-theme='dark'] input,
+[data-theme='dark'] textarea,
+[data-theme='dark'] select {
+  background-color: #131B1D;
+  color: #F2EEE6;
+  border-color: #2B393D;
+}
+
+html[data-animations='off'] *,
+html[data-reduce-motion='true'] * {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
 }
 
 html,

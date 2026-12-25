@@ -73,6 +73,15 @@ export interface IGoalsPersonality {
 export interface IPrivacySettings {
   isPrivateProfile?: boolean;
   isPublicProfile?: boolean;
+  profileVisibility?: 'everyone' | 'friends' | 'private';
+  activityVisibility?: 'everyone' | 'friends' | 'private';
+  showOnlineStatus?: boolean;
+  readReceipts?: boolean;
+  dataUsageConsent?: {
+    analytics?: boolean;
+    personalizedSuggestions?: boolean;
+    crashDiagnostics?: boolean;
+  };
   visibleSections?: {
     about: boolean;
     education: boolean;
@@ -87,7 +96,13 @@ export interface IPrivacySettings {
 }
 
 export interface INotificationSettings {
+  pushEnabled?: boolean;
+  habitReminders?: boolean;
+  taskAlerts?: boolean;
   messages: boolean;
+  activityMentions?: boolean;
+  productUpdates?: boolean;
+  habitReminderLeadMinutes?: number;
   voiceCalls: boolean;
   videoCalls: boolean;
   sound: boolean;
@@ -100,6 +115,32 @@ export interface INotificationSettings {
   alarmSound?: string;
   alarmVolume?: number;
   alarmVibrate?: boolean;
+}
+
+export interface ISecuritySettings {
+  twoFactorEnabled?: boolean;
+  lastPasswordChangedAt?: Date | null;
+}
+
+export interface IAppearanceSettings {
+  theme?: 'light' | 'dark' | 'system';
+  accentColor?: string;
+  appIcon?: string;
+  fontSize?: 'small' | 'medium' | 'large';
+  animationsEnabled?: boolean;
+  reduceMotion?: boolean;
+}
+
+export interface IAppPreferences {
+  language?: string;
+  mediaQuality?: 'high' | 'standard' | 'data_saver';
+  autoPlayVideos?: boolean;
+  downloadOverWifiOnly?: boolean;
+  openLinksInApp?: boolean;
+  hapticsEnabled?: boolean;
+  focusModeEnabled?: boolean;
+  streaksEnabled?: boolean;
+  mediaAutoDeleteDays?: number;
 }
 
 export interface IUser extends Document {
@@ -121,6 +162,8 @@ export interface IUser extends Document {
     quietHoursEnd?: string;
   };
   bio?: string;
+  phone?: string;
+  recoveryEmail?: string;
   website?: string;
   aboutMe?: IAboutMe;
   education?: IEducation[];
@@ -129,6 +172,9 @@ export interface IUser extends Document {
   goalsPersonality?: IGoalsPersonality;
   privacySettings?: IPrivacySettings;
   notificationSettings?: INotificationSettings;
+  securitySettings?: ISecuritySettings;
+  appearanceSettings?: IAppearanceSettings;
+  appPreferences?: IAppPreferences;
   xp: number;
   level: number;
   honorPoints: number;
@@ -255,6 +301,19 @@ const UserSchema = new Schema<IUser>(
       default: '',
       maxlength: 500,
     },
+    phone: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 30,
+    },
+    recoveryEmail: {
+      type: String,
+      default: '',
+      trim: true,
+      lowercase: true,
+      maxlength: 120,
+    },
     website: {
       type: String,
       default: '',
@@ -328,6 +387,23 @@ const UserSchema = new Schema<IUser>(
     privacySettings: {
       isPrivateProfile: { type: Boolean, default: true },
       isPublicProfile: { type: Boolean, default: false },
+      profileVisibility: {
+        type: String,
+        enum: ['everyone', 'friends', 'private'],
+        default: 'friends',
+      },
+      activityVisibility: {
+        type: String,
+        enum: ['everyone', 'friends', 'private'],
+        default: 'friends',
+      },
+      showOnlineStatus: { type: Boolean, default: true },
+      readReceipts: { type: Boolean, default: true },
+      dataUsageConsent: {
+        analytics: { type: Boolean, default: true },
+        personalizedSuggestions: { type: Boolean, default: true },
+        crashDiagnostics: { type: Boolean, default: true },
+      },
       visibleSections: {
         about: { type: Boolean, default: true },
         education: { type: Boolean, default: true },
@@ -341,7 +417,13 @@ const UserSchema = new Schema<IUser>(
       blockedUsers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     },
     notificationSettings: {
+      pushEnabled: { type: Boolean, default: true },
+      habitReminders: { type: Boolean, default: true },
+      taskAlerts: { type: Boolean, default: true },
       messages: { type: Boolean, default: true },
+      activityMentions: { type: Boolean, default: true },
+      productUpdates: { type: Boolean, default: true },
+      habitReminderLeadMinutes: { type: Number, default: 10 },
       voiceCalls: { type: Boolean, default: true },
       videoCalls: { type: Boolean, default: true },
       sound: { type: Boolean, default: true },
@@ -354,6 +436,29 @@ const UserSchema = new Schema<IUser>(
       alarmSound: { type: String, default: 'morning_horizon' },
       alarmVolume: { type: Number, default: 1.0, min: 0.1, max: 1 },
       alarmVibrate: { type: Boolean, default: true },
+    },
+    securitySettings: {
+      twoFactorEnabled: { type: Boolean, default: false },
+      lastPasswordChangedAt: { type: Date, default: null },
+    },
+    appearanceSettings: {
+      theme: { type: String, enum: ['light', 'dark', 'system'], default: 'light' },
+      accentColor: { type: String, default: '#174F4B' },
+      appIcon: { type: String, default: 'classic' },
+      fontSize: { type: String, enum: ['small', 'medium', 'large'], default: 'medium' },
+      animationsEnabled: { type: Boolean, default: true },
+      reduceMotion: { type: Boolean, default: false },
+    },
+    appPreferences: {
+      language: { type: String, default: 'English' },
+      mediaQuality: { type: String, enum: ['high', 'standard', 'data_saver'], default: 'high' },
+      autoPlayVideos: { type: Boolean, default: true },
+      downloadOverWifiOnly: { type: Boolean, default: false },
+      openLinksInApp: { type: Boolean, default: true },
+      hapticsEnabled: { type: Boolean, default: true },
+      focusModeEnabled: { type: Boolean, default: false },
+      streaksEnabled: { type: Boolean, default: true },
+      mediaAutoDeleteDays: { type: Number, default: 30 },
     },
     xp: {
       type: Number,
