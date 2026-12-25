@@ -63,12 +63,19 @@ export const authenticate = async (
     }
 
     const secret = getJwtSecret();
-    const decoded = jwt.verify(token, secret) as { id: string; role: string };
+    const decoded = jwt.verify(token, secret) as { id: string; role: string; tv?: number };
 
     const user = await User.findById(decoded.id).select('+role');
 
     if (!user) {
       sendError(res, 'User session invalid. Account may have been removed.', 401);
+      return;
+    }
+
+    // Invalidate tokens minted prior to password reset, password change, or logout-all
+    const currentTv = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+    if (currentTv > 0 && decoded.tv !== currentTv) {
+      sendError(res, 'Session has been invalidated. Please sign in again.', 401);
       return;
     }
 

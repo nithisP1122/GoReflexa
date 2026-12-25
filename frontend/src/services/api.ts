@@ -50,7 +50,19 @@ interface CacheEntry {
 
 const cacheMap = new Map<string, CacheEntry>();
 const inFlightRequests = new Map<string, Promise<any>>();
-const CACHE_TTL_MS = 6000; // 6 seconds safe TTL for idempotent GET requests
+const CACHE_TTL_MS = 10000; // 10 seconds safe per-token TTL for non-sensitive idempotent GET requests
+const MAX_CACHE_ENTRIES = 120;
+
+const cloneResponseData = (data: any) => {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(data);
+    } catch {
+      // fall through
+    }
+  }
+  return data;
+};
 
 /**
  * Clears the API cache. If pattern is provided, only matching keys are cleared.
@@ -128,7 +140,7 @@ export const api = axios.create({
       const cached = cacheMap.get(cacheKey);
       if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
         return {
-          data: JSON.parse(JSON.stringify(cached.data)),
+          data: cloneResponseData(cached.data),
           status: cached.status,
           statusText: cached.statusText,
           headers: cached.headers,
@@ -136,15 +148,20 @@ export const api = axios.create({
           request: {},
         };
       }
+    }
 
-      if (inFlightRequests.has(cacheKey)) {
-        return inFlightRequests.get(cacheKey);
-      }
+    // Always deduplicate identical in-flight GET requests (unless caller attached AbortSignal)
+    if (!config.signal && inFlightRequests.has(cacheKey)) {
+      return inFlightRequests.get(cacheKey);
     }
 
     const requestPromise = nativeAdapter(config)
       .then((response: any) => {
         if (!skipCache && response.status >= 200 && response.status < 300) {
+          if (cacheMap.size >= MAX_CACHE_ENTRIES) {
+            const oldest = cacheMap.keys().next().value;
+            if (oldest) cacheMap.delete(oldest);
+          }
           cacheMap.set(cacheKey, {
             timestamp: Date.now(),
             data: response.data,
@@ -156,13 +173,14 @@ export const api = axios.create({
         return response;
       })
       .finally(() => {
-        inFlightRequests.delete(cacheKey);
+        if (!config.signal) {
+          inFlightRequests.delete(cacheKey);
+        }
       });
 
-    if (!skipCache) {
+    if (!config.signal) {
       inFlightRequests.set(cacheKey, requestPromise);
     }
-
     return requestPromise;
   },
 });

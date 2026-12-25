@@ -11,6 +11,8 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import androidx.core.content.pm.PackageInfoCompat;
 import android.database.Cursor;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,7 +21,11 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
@@ -27,15 +33,18 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.google.firebase.FirebaseApp;
+import com.razorpay.PaymentData;
+import com.razorpay.PaymentResultWithDataListener;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements PaymentResultWithDataListener {
     private static final int REQ_POST_NOTIFICATIONS = 10042;
     private static final int REQ_PICK_CUSTOM_AUDIO = 10043;
+    private static final int REQ_RECORD_AUDIO_VOICE_MODE = 10044;
     private static final String PREFS_NOTIF = "goreflexa_notif_prefs";
     private static final String KEY_NOTIF_PROMPTED = "has_prompted_post_notifications";
     private static final String APP_ORIGIN = "https://app.goreflexa.com";
@@ -43,16 +52,25 @@ public class MainActivity extends BridgeActivity {
     private static volatile WeakReference<MainActivity> activeInstance = new WeakReference<>(null);
     private String pendingDeepLinkPath = null;
     private GooglePlayBillingManager playBillingManager = null;
+    private RazorpayNativeManager razorpayNativeManager = null;
     private AppUpdateInstaller appUpdateInstaller = null;
+    private volatile JSONObject pendingRazorpayEvent = null;
+    private final GoReflexaNativeBridge nativeBridge = new GoReflexaNativeBridge();
+    private WeakReference<WebView> attachedBridgeWebView = new WeakReference<>(null);
+    private SpeechRecognizer speechRecognizer = null;
+    private volatile boolean speechListeningDesired = false;
+    private String pendingSpeechLocale = "en-US";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = new WeakReference<>(this);
         playBillingManager = new GooglePlayBillingManager(this, this::emitPlayBillingEvent);
+        razorpayNativeManager = new RazorpayNativeManager(this, this::emitRazorpayEvent);
         appUpdateInstaller = new AppUpdateInstaller(this, this::emitAppUpdateEvent);
         GoReflexaFirebaseMessagingService.ensureChannels(this);
         attachNativeBridge();
+        configureWebViewPerformance();
         handleIncomingNavigationIntent(getIntent(), true);
     }
 
@@ -61,6 +79,31 @@ public class MainActivity extends BridgeActivity {
         super.onStart();
         activeInstance = new WeakReference<>(this);
         attachNativeBridge();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        attachNativeBridge();
+        if (pendingRazorpayEvent != null) {
+            JSONObject queued = pendingRazorpayEvent;
+            pendingRazorpayEvent = null;
+            new Handler(Looper.getMainLooper()).postDelayed(() -> emitRazorpayEvent(queued), 250L);
+        }
+    }
+
+    @Override
+    public void onPaymentSuccess(String razorpayPaymentId, PaymentData paymentData) {
+        if (razorpayNativeManager != null) {
+            razorpayNativeManager.handlePaymentSuccess(razorpayPaymentId, paymentData);
+        }
+    }
+
+    @Override
+    public void onPaymentError(int code, String response, PaymentData paymentData) {
+        if (razorpayNativeManager != null) {
+            razorpayNativeManager.handlePaymentError(code, response, paymentData);
+        }
     }
 
     @Override
@@ -80,6 +123,8 @@ public class MainActivity extends BridgeActivity {
             appUpdateInstaller.destroy();
             appUpdateInstaller = null;
         }
+        speechListeningDesired = false;
+        destroySpeechRecognizerOnUi();
         MainActivity current = activeInstance.get();
         if (current == this) {
             activeInstance = new WeakReference<>(null);
@@ -112,6 +157,24 @@ public class MainActivity extends BridgeActivity {
                     getBridge().getWebView().evaluateJavascript(js, null);
                 }
             } catch (Exception ignored) {}
+        });
+    }
+
+    private void emitRazorpayEvent(JSONObject detail) {
+        if (detail == null) return;
+        runOnUiThread(() -> {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    String js = "window.dispatchEvent(new CustomEvent('goreflexa_razorpay_event', { detail: "
+                            + detail.toString()
+                            + " }));";
+                    getBridge().getWebView().evaluateJavascript(js, null);
+                } else {
+                    pendingRazorpayEvent = detail;
+                }
+            } catch (Exception ignored) {
+                pendingRazorpayEvent = detail;
+            }
         });
     }
 
@@ -194,7 +257,11 @@ public class MainActivity extends BridgeActivity {
                 if (getBridge() != null && getBridge().getWebView() != null) {
                     WebView webView = getBridge().getWebView();
                     String currentUrl = webView.getUrl();
-                    String fullTarget = APP_ORIGIN + path;
+                    String serverUrl = getBridge().getServerUrl();
+                    String baseOrigin = (serverUrl != null && !serverUrl.trim().isEmpty())
+                            ? serverUrl.trim().replaceAll("/+$", "")
+                            : APP_ORIGIN;
+                    String fullTarget = baseOrigin + path;
                     if (currentUrl != null && currentUrl.startsWith("http")) {
                         String quotedPath = JSONObject.quote(path);
                         String js = "window.dispatchEvent(new CustomEvent('goreflexa_native_deep_link', { detail: { path: "
@@ -219,7 +286,24 @@ public class MainActivity extends BridgeActivity {
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 WebView webView = getBridge().getWebView();
-                webView.addJavascriptInterface(new GoReflexaNativeBridge(), "GoReflexaNative");
+                if (attachedBridgeWebView.get() != webView) {
+                    webView.addJavascriptInterface(nativeBridge, "GoReflexaNative");
+                    attachedBridgeWebView = new WeakReference<>(webView);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void configureWebViewPerformance() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView webView = getBridge().getWebView();
+                webView.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+                WebSettings settings = webView.getSettings();
+                settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                settings.setDomStorageEnabled(true);
+                settings.setDatabaseEnabled(true);
+                settings.setMediaPlaybackRequiresUserGesture(false);
             }
         } catch (Exception ignored) {}
     }
@@ -343,7 +427,125 @@ public class MainActivity extends BridgeActivity {
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED
                     && NotificationManagerCompat.from(this).areNotificationsEnabled();
             emitNotificationPermissionChanged(granted);
+        } else if (requestCode == REQ_RECORD_AUDIO_VOICE_MODE) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted && speechListeningDesired) {
+                startSpeechRecognizerOnUi(pendingSpeechLocale);
+            } else {
+                speechListeningDesired = false;
+                emitSpeechEvent("permission_denied", "", 0f, "Microphone permission denied");
+            }
         }
+    }
+
+    private void emitSpeechEvent(String type, String text, float level, String error) {
+        runOnUiThread(() -> {
+            try {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    JSONObject detail = new JSONObject();
+                    detail.put("type", type);
+                    if (text != null && !text.isEmpty()) detail.put("text", text);
+                    if (level > 0f) detail.put("level", level);
+                    if (error != null && !error.isEmpty()) detail.put("error", error);
+                    String js = "window.dispatchEvent(new CustomEvent('goreflexa_native_speech', { detail: "
+                            + detail.toString() + " }));";
+                    getBridge().getWebView().evaluateJavascript(js, null);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void destroySpeechRecognizerOnUi() {
+        runOnUiThread(() -> {
+            try {
+                if (speechRecognizer != null) {
+                    speechRecognizer.cancel();
+                    speechRecognizer.destroy();
+                    speechRecognizer = null;
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void startSpeechRecognizerOnUi(String localeTag) {
+        runOnUiThread(() -> {
+            try {
+                if (!speechListeningDesired || isFinishing()) return;
+                if (speechRecognizer != null) {
+                    try {
+                        speechRecognizer.cancel();
+                        speechRecognizer.destroy();
+                    } catch (Exception ignored) {}
+                    speechRecognizer = null;
+                }
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) { emitSpeechEvent("ready", "", 0f, ""); }
+                    @Override public void onBeginningOfSpeech() { emitSpeechEvent("speech_start", "", 0f, ""); }
+                    @Override public void onRmsChanged(float rmsdB) {
+                        float norm = Math.max(0.14f, Math.min(1.0f, (rmsdB + 2.0f) / 12.0f));
+                        emitSpeechEvent("rms", "", norm, "");
+                    }
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {}
+                    @Override public void onEvent(int eventType, Bundle params) {}
+
+                    @Override
+                    public void onPartialResults(Bundle partialResults) {
+                        if (partialResults == null) return;
+                        ArrayList<String> list = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (list != null && !list.isEmpty()) {
+                            emitSpeechEvent("partial", list.get(0), 0f, "");
+                        }
+                    }
+
+                    @Override
+                    public void onResults(Bundle results) {
+                        if (results != null) {
+                            ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                            if (list != null && !list.isEmpty()) {
+                                emitSpeechEvent("final", list.get(0), 0f, "");
+                            }
+                        }
+                        if (speechListeningDesired) {
+                            new Handler(Looper.getMainLooper()).postDelayed(() -> startSpeechRecognizerOnUi(localeTag), 140L);
+                        }
+                    }
+
+                    @Override
+                    public void onError(int error) {
+                        if (!speechListeningDesired) return;
+                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            speechListeningDesired = false;
+                            emitSpeechEvent("permission_denied", "", 0f, "Microphone permission denied");
+                            return;
+                        }
+                        if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                            emitSpeechEvent("error", "", 0f, "Network connection interrupted speech recognition.");
+                            return;
+                        }
+                        if (error == SpeechRecognizer.ERROR_AUDIO) {
+                            emitSpeechEvent("error", "", 0f, "Microphone audio capture failed.");
+                            return;
+                        }
+                        // Recoverable no-speech / timeout -> keep continuous session alive cleanly
+                        new Handler(Looper.getMainLooper()).postDelayed(() -> startSpeechRecognizerOnUi(localeTag), 200L);
+                    }
+                });
+
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+                if (localeTag != null && !localeTag.trim().isEmpty()) {
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag.trim());
+                }
+                speechRecognizer.startListening(intent);
+            } catch (Exception ex) {
+                emitSpeechEvent("error", "", 0f, ex.getMessage() != null ? ex.getMessage() : "Speech recognition unavailable");
+            }
+        });
     }
 
     private final class GoReflexaNativeBridge {
@@ -560,6 +762,140 @@ public class MainActivity extends BridgeActivity {
         }
 
         @JavascriptInterface
+        public String syncHabitReminders(String remindersJsonArray) {
+            return HabitAlarmScheduler.syncReminders(MainActivity.this, remindersJsonArray);
+        }
+
+        @JavascriptInterface
+        public void cancelAllHabitReminders() {
+            HabitAlarmScheduler.cancelAllReminders(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void startCallRingtone(String callId, String toneId, float volume, boolean vibrate) {
+            RingtonePlayerManager.startLoop(
+                    MainActivity.this,
+                    callId != null ? callId : "incoming-call",
+                    toneId != null ? toneId : "reflexa_pulse",
+                    false,
+                    volume,
+                    vibrate
+            );
+        }
+
+        @JavascriptInterface
+        public void startOutgoingRingback(String callId, boolean preferSpeaker) {
+            startCallAudio(preferSpeaker);
+            RingtonePlayerManager.startOutgoingRingback(MainActivity.this, callId);
+        }
+
+        @JavascriptInterface
+        public void stopOutgoingRingback() {
+            RingtonePlayerManager.stopOutgoingRingback();
+        }
+
+        @JavascriptInterface
+        public String startCallAudio(boolean preferSpeaker) {
+            try {
+                AudioManager am = (AudioManager) getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                }
+            } catch (Exception ignored) {}
+            return setSpeakerphone(preferSpeaker);
+        }
+
+        @JavascriptInterface
+        public String setSpeakerphone(boolean enabled) {
+            String label = enabled ? "Speaker" : "Earpiece";
+            boolean activeSpeaker = enabled;
+            try {
+                AudioManager am = (AudioManager) getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        AudioDeviceInfo btDev = null;
+                        AudioDeviceInfo wiredDev = null;
+                        AudioDeviceInfo speakerDev = null;
+                        AudioDeviceInfo earpieceDev = null;
+                        for (AudioDeviceInfo dev : am.getAvailableCommunicationDevices()) {
+                            int type = dev.getType();
+                            if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || type == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                                btDev = dev;
+                            } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || type == AudioDeviceInfo.TYPE_USB_HEADSET) {
+                                wiredDev = dev;
+                            } else if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                                speakerDev = dev;
+                            } else if (type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                                earpieceDev = dev;
+                            }
+                        }
+                        if (enabled && speakerDev != null) {
+                            am.setCommunicationDevice(speakerDev);
+                            activeSpeaker = true;
+                            label = "Speaker";
+                        } else if (!enabled && btDev != null) {
+                            am.setCommunicationDevice(btDev);
+                            activeSpeaker = false;
+                            label = "Bluetooth";
+                        } else if (!enabled && wiredDev != null) {
+                            am.setCommunicationDevice(wiredDev);
+                            activeSpeaker = false;
+                            label = "Headset";
+                        } else if (!enabled && earpieceDev != null) {
+                            am.setCommunicationDevice(earpieceDev);
+                            activeSpeaker = false;
+                            label = "Earpiece";
+                        } else {
+                            am.setSpeakerphoneOn(enabled);
+                        }
+                    } else {
+                        am.setSpeakerphoneOn(enabled);
+                    }
+                }
+            } catch (Exception ignored) {}
+            try {
+                JSONObject out = new JSONObject();
+                out.put("isSpeakerOn", activeSpeaker);
+                out.put("label", label);
+                return out.toString();
+            } catch (Exception e) {
+                return "{\"isSpeakerOn\":" + enabled + ",\"label\":\"" + label + "\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public void stopCallAudio() {
+            RingtonePlayerManager.stopOutgoingRingback();
+            try {
+                AudioManager am = (AudioManager) getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        am.clearCommunicationDevice();
+                    }
+                    am.setSpeakerphoneOn(false);
+                    am.setMode(AudioManager.MODE_NORMAL);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void stopCallRingtone(String callId) {
+            RingtonePlayerManager.stop();
+            if (callId != null && !callId.trim().isEmpty()) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.cancel(Math.abs(callId.trim().hashCode()));
+                }
+            }
+            IncomingCallActivity.broadcastClose(MainActivity.this, callId);
+        }
+
+        @JavascriptInterface
+        public boolean isNativeRingtonePlaying() {
+            return RingtonePlayerManager.isPlaying();
+        }
+
+        @JavascriptInterface
         public String consumePendingAlarmActions() {
             return HabitAlarmScheduler.consumePendingActions(MainActivity.this);
         }
@@ -608,6 +944,11 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) {
                 return "{}";
             }
+        }
+
+        @JavascriptInterface
+        public String getNativeUpdateState() {
+            return appUpdateInstaller != null ? appUpdateInstaller.getNativeUpdateStateJson() : "{}";
         }
 
         @JavascriptInterface
@@ -797,6 +1138,64 @@ public class MainActivity extends BridgeActivity {
         public void openPlaySubscriptionManagement(String productId) {
             if (playBillingManager == null) return;
             playBillingManager.openSubscriptionManagement(MainActivity.this, productId);
+        }
+
+        // ============================================================
+        // Official Razorpay Android Standard Checkout SDK Bridge
+        // ============================================================
+
+        @JavascriptInterface
+        public boolean isRazorpayCheckoutAvailable() {
+            return razorpayNativeManager != null;
+        }
+
+        @JavascriptInterface
+        public boolean openRazorpayCheckout(String optionsJson) {
+            if (razorpayNativeManager == null) return false;
+            razorpayNativeManager.openCheckout(MainActivity.this, optionsJson);
+            return true;
+        }
+
+        // ============================================================
+        // Native Android SpeechRecognizer Bridge for Voice Only Mode
+        // ============================================================
+
+        @JavascriptInterface
+        public boolean isNativeSpeechRecognitionAvailable() {
+            try {
+                return SpeechRecognizer.isRecognitionAvailable(MainActivity.this);
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean hasRecordAudioPermission() {
+            return ContextCompat.checkSelfPermission(
+                    MainActivity.this,
+                    Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @JavascriptInterface
+        public void startNativeSpeechRecognition(String localeTag) {
+            pendingSpeechLocale = (localeTag != null && !localeTag.trim().isEmpty()) ? localeTag.trim() : "en-US";
+            speechListeningDesired = true;
+            if (!hasRecordAudioPermission()) {
+                ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[]{Manifest.permission.RECORD_AUDIO},
+                        REQ_RECORD_AUDIO_VOICE_MODE
+                );
+                return;
+            }
+            startSpeechRecognizerOnUi(pendingSpeechLocale);
+        }
+
+        @JavascriptInterface
+        public void stopNativeSpeechRecognition() {
+            speechListeningDesired = false;
+            destroySpeechRecognizerOnUi();
         }
     }
 }

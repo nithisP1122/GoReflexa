@@ -94,9 +94,9 @@ export const CharacterAnimation: React.FC<CharacterAnimationProps> = ({
       {/* Floating Hearts Particle Effect for Kiss / Gentle Actions */}
       {showParticles && (currentAction === 'kiss' || currentAction === 'gentle') && (
         <div className="absolute inset-0 pointer-events-none overflow-visible z-20">
-          <Heart className="absolute top-2 right-1 h-4 w-4 text-[#A63D46] fill-current animate-float-heart-1 drop-shadow-xs" />
-          <Heart className="absolute top-6 right-6 h-3.5 w-3.5 text-[#A63D46] fill-current animate-float-heart-2 drop-shadow-xs" />
-          <Heart className="absolute top-1 right-8 h-4 w-4 text-[#A63D46] fill-current animate-float-heart-3 drop-shadow-xs" />
+          <Heart className="absolute top-2 right-1 h-4 w-4 text-[#174F4B] fill-current animate-float-heart-1 drop-shadow-xs" />
+          <Heart className="absolute top-6 right-6 h-3.5 w-3.5 text-[#174F4B] fill-current animate-float-heart-2 drop-shadow-xs" />
+          <Heart className="absolute top-1 right-8 h-4 w-4 text-[#174F4B] fill-current animate-float-heart-3 drop-shadow-xs" />
         </div>
       )}
 
@@ -109,12 +109,12 @@ export const CharacterAnimation: React.FC<CharacterAnimationProps> = ({
           <div className="absolute inset-0 pointer-events-none overflow-visible z-20">
             <Sparkles className="absolute -top-2 left-2 h-4 w-4 text-[#D4AF37] animate-sparkle-twinkle drop-shadow-xs" />
             <Star className="absolute top-4 -right-2 h-3.5 w-3.5 text-[#E6C65A] fill-current animate-sparkle-twinkle drop-shadow-xs" />
-            <Sparkles className="absolute -bottom-1 right-2 h-4 w-4 text-[#A63D46] animate-sparkle-twinkle drop-shadow-xs" />
+            <Sparkles className="absolute -bottom-1 right-2 h-4 w-4 text-[#174F4B] animate-sparkle-twinkle drop-shadow-xs" />
           </div>
         )}
 
       {/* Soft Ground Shadow */}
-      <div className="absolute bottom-1 w-3/4 h-3 bg-[#A63D46]/15 dark:bg-black/30 rounded-full blur-[3px] pointer-events-none transition-all duration-300" />
+      <div className="absolute bottom-1 w-3/4 h-3 bg-[#174F4B]/15 dark:bg-black/30 rounded-full blur-[3px] pointer-events-none transition-all duration-300" />
 
       {/* Animated 3D Chibi Character Body */}
       <div
@@ -127,7 +127,7 @@ export const CharacterAnimation: React.FC<CharacterAnimationProps> = ({
           alt={`${companion.name} (${character}) - ${currentAction}`}
           className="max-h-full max-w-full object-contain pointer-events-none drop-shadow-md select-none"
           style={{
-            filter: 'drop-shadow(0 6px 12px rgba(166, 61, 70, 0.18))',
+            filter: 'drop-shadow(0 6px 12px rgba(23, 79, 75, 0.18))',
           }}
           loading="eager"
         />

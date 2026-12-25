@@ -11,6 +11,7 @@ interface MomentViewerModalProps {
   onClose: () => void;
   momentGroup: StoryGroup | null;
   allGroups?: StoryGroup[];
+  initialStoryId?: string | null;
   onSwitchGroup?: (nextGroup: StoryGroup) => void;
   onMomentViewed?: (momentId: string) => void;
   onMomentDeleted?: () => void;
@@ -23,6 +24,7 @@ export const MomentViewerModal: React.FC<MomentViewerModalProps> = ({
   onClose,
   momentGroup,
   allGroups = [],
+  initialStoryId = null,
   onSwitchGroup,
   onMomentViewed,
   onMomentDeleted,
@@ -50,29 +52,32 @@ export const MomentViewerModal: React.FC<MomentViewerModalProps> = ({
     ? allGroups.findIndex((g) => g.user._id === momentGroup.user._id)
     : -1;
 
-  // Reset when opening a new user's Moment group
+  // Reset when opening a new user's Moment group (or jump directly to selected initialStoryId)
   useEffect(() => {
     if (isOpen && momentGroup) {
+      const explicitIdx = initialStoryId
+        ? momentGroup.stories.findIndex((m) => m._id === initialStoryId)
+        : -1;
       const firstUnviewedIdx = momentGroup.stories.findIndex((m) => !m.hasViewed);
-      setCurrentIndex(firstUnviewedIdx >= 0 ? firstUnviewedIdx : 0);
+      setCurrentIndex(explicitIdx >= 0 ? explicitIdx : firstUnviewedIdx >= 0 ? firstUnviewedIdx : 0);
       setProgress(0);
       elapsedBeforePauseRef.current = 0;
       setViewersOpen(false);
       setReactionToast(null);
     }
-  }, [isOpen, momentGroup?.user._id]);
+  }, [isOpen, momentGroup?.user._id, initialStoryId]);
 
-  // Mark Moment as viewed immediately so the left panel transitions it cleanly to Viewed Moments
+  // Mark friend's Moment as viewed so the left panel transitions it cleanly to Viewed Moments
   useEffect(() => {
     if (isOpen && currentMoment) {
-      if (!currentMoment.hasViewed) {
+      if (!currentMoment.hasViewed && !isOwnMoment) {
         storyService.viewStory(currentMoment._id).catch(() => {});
       }
       if (onMomentViewed) {
         onMomentViewed(currentMoment._id);
       }
     }
-  }, [isOpen, currentMoment?._id]);
+  }, [isOpen, currentMoment?._id, isOwnMoment]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < moments.length - 1) {
@@ -229,7 +234,7 @@ export const MomentViewerModal: React.FC<MomentViewerModalProps> = ({
           type="button"
           onClick={handlePrev}
           aria-label="Previous Moment"
-          className="hidden md:flex absolute left-6 h-10 w-10 rounded-full bg-[#141416]/90 border border-[#2C2D31] text-white hover:border-[#A63D46] items-center justify-center transition cursor-pointer z-40"
+          className="hidden md:flex absolute left-6 h-10 w-10 rounded-full bg-[#141416]/90 border border-[#2C2D31] text-white hover:border-[#174F4B] items-center justify-center transition cursor-pointer z-40"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
@@ -313,7 +318,7 @@ export const MomentViewerModal: React.FC<MomentViewerModalProps> = ({
 
         {/* Reaction Confirmation Toast */}
         {reactionToast && (
-          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 rounded-full bg-[#141416]/95 border border-[#A63D46]/50 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg">
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 rounded-full bg-[#141416]/95 border border-[#174F4B]/50 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg">
             {reactionToast}
           </div>
         )}
@@ -409,7 +414,7 @@ export const MomentViewerModal: React.FC<MomentViewerModalProps> = ({
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#2C2D31]">
               <h3 className="text-sm font-bold flex items-center space-x-1.5">
-                <Eye className="h-4 w-4 text-[#A63D46]" />
+                <Eye className="h-4 w-4 text-[#174F4B]" />
                 <span>Moment Viewers ({viewers.length})</span>
               </h3>
               <button
@@ -465,7 +470,7 @@ export const MomentViewerModal: React.FC<MomentViewerModalProps> = ({
           type="button"
           onClick={handleNext}
           aria-label="Next Moment"
-          className="hidden md:flex absolute right-6 h-10 w-10 rounded-full bg-[#141416]/90 border border-[#2C2D31] text-white hover:border-[#A63D46] items-center justify-center transition cursor-pointer z-40"
+          className="hidden md:flex absolute right-6 h-10 w-10 rounded-full bg-[#141416]/90 border border-[#2C2D31] text-white hover:border-[#174F4B] items-center justify-center transition cursor-pointer z-40"
         >
           <ChevronRight className="h-5 w-5" />
         </button>

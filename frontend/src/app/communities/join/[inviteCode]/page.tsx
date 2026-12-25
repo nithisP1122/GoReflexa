@@ -74,20 +74,20 @@ export default function JoinCommunityInvitePage() {
 
   if (error || !community) {
     return (
-      <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-[#141416] border border-[#2C2D31] rounded-3xl p-8 shadow-xl text-center">
+      <div className="min-h-screen bg-[#F5F0E6] text-white selection:bg-[#174F4B] selection:text-white flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl p-8 shadow-xl text-center">
           <div className="h-14 w-14 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-500 flex items-center justify-center mx-auto mb-4">
             <AlertCircle className="h-8 w-8" />
           </div>
-          <h2 className="text-lg font-extrabold text-white mb-2">
+          <h2 className="text-lg font-extrabold text-[#263746] mb-2">
             Huddle Invite Expired or Invalid
           </h2>
-          <p className="text-xs text-[#8A8D93] mb-6 leading-relaxed">
+          <p className="text-xs text-[#48565C] mb-6 leading-relaxed">
             {error || 'This Huddle invite link might have been revoked by the Huddle Owner or never existed.'}
           </p>
           <Link
             href="/messages?tab=huddles"
-            className="inline-flex items-center justify-center px-6 py-3 rounded-2xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow text-xs font-bold shadow-md hover:opacity-90 transition"
+            className="inline-flex items-center justify-center px-6 py-3 rounded-2xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow text-xs font-bold shadow-md hover:opacity-90 transition"
           >
             Go to Messages &amp; Huddles
           </Link>
@@ -97,10 +97,10 @@ export default function JoinCommunityInvitePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#141416] border border-[#2C2D31] rounded-3xl overflow-hidden shadow-2xl transition">
+    <div className="min-h-screen bg-[#F5F0E6] text-white selection:bg-[#174F4B] selection:text-white flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl overflow-hidden shadow-2xl transition">
         {/* Cover image banner */}
-        <div className="h-32 w-full bg-linear-to-r from-[#A63D46]/20 to-[#B64B54]/20 relative overflow-hidden">
+        <div className="h-32 w-full bg-linear-to-r from-[#174F4B]/20 to-[#1F635D]/20 relative overflow-hidden">
           {community.coverImage && (
             <img
               src={getMediaUrl(community.coverImage)}
@@ -121,35 +121,35 @@ export default function JoinCommunityInvitePage() {
                   : getDefaultAvatar(community.name)
               }
               alt={community.name}
-              className="h-20 w-20 rounded-2xl border-4 border-white dark:border-[#141416] shadow-lg object-cover bg-white"
+              className="h-20 w-20 rounded-2xl border-4 border-white dark:border-[#FAF7F0] shadow-lg object-cover bg-white"
             />
-            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#141416] text-[#A63D46] flex items-center gap-1">
+            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#FAF7F0] text-[#174F4B] flex items-center gap-1">
               <Users className="h-3 w-3" />
               {community.membersCount} {community.membersCount === 1 ? 'member' : 'members'}
             </span>
           </div>
 
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#A63D46]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#174F4B]">
               {community.category}
             </span>
             <span className="text-gray-300 dark:text-gray-700">•</span>
-            <span className="text-[11px] text-[#8A8D93] flex items-center gap-1">
-              <Users className="h-3 w-3 text-[#A63D46]" /> Friends-Only Huddle
+            <span className="text-[11px] text-[#48565C] flex items-center gap-1">
+              <Users className="h-3 w-3 text-[#174F4B]" /> Friends-Only Huddle
             </span>
           </div>
 
-          <h1 className="text-xl font-extrabold text-white">
+          <h1 className="text-xl font-extrabold text-[#263746]">
             {community.name}
           </h1>
 
-          <p className="text-xs text-[#8A8D93] mt-2 leading-relaxed">
+          <p className="text-xs text-[#48565C] mt-2 leading-relaxed">
             {community.description || 'Join this Huddle to participate in official announcements on Huddle Board and collective group discussions in Huddle Chat.'}
           </p>
 
           {/* Owner badge */}
           {community.creator && (
-            <div className="mt-4 p-3 rounded-2xl bg-[#141416] border border-[#2C2D31] flex items-center gap-2.5">
+            <div className="mt-4 p-3 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] flex items-center gap-2.5">
               <img
                 src={
                   community.creator.avatar
@@ -160,10 +160,10 @@ export default function JoinCommunityInvitePage() {
                 className="h-8 w-8 rounded-full object-cover"
               />
               <div className="min-w-0">
-                <p className="text-xs font-bold text-white truncate">
+                <p className="text-xs font-bold text-[#263746] truncate">
                   Created by {community.creator.name} (Huddle Owner)
                 </p>
-                <p className="text-[10px] text-[#8A8D93] truncate">
+                <p className="text-[10px] text-[#48565C] truncate">
                   @{community.creator.username}
                 </p>
               </div>
@@ -176,7 +176,7 @@ export default function JoinCommunityInvitePage() {
               type="button"
               onClick={handleJoin}
               disabled={joining}
-              className="w-full py-3.5 px-4 bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow rounded-2xl text-xs font-bold shadow-md flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
+              className="w-full py-3.5 px-4 bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 text-white shadow-glow rounded-2xl text-xs font-bold shadow-md flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-50"
             >
               {joining ? (
                 'Joining Huddle...'

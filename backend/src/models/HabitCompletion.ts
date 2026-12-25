@@ -52,6 +52,7 @@ const HabitCompletionSchema = new Schema<IHabitCompletion>(
 // Prevent duplicate completion on the exact same date for the habit
 HabitCompletionSchema.index({ habit: 1, date: 1 }, { unique: true });
 HabitCompletionSchema.index({ user: 1, date: 1 });
+HabitCompletionSchema.index({ user: 1, completedAt: -1 });
 
 export const HabitCompletion: Model<IHabitCompletion> =
   mongoose.models.HabitCompletion || mongoose.model<IHabitCompletion>('HabitCompletion', HabitCompletionSchema);

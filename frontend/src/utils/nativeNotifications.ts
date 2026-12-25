@@ -18,8 +18,8 @@ export const DAILY_PROOF_NOTIFICATION_ID = 888888;
 export const CHANNEL_ID = 'goreflexa_reminders_v2';
 export const CHANNEL_ID_ALARMS = 'goreflexa_alarms_v2';
 export const CHANNEL_ID_MESSAGES = 'goreflexa_messages_v2';
-export const CHANNEL_ID_CALLS = 'goreflexa_voice_calls_v2';
-export const CHANNEL_ID_VIDEO_CALLS = 'goreflexa_video_calls_v2';
+export const CHANNEL_ID_CALLS = 'goreflexa_voice_calls_v3';
+export const CHANNEL_ID_VIDEO_CALLS = 'goreflexa_video_calls_v3';
 export const CHANNEL_ID_MISSED_CALLS = 'goreflexa_missed_calls_v2';
 
 /**
@@ -122,7 +122,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1, // Public on lockscreen
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
 
       await LocalNotifications.createChannel({
@@ -133,7 +133,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1,
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
 
       // Only create JS-side call channels when native GoReflexaFirebaseMessagingService bridge is absent;
@@ -150,7 +150,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
           visibility: 1,
           vibration: true,
           lights: true,
-          lightColor: '#A63D46',
+          lightColor: '#174F4B',
         });
 
         await LocalNotifications.createChannel({
@@ -161,7 +161,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
           visibility: 1,
           vibration: true,
           lights: true,
-          lightColor: '#A63D46',
+          lightColor: '#174F4B',
         });
       }
 
@@ -173,7 +173,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1,
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
 
       await LocalNotifications.createChannel({
@@ -184,7 +184,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1,
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
 
       // Register call and alarm action types for native Android notification buttons
@@ -223,7 +223,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1,
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
 
       const hasNativeCallChannels =
@@ -237,7 +237,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
           visibility: 1,
           vibration: true,
           lights: true,
-          lightColor: '#A63D46',
+          lightColor: '#174F4B',
         });
 
         await PushNotifications.createChannel({
@@ -248,7 +248,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
           visibility: 1,
           vibration: true,
           lights: true,
-          lightColor: '#A63D46',
+          lightColor: '#174F4B',
         });
       }
 
@@ -269,7 +269,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1,
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
       await PushNotifications.createChannel({
         id: CHANNEL_ID_ALARMS,
@@ -279,7 +279,7 @@ export const ensureNotificationChannel = async (): Promise<void> => {
         visibility: 1,
         vibration: true,
         lights: true,
-        lightColor: '#A63D46',
+        lightColor: '#174F4B',
       });
       console.log('[GoReflexa Notifications] Push notification channels configured.');
     } catch (err: any) {
@@ -333,23 +333,28 @@ export const setupPushNotificationListeners = (router?: any): void => {
       } catch (e) {}
     }
 
+    const sessionSig = (() => {
+      try {
+        const jwt = window.localStorage.getItem('token') || '';
+        return `${jwt.slice(-12)}:${token.value}`;
+      } catch {
+        return token.value;
+      }
+    })();
+
     if (token.value === lastSyncedFcmToken) {
       console.log(`[NativePush] Token [${masked}] already synced this session; skipping duplicate POST.`);
       return;
     }
-
     try {
-      const res = await api.post('/notifications/register-token', {
-        token: token.value,
-        platform: 'android',
-      });
-      lastSyncedFcmToken = token.value;
-      console.log(`[NativePush] Device token successfully registered with backend (HTTP ${res.status}). Token: [${masked}]`);
-    } catch (err: any) {
-      console.error(
-        `[NativePush] FAILED to register device token with backend: HTTP ${err.response?.status || 'Network Error'} - ${err.response?.data?.message || err.message}`
-      );
-    }
+      const prevSig = window.sessionStorage.getItem('goreflexa_fcm_synced_sig');
+      if (prevSig === sessionSig) {
+        lastSyncedFcmToken = token.value;
+        return;
+      }
+    } catch {}
+
+    await registerFcmTokenWithBackend(token.value);
   }).catch((err) => console.error('[NativePush] Error adding registration listener:', err));
 
   // 2. Registration Error
@@ -654,6 +659,7 @@ export const checkNativeNotificationPermission = async (): Promise<boolean> => {
 
 let nativePushInitInFlight: Promise<boolean> | null = null;
 let lastSyncedFcmToken: string | null = null;
+const fcmSyncInFlight = new Map<string, Promise<boolean>>();
 
 const registerFcmTokenWithBackend = async (rawToken: string): Promise<boolean> => {
   const token = rawToken.trim();
@@ -663,24 +669,55 @@ const registerFcmTokenWithBackend = async (rawToken: string): Promise<boolean> =
       window.localStorage.setItem('goreflexa_fcm_token', token);
     } catch {}
   }
+  const jwtSuffix = (() => {
+    try {
+      return (typeof window !== 'undefined' && window.localStorage.getItem('token') || '').slice(-12);
+    } catch {
+      return '';
+    }
+  })();
+  const sessionSig = `${jwtSuffix}:${token}`;
   if (token === lastSyncedFcmToken) {
     return true;
   }
-  const masked = maskToken(token);
-  try {
-    const res = await api.post('/notifications/register-token', {
-      token,
-      platform: 'android',
-    });
-    lastSyncedFcmToken = token;
-    console.log(`[NativePush] Token synced with backend (HTTP ${res.status}). Token: [${masked}]`);
-    return true;
-  } catch (syncErr: any) {
-    console.warn(
-      `[NativePush] Token sync failed: HTTP ${syncErr.response?.status || 'Network Error'} - ${syncErr.response?.data?.message || syncErr.message}`
-    );
-    return false;
+  if (typeof window !== 'undefined') {
+    try {
+      if (window.sessionStorage.getItem('goreflexa_fcm_synced_sig') === sessionSig) {
+        lastSyncedFcmToken = token;
+        return true;
+      }
+    } catch {}
   }
+  const existingFlight = fcmSyncInFlight.get(sessionSig);
+  if (existingFlight) {
+    return existingFlight;
+  }
+  const masked = maskToken(token);
+  const p = (async () => {
+    try {
+      const res = await api.post('/notifications/register-token', {
+        token,
+        platform: 'android',
+      });
+      lastSyncedFcmToken = token;
+      if (typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem('goreflexa_fcm_synced_sig', sessionSig);
+        } catch {}
+      }
+      console.log(`[NativePush] Token synced with backend (HTTP ${res.status}). Token: [${masked}]`);
+      return true;
+    } catch (syncErr: any) {
+      console.warn(
+        `[NativePush] Token sync failed: HTTP ${syncErr.response?.status || 'Network Error'} - ${syncErr.response?.data?.message || syncErr.message}`
+      );
+      return false;
+    } finally {
+      fcmSyncInFlight.delete(sessionSig);
+    }
+  })();
+  fcmSyncInFlight.set(sessionSig, p);
+  return p;
 };
 
 export const syncPendingNativeFcmToken = async (): Promise<boolean> => {
@@ -1058,6 +1095,76 @@ export const scheduleDailyProofReminder = async (): Promise<void> => {
  * and cleans up reminders for completed, deleted, or archived habits.
  */
 export const syncAllHabitReminders = async (habits: Habit[]): Promise<void> => {
+  const nativeBridge = typeof window !== 'undefined' ? (window as any).GoReflexaNative : null;
+  const timezone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    } catch {
+      return 'Asia/Kolkata';
+    }
+  })();
+
+  // Always prefer native Android AlarmManager exact scheduler when bridge supports it
+  // so 1h & 10m reminders (e.g., 5:00 PM task -> 4:00 PM & 4:50 PM) fire reliably on locked/closed devices.
+  let syncedViaNativeExactBridge = false;
+  if (nativeBridge && typeof nativeBridge.syncHabitReminders === 'function') {
+    try {
+      const payload: Array<{
+        id: string;
+        habitId: string;
+        title: string;
+        body: string;
+        hour: number;
+        minute: number;
+        timezone: string;
+        frequency: string;
+        daysOfWeek: string[];
+        monthlyDates: number[];
+        url: string;
+      }> = [];
+
+      for (const habit of habits || []) {
+        if (
+          !habit ||
+          !habit._id ||
+          !habit.schedule?.startTime ||
+          habit.isActive === false ||
+          habit.isCompletedToday ||
+          habit.occurrenceStatus === 'approved' ||
+          habit.occurrenceStatus === 'pending'
+        ) {
+          continue;
+        }
+        const slots = computeReminderSlots(habit.schedule.startTime, habit.name);
+        for (const slot of slots) {
+          payload.push({
+            id: `${habit._id}_slot${slot.slotIndex}`,
+            habitId: habit._id,
+            title: slot.title,
+            body: slot.body,
+            hour: slot.reminderHour,
+            minute: slot.reminderMinute,
+            timezone,
+            frequency: habit.schedule.frequency || 'daily',
+            daysOfWeek: Array.isArray(habit.schedule.daysOfWeek) ? habit.schedule.daysOfWeek : [],
+            monthlyDates: Array.isArray(habit.schedule.monthlyDates) ? habit.schedule.monthlyDates : [],
+            url: '/habits',
+          });
+        }
+      }
+
+      const rawRes = nativeBridge.syncHabitReminders(JSON.stringify(payload));
+      if (typeof rawRes === 'string' && rawRes.trim().startsWith('{')) {
+        const parsed = JSON.parse(rawRes);
+        if (parsed.ok) {
+          syncedViaNativeExactBridge = true;
+        }
+      }
+    } catch (err) {
+      console.warn('[GoReflexa Notifications] Native exact habit reminder sync fallback:', err);
+    }
+  }
+
   if (!isNativeNotificationSupported()) return;
 
   try {
@@ -1078,6 +1185,21 @@ export const syncAllHabitReminders = async (habits: Habit[]): Promise<void> => {
         )
         .map((h) => h._id)
     );
+
+    // If native exact AlarmManager scheduled all habit reminders, remove any Capacitor
+    // LocalNotifications habit_reminder duplicates so each slot fires once.
+    if (syncedViaNativeExactBridge) {
+      try {
+        const pending = await LocalNotifications.getPending();
+        const capReminderIds = (pending?.notifications || [])
+          .filter((n: any) => n?.extra?.type === 'habit_reminder')
+          .map((n: any) => ({ id: n.id }));
+        if (capReminderIds.length > 0) {
+          await LocalNotifications.cancel({ notifications: capReminderIds }).catch(() => {});
+        }
+      } catch {}
+      return;
+    }
 
     // Cancel any orphaned local habit_reminder notifications for deleted/archived/completed habits
     try {

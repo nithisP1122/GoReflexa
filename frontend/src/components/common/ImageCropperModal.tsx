@@ -2,6 +2,13 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw, Check, Crop, Move } from 'lucide-react';
+import {
+  CameraFilterId,
+  DEFAULT_CAMERA_FILTER_ID,
+  getCameraFilter,
+  drawWithCameraFilter,
+} from '../../utils/cameraFilters';
+import { FilterSelectorBar } from '../camera/FilterSelectorBar';
 
 export interface AspectOption {
   label: string;
@@ -17,6 +24,8 @@ interface ImageCropperModalProps {
   defaultAspect?: number;
   aspectOptions?: AspectOption[];
   outputWidth?: number;
+  enableFilters?: boolean;
+  initialFilterId?: CameraFilterId;
   onCancel: () => void;
   onCropComplete: (croppedFile: File, previewUrl: string) => void;
 }
@@ -37,12 +46,15 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   defaultAspect = 1,
   aspectOptions,
   outputWidth = 900,
+  enableFilters = false,
+  initialFilterId = DEFAULT_CAMERA_FILTER_ID,
   onCancel,
   onCropComplete,
 }) => {
   const [aspect, setAspect] = useState<number>(defaultAspect);
   const [zoom, setZoom] = useState<number>(1);
   const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [selectedFilter, setSelectedFilter] = useState<CameraFilterId>(initialFilterId);
   const [isDragging, setIsDragging] = useState(false);
   const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
@@ -62,12 +74,23 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       setAspect(defaultAspect);
       setZoom(1);
       setOffset({ x: 0, y: 0 });
+      setSelectedFilter(initialFilterId);
       setPreviewDataUrl('');
     }
-  }, [isOpen, imageSrc, defaultAspect]);
+  }, [isOpen, imageSrc, defaultAspect, initialFilterId]);
 
-  // Compute crop viewport dimensions inside modal
-  const maxBoxW = 360;
+  // Compute responsive crop viewport dimensions inside modal (never overflows small phones)
+  const [maxBoxW, setMaxBoxW] = useState<number>(340);
+  useEffect(() => {
+    const updateBox = () => {
+      if (typeof window !== 'undefined') {
+        setMaxBoxW(Math.max(240, Math.min(360, window.innerWidth - 64)));
+      }
+    };
+    updateBox();
+    window.addEventListener('resize', updateBox);
+    return () => window.removeEventListener('resize', updateBox);
+  }, []);
   const maxBoxH = 320;
   let cropW = maxBoxW;
   let cropH = cropW / aspect;
@@ -133,12 +156,27 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
 
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.fillStyle = '#0B0B0C';
+      ctx.fillStyle = '#F5F0E6';
       ctx.fillRect(0, 0, outW, outH);
-      ctx.drawImage(imgRef.current, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
+      drawWithCameraFilter(
+        ctx,
+        imgRef.current,
+        enableFilters ? selectedFilter : 'natural',
+        {
+          sx: srcX,
+          sy: srcY,
+          sw: srcW,
+          sh: srcH,
+          dx: 0,
+          dy: 0,
+          dw: outW,
+          dh: outH,
+          mirrorX: false,
+        }
+      );
       return canvas;
     },
-    [imgNatural, getBaseScale, zoom, cropW, cropH, offset, aspect]
+    [imgNatural, getBaseScale, zoom, cropW, cropH, offset, aspect, enableFilters, selectedFilter]
   );
 
   useEffect(() => {
@@ -147,7 +185,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
     if (canvas) {
       setPreviewDataUrl(canvas.toDataURL('image/jpeg', 0.85));
     }
-  }, [isOpen, imgNatural, zoom, offset, aspect, renderCroppedCanvas]);
+  }, [isOpen, imgNatural, zoom, offset, aspect, selectedFilter, renderCroppedCanvas]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -196,23 +234,24 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   const dispW = imgNatural ? imgNatural.w * scale : cropW;
   const dispH = imgNatural ? imgNatural.h * scale : cropH;
   const effectiveAspects = circular ? [{ label: '1:1', value: 1 }] : aspectOptions || DEFAULT_POST_ASPECTS;
+  const activeFilterDef = getCameraFilter(enableFilters ? selectedFilter : 'natural');
 
   return (
     <div
       data-testid="image-cropper-modal"
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto"
     >
-      <div className="w-full max-w-xl rounded-3xl border border-[#2C2D31] bg-[#141416] text-white shadow-2xl overflow-hidden">
+      <div className="w-full max-w-xl rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746] shadow-2xl overflow-hidden my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#2C2D31] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[#E3DDD0] px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Crop className="h-4 w-4 text-[#A63D46]" />
+            <Crop className="h-4 w-4 text-[#174F4B]" />
             <h3 className="text-sm font-bold">{title}</h3>
           </div>
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg p-1.5 text-[#8A8D93] hover:bg-[#1A1A1D] hover:text-white transition"
+            className="rounded-lg p-1.5 text-[#48565C] hover:bg-[#DCE7DF]/55 hover:text-[#263746] transition"
             aria-label="Close cropper"
           >
             <X className="h-4 w-4" />
@@ -230,7 +269,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 style={{ width: cropW, height: cropH }}
-                className="relative overflow-hidden bg-[#0B0B0C] border border-[#2C2D31] rounded-2xl select-none touch-none cursor-grab active:cursor-grabbing shadow-inner"
+                className="relative overflow-hidden bg-[#F5F0E6] border border-[#E3DDD0] rounded-2xl select-none touch-none cursor-grab active:cursor-grabbing shadow-inner"
               >
                 <img
                   ref={imgRef}
@@ -246,12 +285,20 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                     width: dispW,
                     height: dispH,
                     maxWidth: 'none',
+                    filter: activeFilterDef.cssFilter,
                     transform: `translate(${cropW / 2 - dispW / 2 + offset.x}px, ${
                       cropH / 2 - dispH / 2 + offset.y
                     }px)`,
                   }}
-                  className="pointer-events-none select-none"
+                  className="pointer-events-none select-none transition-[filter] duration-150"
                 />
+                {activeFilterDef.overlayColor && (
+                  <div
+                    aria-hidden="true"
+                    style={{ backgroundColor: activeFilterDef.overlayColor }}
+                    className="pointer-events-none absolute inset-0"
+                  />
+                )}
 
                 {/* Overlay Guide (Circular for Avatar, Rule-of-Thirds grid for Post) */}
                 {circular ? (
@@ -268,18 +315,18 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                   </div>
                 )}
               </div>
-              <span className="inline-flex items-center gap-1 text-[11px] text-[#8A8D93]">
+              <span className="inline-flex items-center gap-1 text-[11px] text-[#48565C]">
                 <Move className="h-3 w-3" /> Drag to reposition
               </span>
             </div>
 
             {/* Live Final Preview */}
             <div className="flex flex-col items-center gap-2 shrink-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A8D93]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#48565C]">
                 Preview
               </span>
               <div
-                className={`overflow-hidden border border-[#2C2D31] bg-[#0B0B0C] shadow-md ${
+                className={`overflow-hidden border border-[#E3DDD0] bg-[#F5F0E6] shadow-md ${
                   circular ? 'h-24 w-24 rounded-full' : 'w-28 rounded-xl'
                 }`}
                 style={circular ? undefined : { aspectRatio: `${aspect}` }}
@@ -307,8 +354,8 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                     onClick={() => setAspect(opt.value)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition ${
                       active
-                        ? 'bg-[#A63D46] border-[#A63D46] text-white'
-                        : 'bg-[#1A1A1D] border-[#2C2D31] text-[#8A8D93] hover:text-white'
+                        ? 'bg-[#174F4B] border-[#174F4B] text-white'
+                        : 'bg-[#DCE7DF]/55 border-[#E3DDD0] text-[#48565C] hover:text-[#174F4B]'
                     }`}
                   >
                     {opt.label}
@@ -318,9 +365,19 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
             </div>
           )}
 
+          {/* Real-Time Filters (when enabled for Profile or Create Post) */}
+          {enableFilters && (
+            <FilterSelectorBar
+              selectedFilter={selectedFilter}
+              onSelectFilter={setSelectedFilter}
+              previewSrc={imageSrc}
+              compact
+            />
+          )}
+
           {/* Zoom Slider */}
-          <div className="flex items-center gap-3 rounded-2xl bg-[#1A1A1D] border border-[#2C2D31] px-4 py-2.5">
-            <ZoomOut className="h-4 w-4 text-[#8A8D93] shrink-0" />
+          <div className="flex items-center gap-3 rounded-2xl bg-[#DCE7DF]/55 border border-[#E3DDD0] px-4 py-2.5">
+            <ZoomOut className="h-4 w-4 text-[#48565C] shrink-0" />
             <input
               type="range"
               min={1}
@@ -329,10 +386,10 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
               value={zoom}
               onChange={(e) => setZoom(parseFloat(e.target.value))}
               aria-label="Zoom"
-              className="flex-1 accent-[#A63D46] cursor-pointer"
+              className="flex-1 accent-[#174F4B] cursor-pointer"
             />
-            <ZoomIn className="h-4 w-4 text-[#8A8D93] shrink-0" />
-            <span className="text-xs font-mono text-[#8A8D93] w-11 text-right">
+            <ZoomIn className="h-4 w-4 text-[#48565C] shrink-0" />
+            <span className="text-xs font-mono text-[#48565C] w-11 text-right">
               {Math.round(zoom * 100)}%
             </span>
             <button
@@ -342,7 +399,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                 setOffset({ x: 0, y: 0 });
               }}
               title="Reset crop"
-              className="rounded-lg p-1.5 text-[#8A8D93] hover:bg-[#141416] hover:text-white transition"
+              className="rounded-lg p-1.5 text-[#48565C] hover:bg-[#FAF7F0] hover:text-[#263746] transition"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
@@ -350,11 +407,11 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-3 border-t border-[#2C2D31] px-5 py-3.5 bg-[#0B0B0C]/60">
+        <div className="flex items-center justify-end gap-3 border-t border-[#E3DDD0] px-5 py-3.5 bg-[#F5F0E6]/60">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-[#2C2D31] bg-[#1A1A1D] px-4 py-2 text-xs font-semibold text-[#8A8D93] hover:text-white transition"
+            className="rounded-xl border border-[#E3DDD0] bg-[#DCE7DF]/55 px-4 py-2 text-xs font-semibold text-[#48565C] hover:text-[#263746] transition"
           >
             Cancel
           </button>
@@ -363,7 +420,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
             onClick={handleApplyCrop}
             disabled={processing || !imgNatural}
             data-testid="crop-apply-btn"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] px-5 py-2 text-xs font-bold text-white transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-5 py-2 text-xs font-bold text-white transition disabled:opacity-50"
           >
             <Check className="h-4 w-4" />
             <span>{processing ? 'Applying...' : 'Apply Crop'}</span>

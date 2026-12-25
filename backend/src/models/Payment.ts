@@ -16,7 +16,12 @@ export interface IPayment extends Document {
   amount: number;
   currency: string;
   plan: string;
-  status: 'created' | 'paid' | 'failed' | 'pending' | 'cancelled' | 'expired';
+  paymentMethod?: string | null;
+  status: 'created' | 'paid' | 'failed' | 'pending' | 'cancelled' | 'expired' | 'refunded';
+  refundStatus: 'none' | 'initiated' | 'processed' | 'failed';
+  refundId?: string | null;
+  refundAmount?: number;
+  refundedAt?: Date | null;
   subscriptionStartDate?: Date;
   subscriptionEndDate?: Date;
   isIntroductory: boolean;
@@ -107,11 +112,34 @@ const PaymentSchema = new Schema<IPayment>(
       required: true,
       default: 'GoReflexa Pro Membership',
     },
+    paymentMethod: {
+      type: String,
+      default: null,
+    },
     status: {
       type: String,
-      enum: ['created', 'paid', 'failed', 'pending', 'cancelled', 'expired'],
+      enum: ['created', 'paid', 'failed', 'pending', 'cancelled', 'expired', 'refunded'],
       default: 'created',
       index: true,
+    },
+    refundStatus: {
+      type: String,
+      enum: ['none', 'initiated', 'processed', 'failed'],
+      default: 'none',
+      index: true,
+    },
+    refundId: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    refundAmount: {
+      type: Number,
+      default: 0,
+    },
+    refundedAt: {
+      type: Date,
+      default: null,
     },
     subscriptionStartDate: {
       type: Date,

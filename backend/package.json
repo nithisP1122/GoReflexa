@@ -12,6 +12,7 @@
     "test": "tsx src/utils/testSuite.ts",
     "test:community-privacy": "tsx src/utils/communityPrivacyTestSuite.ts",
     "test:community-messaging": "tsx src/utils/communityMessagingTestSuite.ts",
+    "test:contact-queries": "tsx src/utils/contactQueryTestSuite.ts",
     "test:smtp": "tsx src/utils/testSmtp.ts",
     "assign-role": "tsx src/utils/manageUserRole.ts"
   },
@@ -29,6 +30,9 @@
     "pusher": "^5.3.4",
     "web-push": "^4.0.0",
     "zod": "^3.24.1"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.33.5"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

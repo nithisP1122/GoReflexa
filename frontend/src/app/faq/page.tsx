@@ -56,29 +56,29 @@ export default function FAQPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white flex flex-col justify-between font-sans">
+    <div className="min-h-screen bg-[#F5F0E6] text-[#263746] flex flex-col justify-between font-sans">
       {/* Header */}
-      <header className="sticky top-0 z-40 w-full border-b border-[#2C2D31] bg-[#0B0B0C]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-40 w-full border-b border-[#E3DDD0] bg-[#F5F0E6]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <BrandLogo linkHref="/" size="md" hideTextOnMobile />
 
-          <nav className="hidden md:flex items-center space-x-6 text-sm font-medium text-[#8A8D93]">
-            <Link href="/" className="hover:text-[#A63D46] transition">Home</Link>
-            <Link href="/about" className="hover:text-[#A63D46] transition">About</Link>
-            <Link href="/#plans" className="hover:text-[#A63D46] transition">Plans</Link>
-            <Link href="/contact" className="hover:text-[#A63D46] transition">Contact</Link>
+          <nav className="hidden md:flex items-center space-x-6 text-sm font-medium text-[#48565C]">
+            <Link href="/" className="hover:text-[#174F4B] transition">Home</Link>
+            <Link href="/about" className="hover:text-[#174F4B] transition">About</Link>
+            <Link href="/#plans" className="hover:text-[#174F4B] transition">Plans</Link>
+            <Link href="/contact" className="hover:text-[#174F4B] transition">Contact</Link>
           </nav>
 
           <div className="flex items-center space-x-3">
             <Link
               href="/login"
-              className="rounded-xl px-4 py-2 text-sm font-semibold text-[#8A8D93] hover:text-[#A63D46] transition"
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-[#48565C] hover:text-[#174F4B] transition"
             >
               Log In
             </Link>
             <Link
               href="/register"
-              className="flex items-center space-x-1.5 rounded-xl bg-[#A63D46] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#8A3038] transition"
+              className="flex items-center space-x-1.5 rounded-xl bg-[#174F4B] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#1F635D] transition"
             >
               <span>Get Started</span>
               <ArrowRight className="h-4 w-4" />
@@ -91,14 +91,14 @@ export default function FAQPage() {
       <main className="flex-1 py-12 md:py-20">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 space-y-12">
           <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="inline-flex items-center space-x-2 rounded-full border border-[#DCE7F7] bg-[#141416] px-3.5 py-1 text-xs font-bold text-[#A63D46]">
+            <span className="inline-flex items-center space-x-2 rounded-full border border-[#DCE7F7] bg-[#FAF7F0] px-3.5 py-1 text-xs font-bold text-[#174F4B]">
               <HelpCircle className="h-3.5 w-3.5" />
               <span>Frequently Asked Questions</span>
             </span>
-            <h1 className="text-3xl font-extrabold font-serif text-white tracking-tight sm:text-4xl">
+            <h1 className="text-3xl font-extrabold font-serif text-[#263746] tracking-tight sm:text-4xl">
               Everything You Need to Know About GoReflexa
             </h1>
-            <p className="text-sm text-[#8A8D93]">
+            <p className="text-sm text-[#48565C]">
               Common questions answered about habits, verification proofs, XP leveling, and account management.
             </p>
           </div>
@@ -109,21 +109,21 @@ export default function FAQPage() {
               return (
                 <div
                   key={index}
-                  className="rounded-2xl border border-[#2C2D31] bg-white overflow-hidden shadow-xs transition"
+                  className="rounded-2xl border border-[#E3DDD0] bg-white overflow-hidden shadow-xs transition"
                 >
                   <button
                     onClick={() => toggleFAQ(index)}
-                    className="w-full flex items-center justify-between p-5 text-left text-sm font-bold text-white hover:bg-[#141416] transition"
+                    className="w-full flex items-center justify-between p-5 text-left text-sm font-bold text-[#263746] hover:bg-[#FAF7F0] transition"
                   >
                     <span>{faq.question}</span>
                     <ChevronDown
-                      className={`h-4 w-4 text-[#8A8D93] transition-transform duration-200 ${
-                        isOpen ? 'rotate-180 text-[#A63D46]' : ''
+                      className={`h-4 w-4 text-[#48565C] transition-transform duration-200 ${
+                        isOpen ? 'rotate-180 text-[#174F4B]' : ''
                       }`}
                     />
                   </button>
                   {isOpen && (
-                    <div className="px-5 pb-5 text-xs text-[#8A8D93] leading-relaxed border-t border-[#2C2D31] pt-3">
+                    <div className="px-5 pb-5 text-xs text-[#48565C] leading-relaxed border-t border-[#E3DDD0] pt-3">
                       {faq.answer}
                     </div>
                   )}
@@ -133,15 +133,15 @@ export default function FAQPage() {
           </div>
 
           {/* Still have questions card */}
-          <div className="rounded-3xl border border-[#DCE7F7] bg-[#141416] p-8 text-center space-y-3">
-            <h3 className="text-lg font-bold font-serif text-white">Still Have Questions?</h3>
-            <p className="text-xs text-[#8A8D93] max-w-md mx-auto">
+          <div className="rounded-3xl border border-[#DCE7F7] bg-[#FAF7F0] p-8 text-center space-y-3">
+            <h3 className="text-lg font-bold font-serif text-[#263746]">Still Have Questions?</h3>
+            <p className="text-xs text-[#48565C] max-w-md mx-auto">
               Our support team is ready to answer any questions about our habit platform or assist with your account.
             </p>
             <div className="pt-2">
               <Link
                 href="/contact"
-                className="inline-flex items-center space-x-1.5 rounded-xl bg-[#A63D46] px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#8A3038] transition"
+                className="inline-flex items-center space-x-1.5 rounded-xl bg-[#174F4B] px-6 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1F635D] transition"
               >
                 <span>Contact Support</span>
                 <ArrowRight className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import mongoose, { Document, Schema, Model } from 'mongoose';
 
-export type FrequencyType = 'daily' | 'weekly' | 'monthly';
+export type FrequencyType = 'daily' | 'weekly' | 'monthly' | 'one_day';
+export type HabitLifecycleStatus = 'active' | 'completed' | 'expired';
 
 export interface IHabitSchedule {
   frequency: FrequencyType;
@@ -10,6 +11,7 @@ export interface IHabitSchedule {
   endTime: string;   // HH:mm format
   startDate: Date;
   endDate?: Date | null;
+  scheduledDate?: string | null; // YYYY-MM-DD in user timezone (used by one_day habits)
 }
 
 export interface IHabit extends Document {
@@ -18,6 +20,9 @@ export interface IHabit extends Document {
   description?: string;
   category: string;
   schedule: IHabitSchedule;
+  lifecycleStatus: HabitLifecycleStatus;
+  expiredAt?: Date | null;
+  completedAt?: Date | null;
   currentStreak: number;
   longestStreak: number;
   totalCompletions: number;
@@ -30,7 +35,7 @@ const HabitScheduleSchema = new Schema<IHabitSchedule>(
   {
     frequency: {
       type: String,
-      enum: ['daily', 'weekly', 'monthly'],
+      enum: ['daily', 'weekly', 'monthly', 'one_day'],
       required: true,
       default: 'daily',
     },
@@ -56,6 +61,10 @@ const HabitScheduleSchema = new Schema<IHabitSchedule>(
     },
     endDate: {
       type: Date,
+      default: null,
+    },
+    scheduledDate: {
+      type: String,
       default: null,
     },
   },
@@ -92,6 +101,20 @@ const HabitSchema = new Schema<IHabit>(
       type: HabitScheduleSchema,
       required: true,
     },
+    lifecycleStatus: {
+      type: String,
+      enum: ['active', 'completed', 'expired'],
+      default: 'active',
+      index: true,
+    },
+    expiredAt: {
+      type: Date,
+      default: null,
+    },
+    completedAt: {
+      type: Date,
+      default: null,
+    },
     currentStreak: {
       type: Number,
       default: 0,
@@ -115,5 +138,6 @@ const HabitSchema = new Schema<IHabit>(
 );
 
 HabitSchema.index({ user: 1, isArchived: 1, createdAt: -1 });
+HabitSchema.index({ user: 1, isArchived: 1, lifecycleStatus: 1, createdAt: -1 });
 
 export const Habit: Model<IHabit> = mongoose.models.Habit || mongoose.model<IHabit>('Habit', HabitSchema);

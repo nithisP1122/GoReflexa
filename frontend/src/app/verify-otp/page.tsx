@@ -63,22 +63,23 @@ function VerifyOtpContent() {
       } else {
         const cleanEmail = email.trim().toLowerCase();
         const res = await authService.verifyOtp(cleanEmail, otp);
-        if (res.success) {
-          const resetToken = res.data?.resetToken || '';
+        if (res.success && res.data?.resetToken) {
+          const resetToken = String(res.data.resetToken);
+          const sessionPayload = {
+            email: cleanEmail,
+            resetToken,
+            verifiedAt: Date.now(),
+          };
           try {
-            sessionStorage.setItem(
-              'goreflexa_pwd_reset_session',
-              JSON.stringify({
-                email: cleanEmail,
-                resetToken,
-                verifiedAt: Date.now(),
-              })
-            );
+            (window as any).__goreflexaPwdResetSession = sessionPayload;
+          } catch {}
+          try {
+            sessionStorage.setItem('goreflexa_pwd_reset_session', JSON.stringify(sessionPayload));
           } catch {}
           setOtp('');
           router.push(`/change-password?email=${encodeURIComponent(cleanEmail)}`);
         } else {
-          setError(res.message || 'Verification failed');
+          setError(res.message || 'Verification failed. Please request a fresh OTP.');
         }
       }
     } catch (err: any) {
@@ -114,28 +115,28 @@ function VerifyOtpContent() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-[#0B0B0C] py-12 sm:px-6 lg:px-8 font-sans text-white">
+    <div className="flex min-h-screen flex-col justify-center bg-[#F5F0E6] py-12 sm:px-6 lg:px-8 font-sans text-[#263746]">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <BrandLogo linkHref="/" size="lg" className="justify-center" />
-        <h2 className="mt-6 text-2xl font-extrabold tracking-tight text-white">
+        <h2 className="mt-6 text-2xl font-extrabold tracking-tight text-[#263746]">
           {mode === 'register' ? 'Verify your email' : 'Verify 6-digit code'}
         </h2>
-        <p className="mt-2 text-xs sm:text-sm text-[#8A8D93]">
+        <p className="mt-2 text-xs sm:text-sm text-[#48565C]">
           Enter the 6-digit verification OTP sent to{' '}
-          <span className="font-semibold text-white">{email || 'your email'}</span>. Codes expire in 10 minutes.
+          <span className="font-semibold text-[#263746]">{email || 'your email'}</span>. Codes expire in 5 minutes.
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] px-6 py-8 shadow-card sm:px-10">
+        <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] px-6 py-8 shadow-card sm:px-10">
           {error && (
-            <div className="mb-5 rounded-2xl border border-[#A63D46]/40 bg-[#A63D46]/10 p-3 text-xs font-medium text-[#E5A3A9]">
+            <div className="mb-5 rounded-2xl border border-[#174F4B]/40 bg-[#174F4B]/10 p-3 text-xs font-medium text-[#174F4B]">
               {error}
             </div>
           )}
 
           {infoMessage && (
-            <div className="mb-5 rounded-2xl border border-[#32D296]/30 bg-[#32D296]/15 p-3 text-xs font-semibold text-[#32D296] flex items-center gap-2">
+            <div className="mb-5 rounded-2xl border border-[#174F4B]/30 bg-[#174F4B]/15 p-3 text-xs font-semibold text-[#174F4B] flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 shrink-0" />
               <span>{infoMessage}</span>
             </div>
@@ -144,7 +145,7 @@ function VerifyOtpContent() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {!initialEmail && (
               <div>
-                <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">
+                <label className="block text-xs font-semibold text-[#48565C] mb-1.5">
                   Email Address
                 </label>
                 <input
@@ -153,17 +154,17 @@ function VerifyOtpContent() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3.5 py-2.5 text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46]"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3.5 py-2.5 text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B]"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">
+              <label className="block text-xs font-semibold text-[#48565C] mb-1.5">
                 6-Digit Security OTP
               </label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#48565C]">
                   <KeyRound className="h-4 w-4" />
                 </div>
                 <input
@@ -175,7 +176,7 @@ function VerifyOtpContent() {
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="••••••"
                   data-testid="otp-input"
-                  className="w-full text-center tracking-widest text-lg font-mono rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 pr-3.5 py-2.5 text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  className="w-full text-center tracking-widest text-lg font-mono rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] pl-10 pr-3.5 py-2.5 text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B] transition"
                 />
               </div>
             </div>
@@ -184,7 +185,7 @@ function VerifyOtpContent() {
               type="submit"
               disabled={isLoading || otp.length < 6}
               data-testid="otp-submit-btn"
-              className="w-full flex items-center justify-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] py-3 text-xs sm:text-sm font-bold text-white transition active:scale-98 disabled:opacity-50 cursor-pointer"
+              className="w-full flex items-center justify-center space-x-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] py-3 text-xs sm:text-sm font-bold text-white transition active:scale-98 disabled:opacity-50 cursor-pointer"
             >
               <span>
                 {isLoading
@@ -193,16 +194,16 @@ function VerifyOtpContent() {
                   ? 'Verify & Activate Account'
                   : 'Verify & Continue'}
               </span>
-              <ArrowRight className="h-4 w-4 text-white" />
+              <ArrowRight className="h-4 w-4 text-[#263746]" />
             </button>
           </form>
 
-          <div className="mt-6 flex items-center justify-between border-t border-[#2C2D31] pt-4 text-xs">
+          <div className="mt-6 flex items-center justify-between border-t border-[#E3DDD0] pt-4 text-xs">
             <button
               type="button"
               onClick={handleResend}
               disabled={resending || cooldown > 0}
-              className="font-semibold text-[#C77D84] hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="font-semibold text-[#174F4B] hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {resending
                 ? 'Sending...'
@@ -212,7 +213,7 @@ function VerifyOtpContent() {
             </button>
             <Link
               href="/login"
-              className="inline-flex items-center space-x-1 font-semibold text-[#8A8D93] hover:text-white"
+              className="inline-flex items-center space-x-1 font-semibold text-[#48565C] hover:text-[#263746]"
             >
               <ArrowLeft className="h-3 w-3" />
               <span>Back to Sign In</span>
@@ -228,8 +229,8 @@ export default function VerifyOtpPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center bg-[#0B0B0C]">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#A63D46] border-t-transparent" />
+        <div className="flex min-h-screen items-center justify-center bg-[#F5F0E6]">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#174F4B] border-t-transparent" />
         </div>
       }
     >

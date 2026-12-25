@@ -268,7 +268,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white text-white flex flex-col font-sans transition-colors duration-150">
+    <div className="min-h-screen bg-[#F5F0E6] text-white selection:bg-[#174F4B] selection:text-white text-white flex flex-col font-sans transition-colors duration-150">
       <Navbar onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} isSidebarOpen={isSidebarOpen} />
 
       <div className="flex flex-1">
@@ -277,11 +277,11 @@ export default function SettingsPage() {
         <main className="flex-1 p-4 md:p-8 pb-24 md:pb-8 max-w-4xl mx-auto w-full space-y-5">
           {activeSection === null ? (
             <>
-              <div className="border-b border-[#2C2D31] pb-4">
-                <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-white">
+              <div className="border-b border-[#E3DDD0] pb-4">
+                <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-[#263746]">
                   Settings
                 </h1>
-                <p className="text-xs md:text-sm text-[#8A8D93] mt-1">
+                <p className="text-xs md:text-sm text-[#48565C] mt-1">
                   Tap any category below to view and manage its full settings.
                 </p>
               </div>
@@ -289,33 +289,33 @@ export default function SettingsPage() {
               {/* Clean Click-to-View-Details Settings Menu */}
               <div
                 data-testid="settings-menu-list"
-                className="rounded-3xl border border-[#2C2D31] bg-[#141416] divide-y divide-[#2C2D31] overflow-hidden shadow-xs"
+                className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] divide-y divide-[#E3DDD0] overflow-hidden shadow-xs"
               >
                 {/* 1. Message & Call Notifications */}
                 <button
                   type="button"
                   data-testid="settings-row-messages"
                   onClick={() => setActiveSection('messages')}
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
                       <MessageSquare className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Message &amp; Call Notifications
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Message alerts, voice &amp; video calls, sounds, and lock-screen previews
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0B0B0C] text-[#C8CACF] border border-[#2C2D31]">
+                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F5F0E6] text-[#48565C] border border-[#E3DDD0]">
                       {messagePrefs.messages ? 'On' : 'Off'}
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                    <ChevronRight className="h-4 w-4 text-[#48565C]" />
                   </div>
                 </button>
 
@@ -324,17 +324,17 @@ export default function SettingsPage() {
                   type="button"
                   data-testid="settings-row-notifications"
                   onClick={() => setActiveSection('notifications')}
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
                       <Bell className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Notifications &amp; Reminders
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Device permission, habit alarms, and proof reminders
                       </p>
                     </div>
@@ -345,8 +345,8 @@ export default function SettingsPage() {
                         nativePerm?.isGranted ||
                         pushStatus?.state === 'device_subscribed' ||
                         pushStatus?.state === 'delivery_verified'
-                          ? 'bg-[#A63D46]/20 text-[#E5A3A9] border-[#A63D46]/40'
-                          : 'bg-[#0B0B0C] text-[#8A8D93] border-[#2C2D31]'
+                          ? 'bg-[#174F4B]/20 text-[#174F4B] border-[#174F4B]/40'
+                          : 'bg-[#F5F0E6] text-[#48565C] border-[#E3DDD0]'
                       }`}
                     >
                       {nativePerm?.isGranted ||
@@ -355,7 +355,7 @@ export default function SettingsPage() {
                         ? 'Enabled'
                         : 'Off'}
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                    <ChevronRight className="h-4 w-4 text-[#48565C]" />
                   </div>
                 </button>
 
@@ -363,22 +363,22 @@ export default function SettingsPage() {
                 <Link
                   href="/settings/ringtones"
                   data-testid="settings-ringtones-link"
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
                       <BellRing className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Call Ringtones &amp; Alarm Sounds
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Preview and choose ringtones for audio calls, video calls, and habit alarms
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-[#8A8D93] shrink-0" />
+                  <ChevronRight className="h-4 w-4 text-[#48565C] shrink-0" />
                 </Link>
 
                 {/* 4. Appearance & Theme */}
@@ -386,26 +386,26 @@ export default function SettingsPage() {
                   type="button"
                   data-testid="settings-row-appearance"
                   onClick={() => setActiveSection('appearance')}
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
                       <Palette className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Appearance &amp; Theme
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Light Mode, Dark Mode, or System preference &amp; palette
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline-flex capitalize px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0B0B0C] text-[#C8CACF] border border-[#2C2D31]">
+                    <span className="hidden sm:inline-flex capitalize px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F5F0E6] text-[#48565C] border border-[#E3DDD0]">
                       {theme}
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                    <ChevronRight className="h-4 w-4 text-[#48565C]" />
                   </div>
                 </button>
 
@@ -414,26 +414,26 @@ export default function SettingsPage() {
                   type="button"
                   data-testid="settings-row-companion"
                   onClick={() => setActiveSection('companion')}
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
                       <Sparkles className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Companion Avatar
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Choose Rosie or Leo &amp; configure habit celebrations
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#0B0B0C] text-[#C8CACF] border border-[#2C2D31]">
+                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F5F0E6] text-[#48565C] border border-[#E3DDD0]">
                       {avatarPreference === 'boy' ? 'Leo' : 'Rosie'}
                     </span>
-                    <ChevronRight className="h-4 w-4 text-[#8A8D93]" />
+                    <ChevronRight className="h-4 w-4 text-[#48565C]" />
                   </div>
                 </button>
 
@@ -441,22 +441,22 @@ export default function SettingsPage() {
                 <Link
                   href="/settings/saved-posts"
                   data-testid="settings-saved-posts-link"
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
-                      <Bookmark className="h-5 w-5 fill-[#A63D46]" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
+                      <Bookmark className="h-5 w-5 fill-[#174F4B]" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Saved Posts
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Bookmarked community updates, habit proof moments &amp; inspirations
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-[#8A8D93] shrink-0" />
+                  <ChevronRight className="h-4 w-4 text-[#48565C] shrink-0" />
                 </Link>
 
                 {/* 7. Change Password & Security */}
@@ -464,40 +464,40 @@ export default function SettingsPage() {
                   type="button"
                   data-testid="settings-row-password"
                   onClick={() => setActiveSection('password')}
-                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="w-full text-left px-4 sm:px-6 py-4 flex items-center justify-between gap-3 hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0B0B0C] text-[#A63D46] border border-[#2C2D31] shrink-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5F0E6] text-[#174F4B] border border-[#E3DDD0] shrink-0">
                       <KeyRound className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                      <h3 className="text-sm sm:text-base font-bold text-[#263746] truncate">
                         Change Password &amp; Security
                       </h3>
-                      <p className="text-xs text-[#8A8D93] truncate">
+                      <p className="text-xs text-[#48565C] truncate">
                         Update your account password and keep your profile protected
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-[#8A8D93] shrink-0" />
+                  <ChevronRight className="h-4 w-4 text-[#48565C] shrink-0" />
                 </button>
               </div>
             </>
           ) : (
             <div className="space-y-5" data-testid={`settings-detail-${activeSection}`}>
               {/* Detail Header with Back Button */}
-              <div className="flex items-center gap-3 border-b border-[#2C2D31] pb-4">
+              <div className="flex items-center gap-3 border-b border-[#E3DDD0] pb-4">
                 <button
                   type="button"
                   data-testid="settings-back-btn"
                   onClick={() => setActiveSection(null)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] text-xs font-bold text-white transition cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] text-xs font-bold text-[#263746] transition cursor-pointer shrink-0"
                 >
-                  <ArrowLeft className="h-4 w-4 text-[#A63D46]" />
+                  <ArrowLeft className="h-4 w-4 text-[#174F4B]" />
                   <span>Back</span>
                 </button>
                 <div className="min-w-0">
-                  <h1 className="text-xl md:text-2xl font-extrabold font-serif text-white truncate">
+                  <h1 className="text-xl md:text-2xl font-extrabold font-serif text-[#263746] truncate">
                     {activeSection === 'messages'
                       ? 'Message & Call Notifications'
                       : activeSection === 'notifications'
@@ -512,7 +512,7 @@ export default function SettingsPage() {
               </div>
 
           {activeSection === 'password' && successMsg && (
-            <div className="rounded-xl border border-[#CBE0F8] dark:border-[#2C2D31] bg-[#141416] p-4 text-xs font-bold text-[#A63D46] flex items-center gap-2">
+            <div className="rounded-xl border border-[#CBE0F8] dark:border-[#E3DDD0] bg-[#FAF7F0] p-4 text-xs font-bold text-[#174F4B] flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4" />
               <span>{successMsg}</span>
             </div>
@@ -526,15 +526,15 @@ export default function SettingsPage() {
 
           {/* Theme & Appearance Detail */}
           {activeSection === 'appearance' && (
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
+          <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E3DDD0] pb-4">
               <div className="flex items-center space-x-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] dark:bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] border border-[#E3DDD0]">
                   <Palette className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold font-serif text-white">Appearance &amp; Theme</h3>
-                  <p className="text-xs text-[#8A8D93]">
+                  <h3 className="text-base font-bold font-serif text-[#263746]">Appearance &amp; Theme</h3>
+                  <p className="text-xs text-[#48565C]">
                     Choose between Light Mode, Dark Mode, or sync automatically with your system preference.
                   </p>
                 </div>
@@ -544,30 +544,30 @@ export default function SettingsPage() {
             </div>
 
             {/* Theme Description & Color Palette Preview */}
-            <div className="rounded-2xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] p-4 space-y-3">
+            <div className="rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] p-4 space-y-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-white">Active Mode:</span>
-                <span className="capitalize px-2.5 py-0.5 rounded-full font-bold bg-[#141416] dark:bg-[#1A1A1D] text-[#A63D46] border border-[#2C2D31]">
+                <span className="font-bold text-[#263746]">Active Mode:</span>
+                <span className="capitalize px-2.5 py-0.5 rounded-full font-bold bg-[#FAF7F0] dark:bg-[#DCE7DF]/55 text-[#174F4B] border border-[#E3DDD0]">
                   {theme} ({resolvedTheme})
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px] font-mono pt-1">
-                <div className="p-2.5 rounded-xl border border-[#2C2D31] bg-[#141416]">
-                  <div className="h-4 w-full rounded bg-[#A63D46] dark:bg-[#A63D46] mb-1.5" />
-                  <span className="text-[#8A8D93]">Primary Brand</span>
+                <div className="p-2.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0]">
+                  <div className="h-4 w-full rounded bg-[#174F4B] dark:bg-[#174F4B] mb-1.5" />
+                  <span className="text-[#48565C]">Primary Brand</span>
                 </div>
-                <div className="p-2.5 rounded-xl border border-[#2C2D31] bg-[#141416]">
-                  <div className="h-4 w-full rounded bg-[#A63D46] mb-1.5" />
-                  <span className="text-[#8A8D93]">Matte Cherry</span>
+                <div className="p-2.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0]">
+                  <div className="h-4 w-full rounded bg-[#174F4B] mb-1.5" />
+                  <span className="text-[#48565C]">Matte Cherry</span>
                 </div>
-                <div className="p-2.5 rounded-xl border border-[#2C2D31] bg-[#141416]">
-                  <div className="h-4 w-full rounded bg-[#0B0B0C] dark:bg-[#0B0B0C] border border-[#2C2D31] mb-1.5" />
-                  <span className="text-[#8A8D93]">Background</span>
+                <div className="p-2.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0]">
+                  <div className="h-4 w-full rounded bg-[#F5F0E6] dark:bg-[#F5F0E6] border border-[#E3DDD0] mb-1.5" />
+                  <span className="text-[#48565C]">Background</span>
                 </div>
-                <div className="p-2.5 rounded-xl border border-[#2C2D31] bg-[#141416]">
-                  <div className="h-4 w-full rounded bg-[#14213D] dark:text-white dark:bg-[#F8FAFC] mb-1.5" />
-                  <span className="text-[#8A8D93]">Typography</span>
+                <div className="p-2.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0]">
+                  <div className="h-4 w-full rounded bg-[#14213D] dark:text-[#263746] dark:bg-[#F8FAFC] mb-1.5" />
+                  <span className="text-[#48565C]">Typography</span>
                 </div>
               </div>
             </div>
@@ -576,24 +576,24 @@ export default function SettingsPage() {
 
           {/* Interactive Companion Avatar & Motivation Detail */}
           {activeSection === 'companion' && (
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
+          <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E3DDD0] pb-4">
               <div className="flex items-center space-x-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] dark:bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
-                  <Sparkles className="h-5 w-5 text-[#A63D46]" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] border border-[#E3DDD0]">
+                  <Sparkles className="h-5 w-5 text-[#174F4B]" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold font-serif text-white">
+                  <h3 className="text-base font-bold font-serif text-[#263746]">
                     Interactive Companion Avatar
                   </h3>
-                  <p className="text-xs text-[#8A8D93]">
+                  <p className="text-xs text-[#48565C]">
                     Choose your personal Reflexa guide and configure companion motivation.
                   </p>
                 </div>
               </div>
 
               {companionMsg && (
-                <span className="text-xs font-bold text-[#A63D46] dark:text-[#A63D46] bg-[#141416] dark:bg-[#141416] px-3 py-1 rounded-full border border-[#2C2D31]">
+                <span className="text-xs font-bold text-[#174F4B] dark:text-[#174F4B] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3 py-1 rounded-full border border-[#E3DDD0]">
                   {companionMsg}
                 </span>
               )}
@@ -601,7 +601,7 @@ export default function SettingsPage() {
 
             {/* Avatar Character Cards */}
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-white mb-3">
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#263746] mb-3">
                 Select Your Companion Character
               </label>
 
@@ -611,11 +611,11 @@ export default function SettingsPage() {
                   onClick={() => setAvatarPreference('girl')}
                   className={`cursor-pointer rounded-2xl border-2 p-4 transition-all flex items-center gap-4 ${
                     avatarPreference === 'girl'
-                      ? 'border-[#A63D46] dark:border-[#A63D46] bg-[#0B0B0C] dark:bg-[#141416] shadow-sm'
-                      : 'border-[#2C2D31] bg-[#141416] hover:border-[#A63D46]'
+                      ? 'border-[#174F4B] dark:border-[#174F4B] bg-[#F5F0E6] dark:bg-[#FAF7F0] shadow-sm'
+                      : 'border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B]'
                   }`}
                 >
-                  <div className="relative w-20 h-28 flex-shrink-0 flex items-center justify-center rounded-xl bg-white dark:bg-[#0B0B0C] border border-[#2C2D31] p-1 overflow-hidden">
+                  <div className="relative w-20 h-28 flex-shrink-0 flex items-center justify-center rounded-xl bg-white dark:bg-[#F5F0E6] border border-[#E3DDD0] p-1 overflow-hidden">
                     <img
                       src="/images/avatars/girl-companion.png"
                       alt="Rosie - Girl Avatar"
@@ -625,7 +625,7 @@ export default function SettingsPage() {
 
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-white font-serif">
+                      <h4 className="text-sm font-bold text-[#263746] font-serif">
                         Rosie
                       </h4>
                       <input
@@ -633,13 +633,13 @@ export default function SettingsPage() {
                         name="companionAvatar"
                         checked={avatarPreference === 'girl'}
                         onChange={() => setAvatarPreference('girl')}
-                        className="accent-[#A63D46] h-4 w-4"
+                        className="accent-[#174F4B] h-4 w-4"
                       />
                     </div>
-                    <span className="text-[11px] font-semibold text-[#A63D46] dark:text-[#A63D46] block">
+                    <span className="text-[11px] font-semibold text-[#174F4B] dark:text-[#174F4B] block">
                       Mindfulness &amp; Discipline Guide
                     </span>
-                    <p className="text-[11px] text-[#8A8D93] mt-1 leading-relaxed">
+                    <p className="text-[11px] text-[#48565C] mt-1 leading-relaxed">
                       Brown hairstyle, warm eyes, royal forest-green outfit with gold pin.
                     </p>
                   </div>
@@ -650,11 +650,11 @@ export default function SettingsPage() {
                   onClick={() => setAvatarPreference('boy')}
                   className={`cursor-pointer rounded-2xl border-2 p-4 transition-all flex items-center gap-4 ${
                     avatarPreference === 'boy'
-                      ? 'border-[#A63D46] dark:border-[#A63D46] bg-[#0B0B0C] dark:bg-[#141416] shadow-sm'
-                      : 'border-[#2C2D31] bg-[#141416] hover:border-[#A63D46]'
+                      ? 'border-[#174F4B] dark:border-[#174F4B] bg-[#F5F0E6] dark:bg-[#FAF7F0] shadow-sm'
+                      : 'border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B]'
                   }`}
                 >
-                  <div className="relative w-20 h-28 flex-shrink-0 flex items-center justify-center rounded-xl bg-white dark:bg-[#0B0B0C] border border-[#2C2D31] p-1 overflow-hidden">
+                  <div className="relative w-20 h-28 flex-shrink-0 flex items-center justify-center rounded-xl bg-white dark:bg-[#F5F0E6] border border-[#E3DDD0] p-1 overflow-hidden">
                     <img
                       src="/images/avatars/boy-companion.png"
                       alt="Leo - Boy Avatar"
@@ -664,7 +664,7 @@ export default function SettingsPage() {
 
                   <div className="flex-1">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-white font-serif">
+                      <h4 className="text-sm font-bold text-[#263746] font-serif">
                         Leo
                       </h4>
                       <input
@@ -672,13 +672,13 @@ export default function SettingsPage() {
                         name="companionAvatar"
                         checked={avatarPreference === 'boy'}
                         onChange={() => setAvatarPreference('boy')}
-                        className="accent-[#A63D46] h-4 w-4"
+                        className="accent-[#174F4B] h-4 w-4"
                       />
                     </div>
-                    <span className="text-[11px] font-semibold text-[#A63D46] dark:text-[#A63D46] block">
+                    <span className="text-[11px] font-semibold text-[#174F4B] dark:text-[#174F4B] block">
                       Focus &amp; Habit Companion
                     </span>
-                    <p className="text-[11px] text-[#8A8D93] mt-1 leading-relaxed">
+                    <p className="text-[11px] text-[#48565C] mt-1 leading-relaxed">
                       Stylish dark hair, cheerful expression, royal forest-green outfit with gold pin.
                     </p>
                   </div>
@@ -687,15 +687,15 @@ export default function SettingsPage() {
             </div>
 
             {/* Motivational Guidance Toggle */}
-            <div className="rounded-2xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] p-4 flex items-center justify-between gap-4">
+            <div className="rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] p-4 flex items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <div className="flex items-center space-x-2">
-                  <Heart className="h-4 w-4 text-[#A63D46] dark:text-[#A63D46]" />
-                  <span className="text-xs sm:text-sm font-bold text-white">
+                  <Heart className="h-4 w-4 text-[#174F4B] dark:text-[#174F4B]" />
+                  <span className="text-xs sm:text-sm font-bold text-[#263746]">
                     Enable Companion Messages &amp; Celebrations
                   </span>
                 </div>
-                <p className="text-xs text-[#8A8D93] max-w-lg">
+                <p className="text-xs text-[#48565C] max-w-lg">
                   Show cheerful floating companion guidance on My Habits, 6 PM proof reminders, and celebratory confetti upon completing habits.
                 </p>
               </div>
@@ -707,7 +707,7 @@ export default function SettingsPage() {
                   onChange={(e) => setCompanionEnabled(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-[#23335A] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-[#A63D46]"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-[#23335A] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-[#174F4B]"></div>
               </label>
             </div>
 
@@ -717,9 +717,9 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleSaveCompanion}
                 disabled={isSavingCompanion}
-                className="flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-98 disabled:opacity-50"
+                className="flex items-center space-x-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-98 disabled:opacity-50"
               >
-                <Save className="h-4 w-4 text-white" />
+                <Save className="h-4 w-4 text-[#FAF7F0]" />
                 <span>{isSavingCompanion ? 'Saving...' : 'Save Companion Settings'}</span>
               </button>
             </div>
@@ -728,17 +728,17 @@ export default function SettingsPage() {
 
           {/* Notification Preferences Detail */}
           {activeSection === 'notifications' && (
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
+          <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 md:p-8 shadow-xs space-y-6 transition-colors duration-150">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E3DDD0] pb-4">
               <div className="flex items-center space-x-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] dark:bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] border border-[#E3DDD0]">
                   <Bell className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold font-serif text-white">
+                  <h3 className="text-base font-bold font-serif text-[#263746]">
                     Notifications &amp; Reminders
                   </h3>
-                  <p className="text-xs text-[#8A8D93]">
+                  <p className="text-xs text-[#48565C]">
                     Manage habit alarms, proof window notifications, and real-time message alerts.
                   </p>
                 </div>
@@ -753,23 +753,23 @@ export default function SettingsPage() {
                 {nativePerm?.isGranted ||
                 pushStatus?.state === 'device_subscribed' ||
                 pushStatus?.state === 'delivery_verified' ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#A63D46] text-white border border-[#A63D46]">
-                    <ShieldCheck className="h-3.5 w-3.5 text-white" />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#174F4B] text-white border border-[#174F4B]">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#263746]" />
                     <span>Notifications enabled</span>
                   </span>
                 ) : pushStatus?.state === 'permission_denied' || webPushPerm === 'denied' ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#1A1A1D] text-[#E5A3A9] border border-[#2C2D31]">
-                    <AlertCircle className="h-3.5 w-3.5 text-[#A63D46]" />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#DCE7DF]/55 text-[#174F4B] border border-[#E3DDD0]">
+                    <AlertCircle className="h-3.5 w-3.5 text-[#174F4B]" />
                     <span>Blocked in browser</span>
                   </span>
                 ) : pushStatus?.state === 'configuration_error' ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#1A1A1D] text-[#8A8D93] border border-[#2C2D31]">
-                    <AlertCircle className="h-3.5 w-3.5 text-[#8A8D93]" />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#DCE7DF]/55 text-[#48565C] border border-[#E3DDD0]">
+                    <AlertCircle className="h-3.5 w-3.5 text-[#48565C]" />
                     <span>Unavailable</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#1A1A1D] text-[#8A8D93] border border-[#2C2D31]">
-                    <AlertCircle className="h-3.5 w-3.5 text-[#8A8D93]" />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#DCE7DF]/55 text-[#48565C] border border-[#E3DDD0]">
+                    <AlertCircle className="h-3.5 w-3.5 text-[#48565C]" />
                     <span>Notifications off</span>
                   </span>
                 )}
@@ -779,7 +779,7 @@ export default function SettingsPage() {
             {notifFeedback && (
               <div
                 data-testid="settings-notif-feedback"
-                className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3.5 text-xs font-semibold text-[#E5A3A9]"
+                className="rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] p-3.5 text-xs font-semibold text-[#174F4B]"
               >
                 {notifFeedback}
               </div>
@@ -788,15 +788,15 @@ export default function SettingsPage() {
             {showIosPwaHint && (
               <div
                 data-testid="settings-ios-pwa-guide"
-                className="rounded-xl border border-[#A63D46]/40 bg-[#0B0B0C] p-3.5 text-xs text-[#A5A8AE] leading-relaxed"
+                className="rounded-xl border border-[#174F4B]/40 bg-[#F5F0E6] p-3.5 text-xs text-[#48565C] leading-relaxed"
               >
-                <span className="font-bold text-white">iPhone Setup:</span> Tap <span className="text-white font-semibold">Share</span> in Safari, choose <span className="text-white font-semibold">Add to Home Screen</span>, open GoReflexa from your Home Screen, then tap <span className="text-white font-semibold">Enable Notifications</span>.
+                <span className="font-bold text-[#263746]">iPhone Setup:</span> Tap <span className="text-[#263746] font-semibold">Share</span> in Safari, choose <span className="text-[#263746] font-semibold">Add to Home Screen</span>, open GoReflexa from your Home Screen, then tap <span className="text-[#263746] font-semibold">Enable Notifications</span>.
               </div>
             )}
 
-            <div className="rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h4 className="text-sm font-bold text-white">
+                <h4 className="text-sm font-bold text-[#263746]">
                   {nativePerm?.isGranted ||
                   pushStatus?.state === 'device_subscribed' ||
                   pushStatus?.state === 'delivery_verified'
@@ -809,7 +809,7 @@ export default function SettingsPage() {
                     ? 'Notifications blocked'
                     : 'Notifications'}
                 </h4>
-                <p className="text-xs text-[#8A8D93] mt-0.5 leading-relaxed">
+                <p className="text-xs text-[#48565C] mt-0.5 leading-relaxed">
                   {nativePerm?.isSupported && !nativePerm.isGranted && nativePerm.status === 'denied'
                     ? 'Android notification permission is currently denied. The app continues working normally, and you can enable alerts for messages, calls, and habit alarms anytime in Android Notification Settings.'
                     : pushStatus?.state === 'configuration_error'
@@ -840,7 +840,7 @@ export default function SettingsPage() {
                       setNotifLoading(false);
                     }}
                     disabled={notifLoading}
-                    className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] px-4 py-2 text-xs font-semibold text-[#8A8D93] hover:text-white transition cursor-pointer disabled:opacity-50"
+                    className="flex items-center space-x-1.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] px-4 py-2 text-xs font-semibold text-[#48565C] hover:text-[#263746] transition cursor-pointer disabled:opacity-50"
                   >
                     <span>Turn Off</span>
                   </button>
@@ -850,7 +850,7 @@ export default function SettingsPage() {
                     data-testid="settings-subscribe-device-btn"
                     onClick={handleEnableNotifications}
                     disabled={notifLoading}
-                    className="flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-4 py-2 text-xs font-bold text-white transition disabled:opacity-50 cursor-pointer"
+                    className="flex items-center space-x-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-4 py-2 text-xs font-bold text-white transition disabled:opacity-50 cursor-pointer"
                   >
                     <Bell className="h-3.5 w-3.5" />
                     <span>{notifLoading ? 'Enabling...' : 'Enable Notifications'}</span>
@@ -860,7 +860,7 @@ export default function SettingsPage() {
                     type="button"
                     data-testid="settings-open-android-notif-btn"
                     onClick={openDeviceNotificationSettings}
-                    className="flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+                    className="flex items-center space-x-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
                   >
                     <SettingsIcon className="h-3.5 w-3.5" />
                     <span>Open Notification Settings</span>
@@ -873,7 +873,7 @@ export default function SettingsPage() {
                     data-testid="settings-enable-push-btn"
                     onClick={handleEnableNotifications}
                     disabled={notifLoading}
-                    className="flex items-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-4 py-2 text-xs font-bold text-white transition disabled:opacity-50 cursor-pointer"
+                    className="flex items-center space-x-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-4 py-2 text-xs font-bold text-white transition disabled:opacity-50 cursor-pointer"
                   >
                     <Bell className="h-3.5 w-3.5" />
                     <span>{notifLoading ? 'Enabling...' : 'Enable Notifications'}</span>
@@ -887,9 +887,9 @@ export default function SettingsPage() {
                     type="button"
                     data-testid="settings-device-notif-btn"
                     onClick={openDeviceNotificationSettings}
-                    className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:bg-[#1A1A1D] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition cursor-pointer"
+                    className="flex items-center space-x-1.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] hover:bg-[#DCE7DF]/55 px-3.5 py-2 text-xs font-semibold text-[#263746] shadow-xs transition cursor-pointer"
                   >
-                    <SettingsIcon className="h-3.5 w-3.5 text-[#8A8D93]" />
+                    <SettingsIcon className="h-3.5 w-3.5 text-[#48565C]" />
                     <span>Open Notification Settings</span>
                   </button>
                 )}
@@ -905,15 +905,15 @@ export default function SettingsPage() {
           {activeSection === 'messages' && (
           <div
             data-testid="settings-messages-section"
-            className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs space-y-5 transition-colors duration-150"
+            className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 md:p-8 shadow-xs space-y-5 transition-colors duration-150"
           >
-            <div className="flex items-center space-x-3 border-b border-[#2C2D31] pb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+            <div className="flex items-center space-x-3 border-b border-[#E3DDD0] pb-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FAF7F0] text-[#174F4B] border border-[#E3DDD0]">
                 <MessageSquare className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold font-serif text-white">Messages</h3>
-                <p className="text-xs text-[#8A8D93]">
+                <h3 className="text-base font-bold font-serif text-[#263746]">Messages</h3>
+                <p className="text-xs text-[#48565C]">
                   Manage direct message alerts, call alerts, sounds, and lock-screen previews.
                 </p>
               </div>
@@ -923,27 +923,27 @@ export default function SettingsPage() {
               <div
                 className={`rounded-xl border p-3.5 text-xs font-semibold flex items-center gap-2 ${
                   messagePrefsFeedback.type === 'success'
-                    ? 'border-[#2C2D31] bg-[#0B0B0C] text-white'
-                    : 'border-[#A63D46]/45 bg-[#0B0B0C] text-[#E5A3A9]'
+                    ? 'border-[#E3DDD0] bg-[#F5F0E6] text-[#263746]'
+                    : 'border-[#174F4B]/45 bg-[#F5F0E6] text-[#174F4B]'
                 }`}
               >
                 {messagePrefsFeedback.type === 'success' ? (
-                  <CheckCircle2 className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 text-[#174F4B] shrink-0" />
                 ) : (
-                  <AlertCircle className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <AlertCircle className="h-4 w-4 text-[#174F4B] shrink-0" />
                 )}
                 <span>{messagePrefsFeedback.text}</span>
               </div>
             )}
 
             <div className="space-y-4">
-              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 cursor-pointer">
                 <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold text-white flex items-center gap-2">
-                    <MessageSquare className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <span className="text-sm font-bold text-[#263746] flex items-center gap-2">
+                    <MessageSquare className="h-4 w-4 text-[#174F4B] shrink-0" />
                     <span>Message Notifications</span>
                   </span>
-                  <p className="text-xs text-[#8A8D93] mt-1">
+                  <p className="text-xs text-[#48565C] mt-1">
                     Receive instant alerts when accepted friends send you direct messages.
                   </p>
                 </div>
@@ -954,17 +954,17 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setMessagePrefs((prev) => ({ ...prev, messages: e.target.checked }))
                   }
-                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#E3DDD0] accent-[#174F4B] cursor-pointer shrink-0"
                 />
               </label>
 
-              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 cursor-pointer">
                 <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold text-white flex items-center gap-2">
-                    <Phone className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <span className="text-sm font-bold text-[#263746] flex items-center gap-2">
+                    <Phone className="h-4 w-4 text-[#174F4B] shrink-0" />
                     <span>Incoming Voice Calls</span>
                   </span>
-                  <p className="text-xs text-[#8A8D93] mt-1">
+                  <p className="text-xs text-[#48565C] mt-1">
                     Show incoming audio call alerts with Answer and Decline actions.
                   </p>
                 </div>
@@ -975,17 +975,17 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setMessagePrefs((prev) => ({ ...prev, voiceCalls: e.target.checked }))
                   }
-                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#E3DDD0] accent-[#174F4B] cursor-pointer shrink-0"
                 />
               </label>
 
-              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 cursor-pointer">
                 <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold text-white flex items-center gap-2">
-                    <Video className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <span className="text-sm font-bold text-[#263746] flex items-center gap-2">
+                    <Video className="h-4 w-4 text-[#174F4B] shrink-0" />
                     <span>Incoming Video Calls</span>
                   </span>
-                  <p className="text-xs text-[#8A8D93] mt-1">
+                  <p className="text-xs text-[#48565C] mt-1">
                     Show incoming video call alerts with Answer and Decline actions.
                   </p>
                 </div>
@@ -996,17 +996,17 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setMessagePrefs((prev) => ({ ...prev, videoCalls: e.target.checked }))
                   }
-                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#E3DDD0] accent-[#174F4B] cursor-pointer shrink-0"
                 />
               </label>
 
-              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 cursor-pointer">
                 <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold text-white flex items-center gap-2">
-                    <Volume2 className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <span className="text-sm font-bold text-[#263746] flex items-center gap-2">
+                    <Volume2 className="h-4 w-4 text-[#174F4B] shrink-0" />
                     <span>Message &amp; Call Sounds</span>
                   </span>
-                  <p className="text-xs text-[#8A8D93] mt-1">
+                  <p className="text-xs text-[#48565C] mt-1">
                     Play audible chimes and ringtones for incoming messages and calls.
                   </p>
                 </div>
@@ -1017,17 +1017,17 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setMessagePrefs((prev) => ({ ...prev, sound: e.target.checked }))
                   }
-                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#E3DDD0] accent-[#174F4B] cursor-pointer shrink-0"
                 />
               </label>
 
-              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 cursor-pointer">
+              <label className="flex items-start justify-between gap-4 rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 cursor-pointer">
                 <div className="flex-1 min-w-0">
-                  <span className="text-sm font-bold text-white flex items-center gap-2">
-                    <EyeOff className="h-4 w-4 text-[#A63D46] shrink-0" />
+                  <span className="text-sm font-bold text-[#263746] flex items-center gap-2">
+                    <EyeOff className="h-4 w-4 text-[#174F4B] shrink-0" />
                     <span>Message Content Previews</span>
                   </span>
-                  <p className="text-xs text-[#8A8D93] mt-1">
+                  <p className="text-xs text-[#48565C] mt-1">
                     Show preview text in notification popups. Turn off to keep message text hidden on lock screen.
                   </p>
                 </div>
@@ -1038,13 +1038,13 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setMessagePrefs((prev) => ({ ...prev, messagePreview: e.target.checked }))
                   }
-                  className="h-5 w-5 mt-0.5 rounded-md border-[#2C2D31] accent-[#A63D46] cursor-pointer shrink-0"
+                  className="h-5 w-5 mt-0.5 rounded-md border-[#E3DDD0] accent-[#174F4B] cursor-pointer shrink-0"
                 />
               </label>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <p className="text-[11px] text-[#8A8D93]">
+              <p className="text-[11px] text-[#48565C]">
                 Muting a specific conversation never silences incoming voice or video calls.
               </p>
               <button
@@ -1052,7 +1052,7 @@ export default function SettingsPage() {
                 data-testid="settings-save-messages-btn"
                 onClick={handleSaveMessagePreferences}
                 disabled={messagePrefsSaving || messagePrefsLoading}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] px-5 py-2.5 text-xs sm:text-sm font-bold text-white transition disabled:opacity-50 cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-5 py-2.5 text-xs sm:text-sm font-bold text-white transition disabled:opacity-50 cursor-pointer shrink-0"
               >
                 <Save className="h-4 w-4" />
                 <span>{messagePrefsSaving ? 'Saving...' : 'Save Messages Settings'}</span>
@@ -1063,20 +1063,20 @@ export default function SettingsPage() {
 
           {/* Change Password Detail */}
           {activeSection === 'password' && (
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-6 md:p-8 shadow-xs transition-colors duration-150">
-            <div className="flex items-center space-x-3 border-b border-[#2C2D31] pb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
+          <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 md:p-8 shadow-xs transition-colors duration-150">
+            <div className="flex items-center space-x-3 border-b border-[#E3DDD0] pb-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FAF7F0] text-[#174F4B] border border-[#E3DDD0]">
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold font-serif text-white">Change Password</h3>
-                <p className="text-xs text-[#8A8D93]">Ensure your account is protected with a unique password.</p>
+                <h3 className="text-base font-bold font-serif text-[#263746]">Change Password</h3>
+                <p className="text-xs text-[#48565C]">Ensure your account is protected with a unique password.</p>
               </div>
             </div>
 
             <form onSubmit={handleChangePassword} className="mt-5 space-y-4 max-w-md">
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">
+                <label className="block text-xs font-semibold text-[#263746] mb-1">
                   Current Password
                 </label>
                 <PasswordInput
@@ -1086,12 +1086,12 @@ export default function SettingsPage() {
                   placeholder="••••••••"
                   autoComplete="current-password"
                   toggleTestId="settings-current-password-toggle"
-                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20"
+                  className="w-full rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] px-4 py-2.5 text-sm text-[#263746] placeholder-[#48565C]/60 focus:border-[#174F4B] focus:outline-none focus:ring-2 focus:ring-[#174F4B]/20"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">
+                <label className="block text-xs font-semibold text-[#263746] mb-1">
                   New Password
                 </label>
                 <PasswordInput
@@ -1101,12 +1101,12 @@ export default function SettingsPage() {
                   placeholder="Min 6 characters"
                   autoComplete="new-password"
                   toggleTestId="settings-new-password-toggle"
-                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20"
+                  className="w-full rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] px-4 py-2.5 text-sm text-[#263746] placeholder-[#48565C]/60 focus:border-[#174F4B] focus:outline-none focus:ring-2 focus:ring-[#174F4B]/20"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">
+                <label className="block text-xs font-semibold text-[#263746] mb-1">
                   Confirm New Password
                 </label>
                 <PasswordInput
@@ -1116,7 +1116,7 @@ export default function SettingsPage() {
                   placeholder="Repeat new password"
                   autoComplete="new-password"
                   toggleTestId="settings-confirm-password-toggle"
-                  className="w-full rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] px-4 py-2.5 text-sm text-white placeholder-[#8A8D93]/60 focus:border-[#A63D46] focus:outline-none focus:ring-2 focus:ring-[#A63D46]/20"
+                  className="w-full rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] px-4 py-2.5 text-sm text-[#263746] placeholder-[#48565C]/60 focus:border-[#174F4B] focus:outline-none focus:ring-2 focus:ring-[#174F4B]/20"
                 />
               </div>
 
@@ -1124,7 +1124,7 @@ export default function SettingsPage() {
                 <button
                   type="submit"
                   disabled={isUpdating}
-                  className="flex items-center space-x-2 rounded-xl bg-[#A63D46] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#8F333B] transition disabled:opacity-50 cursor-pointer"
+                  className="flex items-center space-x-2 rounded-xl bg-[#174F4B] px-6 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-[#1F635D] transition disabled:opacity-50 cursor-pointer"
                 >
                   <Lock className="h-4 w-4" />
                   <span>{isUpdating ? 'Updating...' : 'Update Password'}</span>

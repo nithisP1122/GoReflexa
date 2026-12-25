@@ -22,8 +22,8 @@ export const getNotifications = async (req: AuthenticatedRequest, res: Response)
   try {
     const userId = req.user!._id;
     const filterType = (req.query.type as string)?.toLowerCase();
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 50;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string) || 20));
 
     // Notifications center exclusively displays Habit Reminders, Alarms, and Habit Proof updates
     // (never message history or call history).
@@ -39,22 +39,47 @@ export const getNotifications = async (req: AuthenticatedRequest, res: Response)
       query.type = { $in: ['habit', 'goal'] };
     } else if (filterType === 'alarms' || filterType === 'alarm') {
       query.type = 'alarm';
+    } else if (filterType === 'activity') {
+      query.type = {
+        $in: [
+          'friend_request',
+          'friend_accepted',
+          'huddle_invite',
+          'social',
+          'like',
+          'comment',
+          'story_reaction',
+          'proof_submitted',
+          'proof_approved',
+          'proof_rejected',
+          'achievement',
+          'level_up',
+          'system',
+        ],
+      };
     } else if (filterType === 'proofs' || filterType === 'proof') {
       query.type = { $in: ['proof_submitted', 'proof_approved', 'proof_rejected', 'achievement'] };
     }
 
-    const [notifications, unreadCount] = await Promise.all([
+    const [rawNotifications, unreadCount] = await Promise.all([
       Notification.find(query)
+        .select('title message type isRead url metadata sender createdAt')
         .populate('sender', 'name username avatar')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit + 1)
+        .lean(),
       Notification.countDocuments({ ...baseHabitFilter, isRead: false }),
     ]);
+
+    const hasMore = rawNotifications.length > limit;
+    const notifications = hasMore ? rawNotifications.slice(0, limit) : rawNotifications;
 
     sendSuccess(res, 'Notifications fetched', {
       notifications,
       unreadCount,
+      hasMore,
+      nextPage: hasMore ? page + 1 : null,
     });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to fetch notifications', 500);
@@ -346,6 +371,8 @@ export const getNotificationDiagnosticStatus = async (req: AuthenticatedRequest,
     sendSuccess(res, 'Notification diagnostic status retrieved', {
       userId: req.user!._id,
       username: req.user!.username,
+      schedulerMode: process.env.VERCEL ? 'serverless_cron' : 'in_process_interval',
+      reminderOffsetsMinutes: [60, 10],
       firebase: firebaseStatus,
       webPushVapid: getVapidConfigStatus(),
       currentDeviceRegistered,

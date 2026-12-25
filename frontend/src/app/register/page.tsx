@@ -80,19 +80,19 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-[#0B0B0C] py-12 sm:px-6 lg:px-8 font-sans text-white">
+    <div className="flex min-h-screen flex-col justify-center bg-[#F5F0E6] py-12 sm:px-6 lg:px-8 font-sans text-[#263746]">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <BrandLogo linkHref="/" size="lg" className="justify-center" />
-        <h2 className="mt-6 text-2xl font-extrabold tracking-tight text-white">
+        <h2 className="mt-6 text-2xl font-extrabold tracking-tight text-[#263746]">
           Begin your habit practice
         </h2>
-        <p className="mt-2 text-xs sm:text-sm text-[#8A8D93]">
+        <p className="mt-2 text-xs sm:text-sm text-[#48565C]">
           Join GoReflexa to build grounded rituals and verified consistency.
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
-        <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] px-6 py-8 shadow-card sm:px-10">
+        <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] px-6 py-8 shadow-card sm:px-10">
           {error && (
             <div className="mb-5 rounded-2xl border border-red-900 bg-red-950/40 p-3 text-xs font-medium text-red-400">
               {error}
@@ -101,9 +101,9 @@ export default function RegisterPage() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Full Name</label>
+              <label className="block text-xs font-semibold text-[#48565C] mb-1.5">Full Name</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#48565C]">
                   <User className="h-4 w-4" />
                 </div>
                 <input
@@ -112,15 +112,15 @@ export default function RegisterPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. John Doe"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B] transition"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Username</label>
+              <label className="block text-xs font-semibold text-[#48565C] mb-1.5">Username</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#48565C]">
                   <span className="text-xs font-bold">@</span>
                 </div>
                 <input
@@ -129,15 +129,15 @@ export default function RegisterPage() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="johndoe"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B] transition"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Email Address</label>
+              <label className="block text-xs font-semibold text-[#48565C] mb-1.5">Email Address</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-[#48565C]">
                   <Mail className="h-4 w-4" />
                 </div>
                 <input
@@ -146,15 +146,15 @@ export default function RegisterPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="john@example.com"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B] transition"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Password</label>
+              <label className="block text-xs font-semibold text-[#48565C] mb-1.5">Password</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center pl-3.5 text-[#48565C]">
                   <Lock className="h-4 w-4" />
                 </div>
                 <PasswordInput
@@ -164,15 +164,15 @@ export default function RegisterPage() {
                   placeholder="At least 6 characters"
                   autoComplete="new-password"
                   toggleTestId="register-password-toggle"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] pl-10 py-2.5 text-xs sm:text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B] transition"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#8A8D93] mb-1.5">Confirm Password</label>
+              <label className="block text-xs font-semibold text-[#48565C] mb-1.5">Confirm Password</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center pl-3.5 text-[#8A8D93]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center pl-3.5 text-[#48565C]">
                   <Lock className="h-4 w-4" />
                 </div>
                 <PasswordInput
@@ -182,24 +182,24 @@ export default function RegisterPage() {
                   placeholder="Repeat your password"
                   autoComplete="new-password"
                   toggleTestId="register-confirm-password-toggle"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] pl-10 py-2.5 text-xs sm:text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none focus:ring-1 focus:ring-[#A63D46] transition"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] pl-10 py-2.5 text-xs sm:text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none focus:ring-1 focus:ring-[#174F4B] transition"
                 />
               </div>
             </div>
 
             {/* Mandatory Consent Checkboxes */}
-            <div className="pt-2 space-y-2 border-t border-[#2C2D31]">
+            <div className="pt-2 space-y-2 border-t border-[#E3DDD0]">
               <label className="flex items-start space-x-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   required
                   checked={termsAccepted}
                   onChange={(e) => setTermsAccepted(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-[#2C2D31] bg-[#141416] text-[#A63D46] focus:ring-[#A63D46]"
+                  className="mt-0.5 h-4 w-4 rounded border-[#E3DDD0] bg-[#FAF7F0] text-[#174F4B] focus:ring-[#174F4B]"
                 />
-                <span className="text-xs text-[#8A8D93] leading-tight">
+                <span className="text-xs text-[#48565C] leading-tight">
                   I agree to the{' '}
-                  <Link href="/terms" target="_blank" className="font-semibold text-[#A63D46] hover:underline">
+                  <Link href="/terms" target="_blank" className="font-semibold text-[#174F4B] hover:underline">
                     Terms &amp; Conditions
                   </Link>
                   .
@@ -212,11 +212,11 @@ export default function RegisterPage() {
                   required
                   checked={privacyAccepted}
                   onChange={(e) => setPrivacyAccepted(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-[#2C2D31] bg-[#141416] text-[#A63D46] focus:ring-[#A63D46]"
+                  className="mt-0.5 h-4 w-4 rounded border-[#E3DDD0] bg-[#FAF7F0] text-[#174F4B] focus:ring-[#174F4B]"
                 />
-                <span className="text-xs text-[#8A8D93] leading-tight">
+                <span className="text-xs text-[#48565C] leading-tight">
                   I have read and agree to the{' '}
-                  <Link href="/privacy" target="_blank" className="font-semibold text-[#A63D46] hover:underline">
+                  <Link href="/privacy" target="_blank" className="font-semibold text-[#174F4B] hover:underline">
                     Privacy Policy
                   </Link>
                   .
@@ -227,17 +227,17 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-2 flex items-center justify-center space-x-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] py-3 text-xs sm:text-sm font-bold text-white shadow-sm transition active:scale-98 disabled:opacity-50 cursor-pointer"
+              className="w-full mt-2 flex items-center justify-center space-x-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] py-3 text-xs sm:text-sm font-bold text-white shadow-sm transition active:scale-98 disabled:opacity-50 cursor-pointer"
             >
               <span>{isLoading ? 'Creating Account...' : 'Complete Registration'}</span>
-              <ArrowRight className="h-4 w-4 text-white" />
+              <ArrowRight className="h-4 w-4 text-[#FAF7F0]" />
             </button>
           </form>
 
-          <div className="mt-6 border-t border-[#2C2D31] pt-4 text-center">
-            <p className="text-xs text-[#8A8D93]">
+          <div className="mt-6 border-t border-[#E3DDD0] pt-4 text-center">
+            <p className="text-xs text-[#48565C]">
               Already have an account?{' '}
-              <Link href="/login" className="font-semibold text-[#A63D46] hover:underline">
+              <Link href="/login" className="font-semibold text-[#174F4B] hover:underline">
                 Sign in
               </Link>
             </p>

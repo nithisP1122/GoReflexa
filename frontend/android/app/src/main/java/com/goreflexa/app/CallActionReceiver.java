@@ -27,6 +27,8 @@ public class CallActionReceiver extends BroadcastReceiver {
         if (nm != null && notifId != 0) {
             nm.cancel(notifId);
         }
+        String callKey = isGroup && roomId != null && !roomId.isEmpty() ? roomId : callId;
+        IncomingCallActivity.broadcastClose(context, callKey);
 
         if (ACTION_ACCEPT.equals(action)) {
             String targetPath = isGroup && roomId != null && !roomId.isEmpty()

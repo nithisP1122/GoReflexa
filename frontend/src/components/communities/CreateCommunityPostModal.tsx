@@ -70,10 +70,10 @@ export const CreateCommunityPostModal: React.FC<CreateCommunityPostModalProps> =
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="w-full max-w-md bg-white dark:bg-[#141416] border border-[#2C2D31] dark:border-[#2C2D31] rounded-3xl p-6 shadow-2xl transition-colors">
-        <div className="flex items-center justify-between pb-3 border-b border-[#2C2D31] dark:border-[#2C2D31]">
-          <h3 className="text-base font-extrabold text-white dark:text-white">Start Community Discussion</h3>
-          <button onClick={handleClose} className="p-1 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-[#141416]">
+      <div className="w-full max-w-md bg-white dark:bg-[#FAF7F0] border border-[#E3DDD0] dark:border-[#E3DDD0] rounded-3xl p-6 shadow-2xl transition-colors">
+        <div className="flex items-center justify-between pb-3 border-b border-[#E3DDD0] dark:border-[#E3DDD0]">
+          <h3 className="text-base font-extrabold text-[#263746] dark:text-[#263746]">Start Community Discussion</h3>
+          <button onClick={handleClose} className="p-1 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-[#FAF7F0]">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -86,7 +86,7 @@ export const CreateCommunityPostModal: React.FC<CreateCommunityPostModalProps> =
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
           <div>
-            <label className="block text-xs font-bold text-white dark:text-white mb-1">
+            <label className="block text-xs font-bold text-[#263746] dark:text-[#263746] mb-1">
               Topic / Question Title
             </label>
             <input
@@ -94,13 +94,13 @@ export const CreateCommunityPostModal: React.FC<CreateCommunityPostModalProps> =
               placeholder="e.g. Best morning hydration tips or routine tweaks?"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DCE7F7] dark:border-[#2C2D31] bg-white dark:bg-[#141416]"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DCE7F7] dark:border-[#E3DDD0] bg-white dark:bg-[#FAF7F0]"
               required
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-white dark:text-white mb-1">
+            <label className="block text-xs font-bold text-[#263746] dark:text-[#263746] mb-1">
               Discussion Content
             </label>
             <textarea
@@ -108,7 +108,7 @@ export const CreateCommunityPostModal: React.FC<CreateCommunityPostModalProps> =
               placeholder="Share insights, ask questions, or encourage other group members..."
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DCE7F7] dark:border-[#2C2D31] bg-white dark:bg-[#141416]"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#DCE7F7] dark:border-[#E3DDD0] bg-white dark:bg-[#FAF7F0]"
               required
             />
           </div>
@@ -133,7 +133,7 @@ export const CreateCommunityPostModal: React.FC<CreateCommunityPostModalProps> =
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full py-3 border-2 border-dashed border-[#DCE7F7] dark:border-[#2C2D31] rounded-xl flex items-center justify-center space-x-2 text-xs text-[#8A8D93] hover:border-[#A63D46]"
+                className="w-full py-3 border-2 border-dashed border-[#DCE7F7] dark:border-[#E3DDD0] rounded-xl flex items-center justify-center space-x-2 text-xs text-[#48565C] hover:border-[#174F4B]"
               >
                 <Image className="h-4 w-4" />
                 <span>Attach photo to discussion</span>
@@ -142,14 +142,14 @@ export const CreateCommunityPostModal: React.FC<CreateCommunityPostModalProps> =
             <input ref={fileInputRef} type="file" accept="image/*,video/*" onChange={handleFileChange} className="hidden" />
           </div>
 
-          <div className="flex justify-end space-x-2 pt-2 border-t border-[#2C2D31] dark:border-[#2C2D31]">
-            <button type="button" onClick={handleClose} className="px-4 py-2 text-xs text-[#8A8D93]">
+          <div className="flex justify-end space-x-2 pt-2 border-t border-[#E3DDD0] dark:border-[#E3DDD0]">
+            <button type="button" onClick={handleClose} className="px-4 py-2 text-xs text-[#48565C]">
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !title.trim() || !content.trim()}
-              className="px-5 py-2.5 bg-[#A63D46] dark:bg-[#A63D46] text-white dark:text-white text-xs font-bold rounded-xl shadow-xs"
+              className="px-5 py-2.5 bg-[#174F4B] dark:bg-[#174F4B] text-white dark:text-white text-xs font-bold rounded-xl shadow-xs"
             >
               {isSubmitting ? 'Publishing...' : 'Publish Discussion'}
             </button>

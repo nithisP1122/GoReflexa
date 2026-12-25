@@ -3,10 +3,15 @@ package com.goreflexa.app;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -21,9 +26,14 @@ import android.util.Log;
  */
 public final class RingtonePlayerManager {
     private static final String TAG = "GoReflexaRingtone";
+    private static final long CALL_MAX_RING_MS = 50_000L;
     private static MediaPlayer mediaPlayer;
     private static Vibrator vibrator;
     private static String activeKey;
+    private static AudioManager audioManager;
+    private static AudioFocusRequest audioFocusRequest;
+    private static final Handler safetyHandler = new Handler(Looper.getMainLooper());
+    private static final Runnable safetyStopRunnable = RingtonePlayerManager::stop;
 
     private RingtonePlayerManager() {}
 
@@ -62,6 +72,48 @@ public final class RingtonePlayerManager {
     }
 
     /**
+     * Plays a dedicated, realistic dual-ring outgoing telephone ringback ("Ring... Ring... pause")
+     * on AudioAttributes.USAGE_VOICE_COMMUNICATION (STREAM_VOICE_CALL) so it routes accurately
+     * between earpiece, speakerphone, and Bluetooth headset and stays separate from incoming ringtones.
+     */
+    public static synchronized void startOutgoingRingback(Context context, String callId) {
+        if (context == null) return;
+        String key = "outgoing-" + (callId != null && !callId.isEmpty() ? callId : "active");
+        if (key.equals(activeKey) && mediaPlayer != null && mediaPlayer.isPlaying()) {
+            return;
+        }
+        stop();
+
+        int resId = context.getResources().getIdentifier(
+                "tone_outgoing_ringback",
+                "raw",
+                context.getPackageName()
+        );
+        if (resId == 0) {
+            Log.w(TAG, "tone_outgoing_ringback raw resource missing");
+            return;
+        }
+
+        Uri ringbackUri = Uri.parse("android.resource://" + context.getPackageName() + "/" + resId);
+        AudioAttributes voiceAttrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+
+        requestPlaybackAudioFocus(context, voiceAttrs, false);
+        startMediaPlayerWithUri(context, ringbackUri, voiceAttrs, 0.85f, key);
+
+        safetyHandler.removeCallbacks(safetyStopRunnable);
+        safetyHandler.postDelayed(safetyStopRunnable, CALL_MAX_RING_MS);
+    }
+
+    public static synchronized void stopOutgoingRingback() {
+        if (activeKey != null && activeKey.startsWith("outgoing-")) {
+            stop();
+        }
+    }
+
+    /**
      * Starts looping alarm or call ringtone playback.
      * @return true if a requested customSoundUri could not be played and fell back to default alarm audio.
      */
@@ -90,12 +142,15 @@ public final class RingtonePlayerManager {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build();
 
+        requestPlaybackAudioFocus(context, audioAttrs, isAlarm);
+
         // 1. Try user-selected custom phone audio URI first (if provided)
         if (volume > 0f && customSoundUri != null && !customSoundUri.trim().isEmpty()) {
             try {
                 Uri uri = Uri.parse(customSoundUri.trim());
                 MediaPlayer customPlayer = new MediaPlayer();
                 customPlayer.setAudioAttributes(audioAttrs);
+                customPlayer.setWakeMode(context.getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
                 customPlayer.setDataSource(context, uri);
                 customPlayer.setLooping(true);
                 customPlayer.setVolume(clampedVol, clampedVol);
@@ -111,7 +166,7 @@ public final class RingtonePlayerManager {
             }
         }
 
-        // 2. Built-in GoReflexa tone (or fallback if custom audio failed/missing)
+        // 2. Built-in GoReflexa continuous ringtone (or system default TYPE_RINGTONE/TYPE_ALARM fallback)
         if (volume > 0f && !audioStarted) {
             String safeTone = (toneId != null && toneId.matches("^[a-z0-9_]+$"))
                     ? toneId
@@ -126,30 +181,23 @@ public final class RingtonePlayerManager {
                 );
             }
 
-            Uri soundUri;
-            if (resId != 0) {
-                soundUri = Uri.parse("android.resource://" + context.getPackageName() + "/" + resId);
-            } else {
-                // Never use a regular notification chime for an alarm; use TYPE_ALARM
-                soundUri = RingtoneManager.getDefaultUri(
-                        isAlarm ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_RINGTONE
-                );
-            }
+            Uri primaryUri = resId != 0
+                    ? Uri.parse("android.resource://" + context.getPackageName() + "/" + resId)
+                    : RingtoneManager.getDefaultUri(isAlarm ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_RINGTONE);
+            Uri fallbackUri = RingtoneManager.getDefaultUri(
+                    isAlarm ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_RINGTONE
+            );
 
-            if (soundUri != null) {
-                try {
-                    mediaPlayer = new MediaPlayer();
-                    mediaPlayer.setAudioAttributes(audioAttrs);
-                    mediaPlayer.setDataSource(context, soundUri);
-                    mediaPlayer.setLooping(true);
-                    mediaPlayer.setVolume(clampedVol, clampedVol);
-                    mediaPlayer.prepare();
-                    mediaPlayer.start();
-                    activeKey = key;
-                } catch (Exception ignored) {
-                    releaseMediaPlayerOnly();
-                }
+            audioStarted = startMediaPlayerWithUri(context, primaryUri, audioAttrs, clampedVol, key);
+            if (!audioStarted && fallbackUri != null && !fallbackUri.equals(primaryUri)) {
+                Log.w(TAG, "Primary ringtone failed; falling back to system default ringtone");
+                audioStarted = startMediaPlayerWithUri(context, fallbackUri, audioAttrs, clampedVol, key);
             }
+        }
+
+        if (!isAlarm) {
+            safetyHandler.removeCallbacks(safetyStopRunnable);
+            safetyHandler.postDelayed(safetyStopRunnable, CALL_MAX_RING_MS);
         }
 
         if (enableVibration) {
@@ -174,6 +222,98 @@ public final class RingtonePlayerManager {
         return fellBackFromCustom;
     }
 
+    private static boolean startMediaPlayerWithUri(
+            Context context,
+            Uri soundUri,
+            AudioAttributes audioAttrs,
+            float clampedVol,
+            String key
+    ) {
+        if (soundUri == null) return false;
+        try {
+            MediaPlayer player = new MediaPlayer();
+            player.setAudioAttributes(audioAttrs);
+            player.setWakeMode(context.getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
+            player.setDataSource(context, soundUri);
+            player.setLooping(true);
+            player.setVolume(clampedVol, clampedVol);
+            player.setOnErrorListener((mp, what, extra) -> {
+                Log.w(TAG, "MediaPlayer error what=" + what + " extra=" + extra);
+                return false;
+            });
+            player.prepare();
+            player.start();
+            mediaPlayer = player;
+            activeKey = key;
+            if (audioManager != null) {
+                int usage = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ? audioAttrs.getUsage() : -1;
+                int stream = usage == AudioAttributes.USAGE_ALARM
+                        ? AudioManager.STREAM_ALARM
+                        : (usage == AudioAttributes.USAGE_VOICE_COMMUNICATION
+                                ? AudioManager.STREAM_VOICE_CALL
+                                : AudioManager.STREAM_RING);
+                int streamVol = audioManager.getStreamVolume(stream);
+                int streamMax = audioManager.getStreamMaxVolume(stream);
+                Log.i(TAG, "Started continuous audio loop uri=" + soundUri.getLastPathSegment()
+                        + " stream=" + stream
+                        + " streamVol=" + streamVol + "/" + streamMax
+                        + " ringerMode=" + audioManager.getRingerMode());
+            }
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to start MediaPlayer for " + soundUri + ": " + e.getMessage());
+            releaseMediaPlayerOnly();
+            return false;
+        }
+    }
+
+    private static void requestPlaybackAudioFocus(Context context, AudioAttributes attrs, boolean isAlarm) {
+        try {
+            audioManager = (AudioManager) context.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+            if (audioManager == null) return;
+            int focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT;
+            int streamType = AudioManager.STREAM_RING;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && attrs != null) {
+                if (attrs.getUsage() == AudioAttributes.USAGE_ALARM) {
+                    focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
+                    streamType = AudioManager.STREAM_ALARM;
+                } else if (attrs.getUsage() == AudioAttributes.USAGE_VOICE_COMMUNICATION) {
+                    focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK;
+                    streamType = AudioManager.STREAM_VOICE_CALL;
+                }
+            } else if (isAlarm) {
+                focusGain = AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE;
+                streamType = AudioManager.STREAM_ALARM;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest = new AudioFocusRequest.Builder(focusGain)
+                        .setAudioAttributes(attrs)
+                        .setWillPauseWhenDucked(false)
+                        .build();
+                audioManager.requestAudioFocus(audioFocusRequest);
+            } else {
+                audioManager.requestAudioFocus(
+                        null,
+                        streamType,
+                        focusGain
+                );
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void abandonPlaybackAudioFocus() {
+        try {
+            if (audioManager != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
+                    audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                    audioFocusRequest = null;
+                } else {
+                    audioManager.abandonAudioFocus(null);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     private static void releaseMediaPlayerOnly() {
         if (mediaPlayer != null) {
             try {
@@ -185,9 +325,24 @@ public final class RingtonePlayerManager {
         }
     }
 
+    public static synchronized boolean isPlaying() {
+        try {
+            return mediaPlayer != null && mediaPlayer.isPlaying();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static synchronized boolean isPlayingKey(String key) {
+        if (key == null || key.isEmpty()) return isPlaying();
+        return key.equals(activeKey) && isPlaying();
+    }
+
     public static synchronized void stop() {
+        safetyHandler.removeCallbacks(safetyStopRunnable);
         activeKey = null;
         releaseMediaPlayerOnly();
+        abandonPlaybackAudioFocus();
         if (vibrator != null) {
             try {
                 vibrator.cancel();

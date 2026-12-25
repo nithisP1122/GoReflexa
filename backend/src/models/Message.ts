@@ -117,6 +117,13 @@ const MessageSchema = new Schema<IMessage>(
 
 MessageSchema.index({ conversation: 1, createdAt: 1 });
 MessageSchema.index({ receiver: 1, isRead: 1 });
+MessageSchema.index(
+  { conversation: 1, sender: 1, clientMessageId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientMessageId: { $type: 'string', $gt: '' } },
+  }
+);
 
 export const Message: Model<IMessage> =
   mongoose.models.Message || mongoose.model<IMessage>('Message', MessageSchema);

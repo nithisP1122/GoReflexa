@@ -2,18 +2,21 @@ import mongoose, { Document, Schema, Model } from 'mongoose';
 
 export interface IPostMedia {
   url: string;
-  type: 'image' | 'video';
+  type: 'image' | 'video' | 'audio';
   thumbnailUrl?: string;
   width?: number;
   height?: number;
+  trimStartSec?: number;
+  trimEndSec?: number;
 }
 
 export interface IPost extends Document {
   user: mongoose.Types.ObjectId;
-  postType: 'photo' | 'video' | 'note';
+  postType: 'photo' | 'video' | 'note' | 'voice' | 'live';
   caption: string;
   media: IPostMedia[];
   hashtags: string[];
+  taggedUsers: mongoose.Types.ObjectId[];
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
@@ -22,7 +25,10 @@ export interface IPost extends Document {
   isArchived: boolean;
   isReported: boolean;
   isPublic: boolean;
-  visibility?: 'friends' | 'private';
+  visibility?: 'friends' | 'private' | 'custom';
+  customAudience?: mongoose.Types.ObjectId[];
+  scheduledAt?: Date | null;
+  status?: 'published' | 'scheduled';
   createdAt: Date;
   updatedAt: Date;
 }
@@ -30,10 +36,12 @@ export interface IPost extends Document {
 const PostMediaSchema = new Schema<IPostMedia>(
   {
     url: { type: String, required: true },
-    type: { type: String, enum: ['image', 'video'], default: 'image' },
+    type: { type: String, enum: ['image', 'video', 'audio'], default: 'image' },
     thumbnailUrl: { type: String, default: '' },
     width: { type: Number },
     height: { type: Number },
+    trimStartSec: { type: Number },
+    trimEndSec: { type: Number },
   },
   { _id: false }
 );
@@ -48,7 +56,7 @@ const PostSchema = new Schema<IPost>(
     },
     postType: {
       type: String,
-      enum: ['photo', 'video', 'note'],
+      enum: ['photo', 'video', 'note', 'voice', 'live'],
       default: 'photo',
       index: true,
     },
@@ -66,6 +74,10 @@ const PostSchema = new Schema<IPost>(
       type: [String],
       default: [],
       index: true,
+    },
+    taggedUsers: {
+      type: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+      default: [],
     },
     likesCount: {
       type: Number,
@@ -99,8 +111,23 @@ const PostSchema = new Schema<IPost>(
     },
     visibility: {
       type: String,
-      enum: ['friends', 'private'],
+      enum: ['friends', 'private', 'custom'],
       default: 'friends',
+      index: true,
+    },
+    customAudience: {
+      type: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+      default: [],
+    },
+    scheduledAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: ['published', 'scheduled'],
+      default: 'published',
       index: true,
     },
     isArchived: {
@@ -120,10 +147,13 @@ const PostSchema = new Schema<IPost>(
 
 PostSchema.index({ user: 1, createdAt: -1 });
 PostSchema.index({ createdAt: -1 });
-PostSchema.index({ hashtags: 1, createdAt: -1 });
+PostSchema.index({ hashtags: 1, isArchived: 1, createdAt: -1, _id: -1 });
 PostSchema.index({ isPublic: 1, isArchived: 1, createdAt: -1 });
-PostSchema.index({ user: 1, isArchived: 1, createdAt: -1 });
+PostSchema.index({ user: 1, isArchived: 1, createdAt: -1, _id: -1 });
+PostSchema.index({ user: 1, isArchived: 1, visibility: 1, createdAt: -1, _id: -1 });
+PostSchema.index({ isArchived: 1, visibility: 1, user: 1, createdAt: -1, _id: -1 });
 PostSchema.index({ user: 1, isPublic: 1, isArchived: 1, createdAt: -1 });
+PostSchema.index({ status: 1, scheduledAt: 1 });
 
 export const Post: Model<IPost> =
   mongoose.models.Post || mongoose.model<IPost>('Post', PostSchema);

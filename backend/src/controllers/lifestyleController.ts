@@ -20,8 +20,12 @@ export const getLifestyleOverview = async (req: AuthenticatedRequest, res: Respo
     const timeInfo = getTimeInfo('Asia/Kolkata');
     const todayStr = timeInfo.dateStr;
 
-    // 1. Habits for today
-    const habits = await Habit.find({ user: userId, isArchived: false }).lean();
+    // 1. Habits for today (exclude expired/archived habits)
+    const habits = await Habit.find({
+      user: userId,
+      isArchived: false,
+      $or: [{ lifecycleStatus: 'active' }, { lifecycleStatus: { $exists: false } }],
+    }).lean();
     const completions = await HabitCompletion.find({ user: userId, date: todayStr }).lean();
     const completedHabitIds = new Set(completions.map((c) => c.habit.toString()));
 
@@ -283,7 +287,11 @@ export const getJournalEntries = async (req: AuthenticatedRequest, res: Response
 export const getJournalEntryById = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const entryId = req.params.id;
+    const entryId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!entryId || !mongoose.Types.ObjectId.isValid(entryId)) {
+      sendError(res, 'Invalid journal entry ID', 400);
+      return;
+    }
 
     const entry = await JournalEntry.findOne({ _id: entryId, user: userId });
     if (!entry) {
@@ -300,7 +308,11 @@ export const getJournalEntryById = async (req: AuthenticatedRequest, res: Respon
 export const updateJournalEntry = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const entryId = req.params.id;
+    const entryId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!entryId || !mongoose.Types.ObjectId.isValid(entryId)) {
+      sendError(res, 'Invalid journal entry ID', 400);
+      return;
+    }
     const { title, content, mood, tags } = req.body;
 
     const entry = await JournalEntry.findOne({ _id: entryId, user: userId });
@@ -324,7 +336,11 @@ export const updateJournalEntry = async (req: AuthenticatedRequest, res: Respons
 export const deleteJournalEntry = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const entryId = req.params.id;
+    const entryId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!entryId || !mongoose.Types.ObjectId.isValid(entryId)) {
+      sendError(res, 'Invalid journal entry ID', 400);
+      return;
+    }
 
     const entry = await JournalEntry.findOneAndDelete({ _id: entryId, user: userId });
     if (!entry) {
@@ -392,7 +408,11 @@ export const getCalendarEvents = async (req: AuthenticatedRequest, res: Response
 export const deleteCalendarEvent = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const eventId = req.params.id;
+    const eventId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
+      sendError(res, 'Invalid calendar event ID', 400);
+      return;
+    }
 
     await CalendarEvent.findOneAndDelete({ _id: eventId, user: userId });
     sendSuccess(res, 'Calendar event deleted');

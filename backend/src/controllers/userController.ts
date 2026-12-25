@@ -5,6 +5,14 @@ import { Habit } from '../models/Habit';
 import { HabitCompletion } from '../models/HabitCompletion';
 import { ProofSubmission } from '../models/ProofSubmission';
 import { UserAchievement } from '../models/UserAchievement';
+import { Message } from '../models/Message';
+import { Notification } from '../models/Notification';
+import { Story } from '../models/Story';
+import { Alarm } from '../models/Alarm';
+import { HABIT_HISTORY_NOTIFICATION_TYPES } from '../utils/notificationDispatcher';
+import { getTimeInfo } from '../utils/timeUtils';
+import { shiftCalendarDate } from '../utils/streakCalculator';
+import { reconcileExpiredHabitsForUser } from '../services/habitLifecycleService';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 
 export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -17,11 +25,14 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
       return;
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-    const sevenDaysAgoStr = sevenDaysAgo.toISOString().split('T')[0];
-    const currentMonthPrefix = todayStr.substring(0, 7); // e.g. "2026-11"
+    const userTimezone = user.timezone || 'Asia/Kolkata';
+    const timeInfo = getTimeInfo(userTimezone);
+    const todayStr = timeInfo.dateStr;
+    const sevenDaysAgoStr = shiftCalendarDate(todayStr, -6);
+    const currentMonthPrefix = todayStr.substring(0, 7); // e.g. "2026-12"
+
+    // Ensure overdue one-day habits transition before computing dashboard counts
+    await reconcileExpiredHabitsForUser(userId, userTimezone, timeInfo);
 
     const currentMonthStart = `${currentMonthPrefix}-01`;
     const currentMonthEnd = `${currentMonthPrefix}-31`;
@@ -35,7 +46,11 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
       totalProofs,
       earnedAchievementsCount,
     ] = await Promise.all([
-      Habit.countDocuments({ user: userId, isArchived: false }),
+      Habit.countDocuments({
+        user: userId,
+        isArchived: false,
+        $or: [{ lifecycleStatus: 'active' }, { lifecycleStatus: { $exists: false } }],
+      }),
       HabitCompletion.find({
         user: userId,
         date: { $gte: sevenDaysAgoStr, $lte: todayStr },
@@ -65,15 +80,15 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
     const pendingTodayCount = Math.max(0, totalHabits - completedTodayCount);
     const todayProgressPercent = totalHabits > 0 ? Math.round((completedTodayCount / totalHabits) * 100) : 0;
 
-    // Past 7 days daily trend
+    // Past 7 days daily trend in user timezone (Asia/Kolkata default)
+    const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const last7DaysData: Array<{ date: string; dayName: string; completed: number }> = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dStr = d.toISOString().split('T')[0];
+      const dStr = shiftCalendarDate(todayStr, -i);
+      const dayIdx = new Date(`${dStr}T12:00:00Z`).getUTCDay();
       last7DaysData.push({
         date: dStr,
-        dayName: d.toLocaleDateString('en-US', { weekday: 'short' }),
+        dayName: WEEKDAY_SHORT[dayIdx],
         completed: weeklyDateCountMap.get(dStr) || 0,
       });
     }
@@ -105,5 +120,61 @@ export const getUserDashboardStats = async (req: AuthenticatedRequest, res: Resp
     });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to fetch dashboard stats', 500);
+  }
+};
+
+/**
+ * GET /api/users/shell-bootstrap
+ * Consolidated single-RTT bootstrap payload for app shell providers, navbar, bottom nav, and alarms.
+ */
+export const getShellBootstrap = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = req.user;
+    if (!user) {
+      sendError(res, 'User not found', 404);
+      return;
+    }
+
+    const userId = user._id;
+    const now = new Date();
+    const userTimezone = user.timezone || 'Asia/Kolkata';
+
+    await reconcileExpiredHabitsForUser(userId, userTimezone).catch(() => {});
+
+    const [unreadMessagesCount, unreadNotificationsCount, ownStoryDoc, alarms] = await Promise.all([
+      Message.countDocuments({
+        receiver: userId,
+        isRead: false,
+        deletedFor: { $ne: userId },
+        isDeletedForEveryone: { $ne: true },
+      }),
+      Notification.countDocuments({
+        user: userId,
+        isRead: false,
+        type: { $in: HABIT_HISTORY_NOTIFICATION_TYPES },
+      }),
+      Story.exists({
+        user: userId,
+        expiresAt: { $gt: now },
+        isDeleted: { $ne: true },
+      }),
+      Alarm.find({ user: userId }).sort({ scheduledAt: 1 }).lean(),
+    ]);
+
+    const userObj = typeof (user as any).toObject === 'function' ? (user as any).toObject() : { ...user };
+    delete userObj.password;
+
+    sendSuccess(res, 'Shell bootstrap retrieved', {
+      user: {
+        ...userObj,
+        id: user._id.toString(),
+      },
+      unreadMessagesCount,
+      unreadNotificationsCount,
+      hasOwnMoment: Boolean(ownStoryDoc),
+      alarms,
+    });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to fetch shell bootstrap', 500);
   }
 };

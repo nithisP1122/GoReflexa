@@ -81,21 +81,21 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="w-full max-w-md bg-white dark:bg-[#141416] border border-[#2C2D31] dark:border-[#2C2D31] rounded-3xl p-6 shadow-2xl transition-colors">
+      <div className="w-full max-w-md bg-white dark:bg-[#FAF7F0] border border-[#E3DDD0] dark:border-[#E3DDD0] rounded-3xl p-6 shadow-2xl transition-colors">
         {/* Modal Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-[#2C2D31] dark:border-[#2C2D31]">
+        <div className="flex items-center justify-between pb-4 border-b border-[#E3DDD0] dark:border-[#E3DDD0]">
           <div className="flex items-center space-x-2">
-            <div className="h-8 w-8 rounded-full bg-[#141416] dark:bg-[#141416] text-[#A63D46] dark:text-[#A63D46] flex items-center justify-center font-bold">
+            <div className="h-8 w-8 rounded-full bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] dark:text-[#174F4B] flex items-center justify-center font-bold">
               <Clock className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-white dark:text-white">Create 24h Story</h2>
-              <p className="text-[11px] text-[#8A8D93] dark:text-[#8A8D93]">Expires automatically after 24 hours</p>
+              <h2 className="text-base font-extrabold text-[#263746] dark:text-[#263746]">Create 24h Story</h2>
+              <p className="text-[11px] text-[#48565C] dark:text-[#48565C]">Expires automatically after 24 hours</p>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="h-8 w-8 rounded-full hover:bg-gray-100 dark:hover:bg-[#141416] text-gray-500 flex items-center justify-center transition"
+            className="h-8 w-8 rounded-full hover:bg-gray-100 dark:hover:bg-[#FAF7F0] text-gray-500 flex items-center justify-center transition"
           >
             <X className="h-4 w-4" />
           </button>
@@ -111,7 +111,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
           {/* Media Upload Area */}
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="relative border-2 border-dashed border-[#DCE7F7] dark:border-[#2C2D31] hover:border-[#A63D46] dark:hover:border-[#A63D46] rounded-2xl p-4 text-center cursor-pointer transition min-h-[220px] flex flex-col items-center justify-center bg-[#141416] dark:bg-[#141416]/50 overflow-hidden"
+            className="relative border-2 border-dashed border-[#DCE7F7] dark:border-[#E3DDD0] hover:border-[#174F4B] dark:hover:border-[#174F4B] rounded-2xl p-4 text-center cursor-pointer transition min-h-[220px] flex flex-col items-center justify-center bg-[#FAF7F0] dark:bg-[#FAF7F0]/50 overflow-hidden"
           >
             {previewUrl ? (
               isVideo ? (
@@ -120,11 +120,11 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
                 <img src={previewUrl} alt="Preview" className="max-h-60 rounded-xl object-contain" />
               )
             ) : (
-              <div className="flex flex-col items-center space-y-2 text-[#8A8D93] dark:text-[#8A8D93]">
-                <div className="h-12 w-12 rounded-full bg-[#141416] dark:bg-[#141416] flex items-center justify-center text-[#A63D46] dark:text-[#A63D46]">
+              <div className="flex flex-col items-center space-y-2 text-[#48565C] dark:text-[#48565C]">
+                <div className="h-12 w-12 rounded-full bg-[#FAF7F0] dark:bg-[#FAF7F0] flex items-center justify-center text-[#174F4B] dark:text-[#174F4B]">
                   <UploadCloud className="h-6 w-6" />
                 </div>
-                <p className="text-xs font-bold text-white dark:text-white">Tap to upload photo or video</p>
+                <p className="text-xs font-bold text-[#263746] dark:text-[#263746]">Tap to upload photo or video</p>
                 <p className="text-[10px]">JPG, PNG, MP4, WebM (up to 25MB)</p>
               </div>
             )}
@@ -139,7 +139,7 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
 
           {/* Caption Input */}
           <div>
-            <label className="block text-xs font-bold text-white dark:text-white mb-1">
+            <label className="block text-xs font-bold text-[#263746] dark:text-[#263746] mb-1">
               Add Caption (optional)
             </label>
             <input
@@ -148,13 +148,13 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
               onChange={(e) => setCaption(e.target.value)}
               placeholder="What's happening right now?"
               maxLength={200}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE7F7] dark:border-[#2C2D31] bg-white dark:bg-[#141416] text-xs text-white dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#A63D46]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCE7F7] dark:border-[#E3DDD0] bg-white dark:bg-[#FAF7F0] text-xs text-[#263746] dark:text-[#263746] focus:outline-hidden focus:ring-2 focus:ring-[#174F4B]"
             />
           </div>
 
           {/* Audience Notice (Strictly Friends Only — Public removed) */}
-          <div className="flex items-center space-x-2 pt-1 text-xs text-[#8A8D93]">
-            <Lock className="h-3.5 w-3.5 text-[#A63D46]" />
+          <div className="flex items-center space-x-2 pt-1 text-xs text-[#48565C]">
+            <Lock className="h-3.5 w-3.5 text-[#174F4B]" />
             <span>Visible to your accepted friends only (expires in 24 hours).</span>
           </div>
 
@@ -163,18 +163,18 @@ export const CreateStoryModal: React.FC<CreateStoryModalProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 text-xs font-bold text-[#8A8D93] hover:text-white dark:text-[#8A8D93] transition"
+              className="px-4 py-2 text-xs font-bold text-[#48565C] hover:text-[#263746] dark:text-[#48565C] transition"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !file}
-              className="px-5 py-2.5 bg-[#A63D46] dark:bg-[#A63D46] text-white dark:text-white text-xs font-bold rounded-xl shadow-xs hover:opacity-95 disabled:opacity-50 transition flex items-center space-x-1.5"
+              className="px-5 py-2.5 bg-[#174F4B] dark:bg-[#174F4B] text-white dark:text-white text-xs font-bold rounded-xl shadow-xs hover:opacity-95 disabled:opacity-50 transition flex items-center space-x-1.5"
             >
               {isSubmitting ? (
                 <>
-                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white dark:border-[#141416] border-t-transparent" />
+                  <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white dark:border-[#FAF7F0] border-t-transparent" />
                   <span>Sharing Story...</span>
                 </>
               ) : (

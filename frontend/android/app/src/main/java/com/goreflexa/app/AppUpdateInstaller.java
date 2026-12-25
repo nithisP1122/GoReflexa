@@ -2,6 +2,7 @@ package com.goreflexa.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -24,11 +25,11 @@ import org.json.JSONObject;
 
 /**
  * Secure in-app Android APK updater for GoReflexa (com.goreflexa.app).
- * - Downloads HTTPS-only release APKs into app-private cache/updates/
- * - Verifies SHA-256 checksum (when supplied), exact package ID (com.goreflexa.app),
- *   and strictly higher versionCode before invoking Android's official Package Installer
+ * - Downloads HTTPS-only release APKs into app-private cache/updates/ using a temp .part file
+ * - Verifies SHA-256 checksum (when supplied), exact package ID, and strictly newer versionCode
+ * - Persists pending/completed update state in Android SharedPreferences and reconciles against
+ *   OS PackageManager on every startup/resume so verified updates never repeat across restarts/reboots
  * - Respects Android 8+ REQUEST_INSTALL_PACKAGES without bypassing OS security
- * - Preserves all user data, login sessions, habits, alarms, and preferences via standard in-place upgrade
  */
 public class AppUpdateInstaller {
     public interface EventCallback {
@@ -39,8 +40,19 @@ public class AppUpdateInstaller {
     private static final int READ_TIMEOUT_MS = 30_000;
     private static final long MIN_VALID_APK_BYTES = 50_000L;
 
+    private static final String PREFS_NAME = "goreflexa_app_update_prefs";
+    private static final String KEY_PENDING_CODE = "pending_target_code";
+    private static final String KEY_PENDING_VERSION = "pending_target_version";
+    private static final String KEY_PENDING_STARTED_AT = "pending_started_at";
+    private static final String KEY_COMPLETED_CODE = "last_completed_code";
+    private static final String KEY_COMPLETED_VERSION = "last_completed_version";
+    private static final String KEY_COMPLETED_AT = "last_completed_at";
+    private static final String KEY_VERIFIED_APK_PATH = "verified_apk_path";
+    private static final String KEY_VERIFIED_APK_SHA = "verified_apk_sha";
+
     private final Context appContext;
     private final EventCallback callback;
+    private final SharedPreferences prefs;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -52,7 +64,82 @@ public class AppUpdateInstaller {
     public AppUpdateInstaller(Context context, EventCallback callback) {
         this.appContext = context.getApplicationContext();
         this.callback = callback;
-        cleanupOldCacheFiles();
+        this.prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        reconcileUpdateState();
+    }
+
+    /**
+     * Reconciles persisted SharedPreferences update markers strictly against OS PackageManager.
+     * Never treats stored flags alone as proof of installation.
+     */
+    public synchronized JSONObject reconcileUpdateState() {
+        JSONObject out = new JSONObject();
+        try {
+            PackageManager pm = appContext.getPackageManager();
+            PackageInfo pInfo = pm.getPackageInfo(appContext.getPackageName(), 0);
+            long installedCode = PackageInfoCompat.getLongVersionCode(pInfo);
+            String installedVersion = pInfo.versionName != null ? pInfo.versionName : "";
+
+            long pendingCode = prefs.getLong(KEY_PENDING_CODE, 0L);
+            String pendingVer = prefs.getString(KEY_PENDING_VERSION, "");
+            long completedCode = prefs.getLong(KEY_COMPLETED_CODE, 0L);
+            String completedVer = prefs.getString(KEY_COMPLETED_VERSION, "");
+            String storedApkPath = prefs.getString(KEY_VERIFIED_APK_PATH, "");
+
+            if (pendingCode > 0 && installedCode >= pendingCode) {
+                // OS PackageManager confirmed installation completed
+                prefs.edit()
+                        .remove(KEY_PENDING_CODE)
+                        .remove(KEY_PENDING_VERSION)
+                        .remove(KEY_PENDING_STARTED_AT)
+                        .remove(KEY_VERIFIED_APK_PATH)
+                        .remove(KEY_VERIFIED_APK_SHA)
+                        .putLong(KEY_COMPLETED_CODE, installedCode)
+                        .putString(KEY_COMPLETED_VERSION, installedVersion)
+                        .putLong(KEY_COMPLETED_AT, System.currentTimeMillis())
+                        .apply();
+                pendingCode = 0L;
+                pendingVer = "";
+                completedCode = installedCode;
+                completedVer = installedVersion;
+                pendingVerifiedApk = null;
+                cleanupObsoleteCacheFiles(installedCode);
+            } else if (completedCode > installedCode) {
+                // Stored flag exceeded actual PackageInfo -> reset untrusted flag
+                prefs.edit()
+                        .remove(KEY_COMPLETED_CODE)
+                        .remove(KEY_COMPLETED_VERSION)
+                        .remove(KEY_COMPLETED_AT)
+                        .apply();
+                completedCode = 0L;
+                completedVer = "";
+            } else {
+                cleanupObsoleteCacheFiles(installedCode);
+            }
+
+            if (pendingCode > 0 && pendingVerifiedApk == null && storedApkPath != null && !storedApkPath.isEmpty()) {
+                File candidate = new File(storedApkPath);
+                if (candidate.exists()) {
+                    pendingVerifiedApk = candidate;
+                    pendingTargetVersionCode = pendingCode;
+                    pendingTargetVersion = pendingVer != null ? pendingVer : "";
+                }
+            }
+
+            out.put("installedVersionCode", installedCode);
+            out.put("installedVersionName", installedVersion);
+            out.put("pendingTargetCode", pendingCode);
+            out.put("pendingTargetVersion", pendingVer != null ? pendingVer : "");
+            out.put("lastCompletedCode", completedCode);
+            out.put("lastCompletedVersion", completedVer != null ? completedVer : "");
+            out.put("isDownloading", running.get());
+            out.put("hasPendingVerifiedApk", pendingVerifiedApk != null && pendingVerifiedApk.exists());
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public String getNativeUpdateStateJson() {
+        return reconcileUpdateState().toString();
     }
 
     public boolean canRequestPackageInstalls() {
@@ -87,6 +174,18 @@ public class AppUpdateInstaller {
             emit("failed", 0, "Update blocked: download URL must use HTTPS.", targetVersionCode, targetVersion);
             return;
         }
+
+        try {
+            PackageInfo installedNow = appContext.getPackageManager().getPackageInfo(appContext.getPackageName(), 0);
+            long installedNowCode = PackageInfoCompat.getLongVersionCode(installedNow);
+            if (targetVersionCode > 0 && installedNowCode >= targetVersionCode) {
+                reconcileUpdateState();
+                cleanupObsoleteCacheFiles(installedNowCode);
+                emit("completed", 100, "GoReflexa v" + (installedNow.versionName != null ? installedNow.versionName : "") + " is already installed.", installedNowCode, installedNow.versionName != null ? installedNow.versionName : "");
+                return;
+            }
+        } catch (Exception ignored) {}
+
         if (running.getAndSet(true)) {
             return;
         }
@@ -96,75 +195,108 @@ public class AppUpdateInstaller {
         pendingTargetVersionCode = targetVersionCode;
         pendingTargetVersion = targetVersion != null ? targetVersion : "";
 
+        prefs.edit()
+                .putLong(KEY_PENDING_CODE, targetVersionCode)
+                .putString(KEY_PENDING_VERSION, pendingTargetVersion)
+                .putLong(KEY_PENDING_STARTED_AT, System.currentTimeMillis())
+                .remove(KEY_VERIFIED_APK_PATH)
+                .apply();
+
         executor.execute(() -> {
             HttpURLConnection conn = null;
-            File outFile = null;
+            File partFile = null;
+            File finalFile = null;
             try {
-                emit("downloading", 0, "Connecting to GoReflexa release server...", targetVersionCode, pendingTargetVersion);
-
                 File updatesDir = new File(appContext.getCacheDir(), "updates");
                 if (!updatesDir.exists()) {
                     updatesDir.mkdirs();
                 }
-                outFile = new File(updatesDir, "goreflexa-update-" + targetVersionCode + ".apk");
-                if (outFile.exists()) {
-                    outFile.delete();
-                }
+                finalFile = new File(updatesDir, "goreflexa-update-" + targetVersionCode + ".apk");
+                partFile = new File(updatesDir, "goreflexa-update-" + targetVersionCode + ".apk.part");
+                deleteQuietly(partFile);
 
-                URL url = new URL(apkUrl.trim());
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
-                conn.setRequestMethod("GET");
-
-                int statusCode = conn.getResponseCode();
-                if (statusCode < 200 || statusCode >= 300) {
-                    throw new Exception("Download server responded with HTTP " + statusCode);
-                }
-
-                long totalBytes = conn.getContentLengthLong();
-                long downloaded = 0L;
-                int lastReportedPct = -1;
-
-                try (InputStream in = conn.getInputStream();
-                     FileOutputStream out = new FileOutputStream(outFile)) {
-                    byte[] buf = new byte[16 * 1024];
-                    int read;
-                    while ((read = in.read(buf)) != -1) {
-                        if (cancelled.get()) {
-                            throw new InterruptedException("Download cancelled");
+                // Reuse already-verified cached APK if present & matches expected SHA-256 and versionCode
+                boolean reusedVerified = false;
+                if (finalFile.exists() && finalFile.length() >= MIN_VALID_APK_BYTES) {
+                    try {
+                        PackageManager pmCheck = appContext.getPackageManager();
+                        PackageInfo existingArch = pmCheck.getPackageArchiveInfo(finalFile.getAbsolutePath(), 0);
+                        PackageInfo instCheck = pmCheck.getPackageInfo(appContext.getPackageName(), 0);
+                        boolean shaOk = expectedSha256 == null || expectedSha256.trim().isEmpty()
+                                || computeSha256(finalFile).equalsIgnoreCase(expectedSha256.trim());
+                        if (shaOk && existingArch != null
+                                && appContext.getPackageName().equals(existingArch.packageName)
+                                && PackageInfoCompat.getLongVersionCode(existingArch) > PackageInfoCompat.getLongVersionCode(instCheck)) {
+                            reusedVerified = true;
+                        } else {
+                            deleteQuietly(finalFile);
                         }
-                        out.write(buf, 0, read);
-                        downloaded += read;
-                        if (totalBytes > 0) {
-                            int pct = (int) Math.min(99, (downloaded * 100L) / totalBytes);
-                            if (pct != lastReportedPct && (pct % 3 == 0 || pct >= 95)) {
-                                lastReportedPct = pct;
-                                emit("downloading", pct, "Downloading update (" + pct + "%)...", targetVersionCode, pendingTargetVersion);
+                    } catch (Exception ignored) {
+                        deleteQuietly(finalFile);
+                    }
+                }
+
+                if (!reusedVerified) {
+                    emit("downloading", 0, "Connecting to GoReflexa release server...", targetVersionCode, pendingTargetVersion);
+                    URL url = new URL(apkUrl.trim());
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                    conn.setReadTimeout(READ_TIMEOUT_MS);
+                    conn.setRequestMethod("GET");
+
+                    int statusCode = conn.getResponseCode();
+                    if (statusCode < 200 || statusCode >= 300) {
+                        throw new Exception("Download server responded with HTTP " + statusCode);
+                    }
+
+                    long totalBytes = conn.getContentLengthLong();
+                    long downloaded = 0L;
+                    int lastReportedPct = -1;
+
+                    try (InputStream in = conn.getInputStream();
+                         FileOutputStream out = new FileOutputStream(partFile)) {
+                        byte[] buf = new byte[16 * 1024];
+                        int read;
+                        while ((read = in.read(buf)) != -1) {
+                            if (cancelled.get()) {
+                                throw new InterruptedException("Download cancelled");
+                            }
+                            out.write(buf, 0, read);
+                            downloaded += read;
+                            if (totalBytes > 0) {
+                                int pct = (int) Math.min(99, (downloaded * 100L) / totalBytes);
+                                if (pct != lastReportedPct && (pct % 3 == 0 || pct >= 95)) {
+                                    lastReportedPct = pct;
+                                    emit("downloading", pct, "Downloading update (" + pct + "%)...", targetVersionCode, pendingTargetVersion);
+                                }
                             }
                         }
+                        out.flush();
                     }
-                    out.flush();
-                }
 
-                if (downloaded < MIN_VALID_APK_BYTES) {
-                    throw new Exception("Downloaded update file appears incomplete or corrupted.");
+                    if (downloaded < MIN_VALID_APK_BYTES || (totalBytes > 0 && downloaded < totalBytes)) {
+                        throw new Exception("Downloaded update file is incomplete or corrupted.");
+                    }
+
+                    if (!partFile.renameTo(finalFile)) {
+                        throw new Exception("Unable to finalize downloaded APK file.");
+                    }
                 }
 
                 emit("verifying", 100, "Verifying package authenticity & checksum...", targetVersionCode, pendingTargetVersion);
 
                 // 1. Verify SHA-256 digest when provided by centralized release metadata
                 if (expectedSha256 != null && !expectedSha256.trim().isEmpty()) {
-                    String actualSha = computeSha256(outFile);
+                    String actualSha = computeSha256(finalFile);
                     if (!actualSha.equalsIgnoreCase(expectedSha256.trim())) {
                         throw new Exception("APK integrity check failed (SHA-256 mismatch).");
                     }
                 }
 
-                // 2. Verify APK package ID matches com.goreflexa.app and versionCode is strictly newer
+                // 2. Verify APK package ID matches and versionCode is strictly newer
                 PackageManager pm = appContext.getPackageManager();
-                PackageInfo archiveInfo = pm.getPackageArchiveInfo(outFile.getAbsolutePath(), 0);
+                PackageInfo archiveInfo = pm.getPackageArchiveInfo(finalFile.getAbsolutePath(), 0);
                 if (archiveInfo == null) {
                     throw new Exception("Downloaded file is not a valid Android package.");
                 }
@@ -178,8 +310,15 @@ public class AppUpdateInstaller {
                 if (archiveCode <= installedCode) {
                     throw new Exception("Downloaded package is not newer than the currently installed version.");
                 }
+                if (targetVersionCode > 0 && archiveCode < targetVersionCode) {
+                    throw new Exception("Downloaded package versionCode (" + archiveCode + ") is older than expected release (" + targetVersionCode + ").");
+                }
 
-                pendingVerifiedApk = outFile;
+                pendingVerifiedApk = finalFile;
+                prefs.edit()
+                        .putString(KEY_VERIFIED_APK_PATH, finalFile.getAbsolutePath())
+                        .putString(KEY_VERIFIED_APK_SHA, expectedSha256 != null ? expectedSha256.trim() : "")
+                        .apply();
 
                 // 3. Respect Android 8+ install permission before launching official installer
                 if (!canRequestPackageInstalls()) {
@@ -193,12 +332,20 @@ public class AppUpdateInstaller {
                     return;
                 }
 
-                launchSystemInstaller(outFile, targetVersionCode, pendingTargetVersion);
+                launchSystemInstaller(finalFile, targetVersionCode, pendingTargetVersion);
             } catch (InterruptedException ie) {
-                deleteQuietly(outFile);
-                emit("interrupted", 0, "Download was interrupted. Tap Retry Update to resume.", targetVersionCode, pendingTargetVersion);
+                deleteQuietly(partFile);
+                deleteQuietly(finalFile);
+                prefs.edit()
+                        .remove(KEY_PENDING_CODE)
+                        .remove(KEY_PENDING_VERSION)
+                        .remove(KEY_PENDING_STARTED_AT)
+                        .remove(KEY_VERIFIED_APK_PATH)
+                        .apply();
+                emit("cancelled", 0, "Update download was cancelled. Tap Update Now whenever you're ready.", targetVersionCode, pendingTargetVersion);
             } catch (Exception e) {
-                deleteQuietly(outFile);
+                deleteQuietly(partFile);
+                deleteQuietly(finalFile);
                 String msg = e.getMessage() != null ? e.getMessage() : "Update download failed.";
                 emit("failed", 0, msg, targetVersionCode, pendingTargetVersion);
             } finally {
@@ -213,10 +360,31 @@ public class AppUpdateInstaller {
     }
 
     public boolean retryPendingInstall() {
+        reconcileUpdateState();
         File apk = pendingVerifiedApk;
+        if (apk == null || !apk.exists()) {
+            String stored = prefs.getString(KEY_VERIFIED_APK_PATH, "");
+            if (stored != null && !stored.isEmpty()) {
+                apk = new File(stored);
+            }
+        }
         if (apk == null || !apk.exists()) {
             return false;
         }
+        try {
+            PackageManager pm = appContext.getPackageManager();
+            PackageInfo installed = pm.getPackageInfo(appContext.getPackageName(), 0);
+            PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            if (archive == null || PackageInfoCompat.getLongVersionCode(archive) <= PackageInfoCompat.getLongVersionCode(installed)) {
+                deleteQuietly(apk);
+                pendingVerifiedApk = null;
+                prefs.edit().remove(KEY_VERIFIED_APK_PATH).apply();
+                return false;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+
         if (!canRequestPackageInstalls()) {
             emit(
                     "permission_required",
@@ -269,14 +437,28 @@ public class AppUpdateInstaller {
         executor.shutdownNow();
     }
 
-    private void cleanupOldCacheFiles() {
+    private void cleanupObsoleteCacheFiles(long installedCode) {
         try {
             File updatesDir = new File(appContext.getCacheDir(), "updates");
             if (!updatesDir.exists() || !updatesDir.isDirectory()) return;
             File[] files = updatesDir.listFiles();
             if (files == null) return;
+            PackageManager pm = appContext.getPackageManager();
             for (File f : files) {
-                deleteQuietly(f);
+                if (f.getName().endsWith(".part")) {
+                    deleteQuietly(f);
+                    continue;
+                }
+                if (f.getName().endsWith(".apk")) {
+                    try {
+                        PackageInfo arch = pm.getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                        if (arch == null || PackageInfoCompat.getLongVersionCode(arch) <= installedCode) {
+                            deleteQuietly(f);
+                        }
+                    } catch (Exception ignored) {
+                        deleteQuietly(f);
+                    }
+                }
             }
         } catch (Exception ignored) {}
     }

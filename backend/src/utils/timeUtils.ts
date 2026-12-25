@@ -25,7 +25,20 @@ export function getTimeInfo(timezone: string = 'Asia/Kolkata', mockHour?: number
 
   // If mock values passed (used for testing scenarios)
   if (mockDateStr !== undefined || mockHour !== undefined || mockMinute !== undefined) {
-    const dStr = mockDateStr || new Date().toISOString().split('T')[0];
+    let fallbackDateStr = '';
+    try {
+      const tzParts = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone || 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(now);
+      const getP = (t: string) => tzParts.find((p) => p.type === t)?.value || '';
+      if (getP('year') && getP('month') && getP('day')) {
+        fallbackDateStr = `${getP('year')}-${getP('month')}-${getP('day')}`;
+      }
+    } catch {}
+    const dStr = mockDateStr || fallbackDateStr || now.toISOString().split('T')[0];
     const h = mockHour !== undefined ? mockHour : now.getHours();
     const m = mockMinute !== undefined ? mockMinute : now.getMinutes();
     const s = now.getSeconds();
@@ -524,6 +537,47 @@ export function evaluateHabitStatus(
       nextFocusDayNum: monthlyInfo.dayNum,
       nextFocusMonth: monthlyInfo.monthName,
     };
+  }
+
+  // SPECIAL HANDLING: One-Day Habits (active only on their selected YYYY-MM-DD date in user timezone)
+  if (habit?.schedule?.frequency === 'one_day') {
+    const rawSched =
+      habit.schedule.scheduledDate ||
+      habit.schedule.endDate ||
+      habit.schedule.startDate ||
+      habit.createdAt;
+    const schedStr =
+      typeof rawSched === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawSched.trim())
+        ? rawSched.trim()
+        : rawSched
+        ? getZonedDateTimeParts(new Date(rawSched), timeInfo.timezone).dateStr
+        : timeInfo.dateStr;
+
+    if (habit.lifecycleStatus === 'expired' || timeInfo.dateStr > schedStr) {
+      return {
+        status: 'expired',
+        canSubmitProof: false,
+        message: `One-day habit for ${schedStr} expired at midnight (${timeInfo.timezone}).`,
+        badgeText: 'Expired',
+        badgeVariant: 'gray',
+        windowHours: `Ended ${schedStr}`,
+        focusDateLabel: schedStr,
+      };
+    }
+
+    if (timeInfo.dateStr < schedStr) {
+      return {
+        status: 'locked',
+        canSubmitProof: false,
+        message: `Scheduled for ${schedStr}. Unlocks on that date.`,
+        badgeText: `Scheduled • ${schedStr}`,
+        badgeVariant: 'indigo',
+        windowHours: schedStr,
+        focusDateLabel: schedStr,
+      };
+    }
+
+    // Selected day matches today -> evaluate using today's proof submission/completion status below
   }
 
   // STANDARD DAILY HABITS EVALUATION

@@ -245,7 +245,7 @@ export const startGroupCall = async (req: AuthenticatedRequest, res: Response): 
             image: host.avatar || undefined,
             tag: `group-call-${groupCall.roomId}`,
             requireInteraction: true,
-            channelId: callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
+            channelId: callType === 'video' ? 'goreflexa_video_calls_v3' : 'goreflexa_voice_calls_v3',
             sound: inviteeRingtoneId,
             actions: [
               { action: 'answer', title: 'Join' },
@@ -836,7 +836,7 @@ export const inviteToGroupCall = async (req: AuthenticatedRequest, res: Response
         tag: `group-call-${groupCall.roomId}`,
         requireInteraction: true,
         channelId:
-          groupCall.callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
+          groupCall.callType === 'video' ? 'goreflexa_video_calls_v3' : 'goreflexa_voice_calls_v3',
         sound: ringtoneId,
         actions: [
           { action: 'answer', title: 'Join' },

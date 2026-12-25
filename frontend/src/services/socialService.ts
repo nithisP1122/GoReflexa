@@ -2,15 +2,24 @@ import api from './api';
 
 export interface PostMedia {
   url: string;
-  type: 'image' | 'video';
+  type: 'image' | 'video' | 'audio';
   thumbnailUrl?: string;
   width?: number;
   height?: number;
+  trimStartSec?: number;
+  trimEndSec?: number;
+}
+
+export interface TaggedPostUser {
+  _id: string;
+  name: string;
+  username: string;
+  avatar?: string;
 }
 
 export interface Post {
   _id: string;
-  postType?: 'photo' | 'video' | 'note';
+  postType?: 'photo' | 'video' | 'note' | 'voice' | 'live';
   user: {
     _id: string;
     name: string;
@@ -21,6 +30,7 @@ export interface Post {
   caption: string;
   media: PostMedia[];
   hashtags: string[];
+  taggedUsers?: TaggedPostUser[];
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
@@ -31,7 +41,10 @@ export interface Post {
     currentStreak: number;
   } | null;
   location?: string;
-  visibility?: 'friends' | 'private';
+  visibility?: 'friends' | 'private' | 'custom';
+  customAudience?: string[];
+  scheduledAt?: string | null;
+  status?: 'published' | 'scheduled';
   isPublic: boolean;
   isLiked?: boolean;
   isSaved?: boolean;
@@ -69,13 +82,44 @@ export interface PostComment {
   createdAt: string;
 }
 
+export interface FeedQueryOptions {
+  page?: number;
+  limit?: number;
+  tab?: 'foryou' | 'friends' | 'public' | 'myposts' | string;
+  tag?: string;
+  cursor?: string | null;
+  signal?: AbortSignal;
+}
+
 export const socialService = {
-  getFeed: async (page = 1, limit = 10, tab: 'foryou' | 'friends' | 'public' | 'myposts' | string = 'foryou', tag?: string) => {
-    let url = `/social/feed?page=${page}&limit=${limit}&tab=${tab}`;
-    if (tag) {
-      url += `&tag=${encodeURIComponent(tag)}`;
+  getFeed: async (
+    pageOrOpts: number | FeedQueryOptions = 1,
+    limitArg = 10,
+    tabArg: 'foryou' | 'friends' | 'public' | 'myposts' | string = 'friends',
+    tagArg?: string
+  ) => {
+    const opts: FeedQueryOptions =
+      typeof pageOrOpts === 'object' && pageOrOpts !== null
+        ? pageOrOpts
+        : { page: pageOrOpts, limit: limitArg, tab: tabArg, tag: tagArg };
+
+    const limit = opts.limit ?? 10;
+    const tab = opts.tab ?? 'friends';
+    const params = new URLSearchParams();
+    params.set('limit', String(limit));
+    params.set('tab', String(tab));
+    if (opts.cursor) {
+      params.set('cursor', opts.cursor);
+    } else if (opts.page) {
+      params.set('page', String(opts.page));
     }
-    const res = await api.get(url);
+    if (opts.tag) {
+      params.set('tag', opts.tag);
+    }
+
+    const res = await api.get(`/social/feed?${params.toString()}`, {
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
     return res.data;
   },
 

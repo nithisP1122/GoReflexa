@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="goreflexa_bg">#0B0B0C</color>
-    <color name="goreflexa_surface">#141416</color>
-    <color name="goreflexa_cherry">#A63D46</color>
+    <color name="goreflexa_bg">#F5F0E6</color>
+    <color name="goreflexa_surface">#FAF7F0</color>
+    <color name="goreflexa_teal">#174F4B</color>
+    <color name="goreflexa_cherry">#174F4B</color>
 </resources>

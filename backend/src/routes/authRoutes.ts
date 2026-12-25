@@ -10,6 +10,7 @@ import {
   getMe,
   updateProfile,
   changePassword,
+  logoutAllSessions,
   adminRegister,
 } from '../controllers/authController';
 import { authenticate } from '../middleware/authMiddleware';
@@ -30,5 +31,6 @@ router.post('/reset-password', resetPassword);
 router.get('/me', authenticate, getMe);
 router.put('/profile', authenticate, upload.single('avatar'), updateProfile);
 router.put('/change-password', authenticate, changePassword);
+router.post('/logout-all', authenticate, logoutAllSessions);
 
 export default router;

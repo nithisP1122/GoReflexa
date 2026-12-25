@@ -306,7 +306,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#2C2D31]">
               <h3 className="text-sm font-bold flex items-center space-x-1.5">
-                <Eye className="h-4 w-4 text-[#A63D46]" />
+                <Eye className="h-4 w-4 text-[#174F4B]" />
                 <span>Story Viewers ({viewers.length})</span>
               </h3>
               <button

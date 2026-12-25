@@ -234,12 +234,12 @@ export const sendPushToUserDetailed = async (
         if (isCall) {
           channelId =
             payload.data?.callType === 'video'
-              ? 'goreflexa_video_calls_v2'
-              : 'goreflexa_voice_calls_v2';
+              ? 'goreflexa_video_calls_v3'
+              : 'goreflexa_voice_calls_v3';
         } else if (isMissedCall) {
           channelId = 'goreflexa_missed_calls_v2';
         } else if (isAlarm) {
-          channelId = 'goreflexa_alarms_v2';
+          channelId = 'goreflexa_alarms_v3';
         } else if (isReminder) {
           channelId = 'goreflexa_reminders_v2';
         } else {
@@ -379,6 +379,15 @@ export const sendPushToUserDetailed = async (
           })
         );
       }
+    }
+
+    const nativeFailed = Math.max(0, summary.nativeAttempted - summary.nativeDelivered);
+    const eventType = String(payload.data?.notificationType || payload.data?.type || 'general');
+    const summaryLine = `[PushService] event=${eventType} nativeOk=${summary.nativeDelivered} nativeFail=${nativeFailed} webOk=${summary.webDelivered} webFail=${summary.webFailed} webPruned=${summary.webExpiredRemoved}${summary.lastError ? ` err="${summary.lastError.replace(/"/g, "'")}"` : ''}`;
+    if (nativeFailed > 0 || summary.webFailed > 0) {
+      console.warn(summaryLine);
+    } else if (summary.totalSuccess > 0) {
+      console.log(summaryLine);
     }
 
     return summary;

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getUserDashboardStats } from '../controllers/userController';
+import { getUserDashboardStats, getShellBootstrap } from '../controllers/userController';
 import { authenticate } from '../middleware/authMiddleware';
 
 const router = Router();
@@ -9,5 +9,6 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/dashboard-stats', getUserDashboardStats);
+router.get('/shell-bootstrap', getShellBootstrap);
 
 export default router;

@@ -40,7 +40,7 @@ export const StoryTray: React.FC<StoryTrayProps> = ({ onOpenCreateStory, onOpenS
   const otherGroups = storyGroups.filter((g) => g.user._id !== (user?.id || (user as any)?._id));
 
   return (
-    <div className="w-full bg-[#141416] border border-[#2C2D31] rounded-3xl p-3.5 mb-6 shadow-card transition-colors">
+    <div className="w-full bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl p-3.5 mb-6 shadow-card transition-colors">
       <div className="flex items-center space-x-4 overflow-x-auto no-scrollbar py-1">
         {/* User's Own Story Button / Circle */}
         <div className="flex flex-col items-center flex-shrink-0 cursor-pointer group">
@@ -55,11 +55,11 @@ export const StoryTray: React.FC<StoryTrayProps> = ({ onOpenCreateStory, onOpenS
               }}
               className={`h-16 w-16 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
                 myGroup && myGroup.stories.length > 0
-                  ? 'bg-gradient-to-tr from-[#A63D46] via-[#B64B54] to-[#8A3038] shadow-sm'
-                  : 'border-2 border-dashed border-[#A63D46]/60 hover:border-[#A63D46]'
+                  ? 'bg-gradient-to-tr from-[#174F4B] via-[#1F635D] to-[#1F635D] shadow-sm'
+                  : 'border-2 border-dashed border-[#174F4B]/60 hover:border-[#174F4B]'
               }`}
             >
-              <div className="h-full w-full rounded-full overflow-hidden bg-[#141416] border-2 border-[#141416]">
+              <div className="h-full w-full rounded-full overflow-hidden bg-[#FAF7F0] border-2 border-[#FAF7F0]">
                 <img
                   src={getMediaUrl(user?.avatar) || getDefaultAvatar(user?.name || 'You')}
                   alt={user?.name || 'Your story'}
@@ -75,12 +75,12 @@ export const StoryTray: React.FC<StoryTrayProps> = ({ onOpenCreateStory, onOpenS
                 onOpenCreateStory();
               }}
               aria-label="Add Story"
-              className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white flex items-center justify-center border-2 border-[#141416] shadow-xs hover:scale-110 transition-transform"
+              className="absolute -bottom-1 -right-1 h-5 w-5 rounded-full bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white flex items-center justify-center border-2 border-[#FAF7F0] shadow-xs hover:scale-110 transition-transform"
             >
               <Plus className="h-3.5 w-3.5 stroke-[3]" />
             </button>
           </div>
-          <span className="text-[11px] font-bold text-white mt-1.5 truncate max-w-[68px]">
+          <span className="text-[11px] font-bold text-[#263746] mt-1.5 truncate max-w-[68px]">
             Your Story
           </span>
         </div>
@@ -95,11 +95,11 @@ export const StoryTray: React.FC<StoryTrayProps> = ({ onOpenCreateStory, onOpenS
             <div
               className={`h-16 w-16 rounded-full p-[2.5px] transition-transform duration-200 group-hover:scale-105 ${
                 group.hasUnviewed
-                  ? 'bg-gradient-to-tr from-[#A63D46] via-[#B64B54] to-[#8A3038] shadow-sm'
-                  : 'border-2 border-[#2C2D31]'
+                  ? 'bg-gradient-to-tr from-[#174F4B] via-[#1F635D] to-[#1F635D] shadow-sm'
+                  : 'border-2 border-[#E3DDD0]'
               }`}
             >
-              <div className="h-full w-full rounded-full overflow-hidden bg-[#141416] border-2 border-[#141416]">
+              <div className="h-full w-full rounded-full overflow-hidden bg-[#FAF7F0] border-2 border-[#FAF7F0]">
                 <img
                   src={getMediaUrl(group.user.avatar) || getDefaultAvatar(group.user.name)}
                   alt={group.user.name}
@@ -107,14 +107,14 @@ export const StoryTray: React.FC<StoryTrayProps> = ({ onOpenCreateStory, onOpenS
                 />
               </div>
             </div>
-            <span className="text-[11px] font-medium text-[#8A8D93] group-hover:text-white mt-1.5 truncate max-w-[68px]">
+            <span className="text-[11px] font-medium text-[#48565C] group-hover:text-[#263746] mt-1.5 truncate max-w-[68px]">
               {group.user.name.split(' ')[0]}
             </span>
           </div>
         ))}
 
         {!loading && otherGroups.length === 0 && (!myGroup || myGroup.stories.length === 0) && (
-          <div className="flex items-center text-xs text-[#8A8D93] pl-2 font-medium">
+          <div className="flex items-center text-xs text-[#48565C] pl-2 font-medium">
             <span>Share a 24h photo or video story with your friends!</span>
           </div>
         )}

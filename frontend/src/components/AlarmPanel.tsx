@@ -395,24 +395,24 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
   return (
     <section
       data-testid="habits-alarm-panel"
-      className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-4 sm:p-6 shadow-card space-y-5"
+      className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-4 sm:p-6 shadow-card space-y-5"
     >
       {toast && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 rounded-2xl border border-[#A63D46]/40 bg-[#141416] px-4 py-2 text-xs font-semibold text-white shadow-lg flex items-center gap-2">
-          <Check className="h-4 w-4 text-[#A63D46]" />
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 rounded-2xl border border-[#174F4B]/40 bg-[#FAF7F0] px-4 py-2 text-xs font-semibold text-[#263746] shadow-lg flex items-center gap-2">
+          <Check className="h-4 w-4 text-[#174F4B]" />
           <span>{toast}</span>
         </div>
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#2C2D31] pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E3DDD0] pb-4">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] flex items-center justify-center text-[#A63D46] shrink-0">
+          <div className="h-10 w-10 rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] flex items-center justify-center text-[#174F4B] shrink-0">
             <AlarmClock className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-base sm:text-lg font-bold font-serif text-white">Habit Alarms</h2>
-            <p className="text-xs text-[#8A8D93]">
+            <h2 className="text-base sm:text-lg font-bold font-serif text-[#263746]">Habit Alarms</h2>
+            <p className="text-xs text-[#48565C]">
               Schedule mindful reminders with date, time, repeat days, and instant alerts.
             </p>
           </div>
@@ -423,7 +423,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
             type="button"
             onClick={openCreateModal}
             data-testid="create-alarm-btn"
-            className="px-3.5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>New Alarm</span>
@@ -432,7 +432,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] text-[#8A8D93] hover:text-white transition cursor-pointer"
+              className="p-2 rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] text-[#48565C] hover:text-[#263746] transition cursor-pointer"
               aria-label="Close Alarm Panel"
               title="Close Alarm Panel"
             >
@@ -449,16 +449,16 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
       {syncWarning && (
         <div
           data-testid="alarm-sync-warning"
-          className="rounded-2xl border border-[#A63D46]/45 bg-[#A63D46]/10 px-3.5 py-2.5 text-xs text-[#E5A3A9] flex items-start justify-between gap-2"
+          className="rounded-2xl border border-[#174F4B]/45 bg-[#174F4B]/10 px-3.5 py-2.5 text-xs text-[#174F4B] flex items-start justify-between gap-2"
         >
           <div className="flex items-start gap-2 min-w-0">
-            <Info className="h-4 w-4 text-[#A63D46] shrink-0 mt-0.5" />
+            <Info className="h-4 w-4 text-[#174F4B] shrink-0 mt-0.5" />
             <span className="leading-relaxed">{syncWarning}</span>
           </div>
           <button
             type="button"
             onClick={() => setSyncWarning(null)}
-            className="text-[#8A8D93] hover:text-white p-0.5 shrink-0 cursor-pointer"
+            className="text-[#48565C] hover:text-[#263746] p-0.5 shrink-0 cursor-pointer"
             aria-label="Dismiss warning"
           >
             <X className="h-3.5 w-3.5" />
@@ -469,19 +469,19 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
       {/* Alarms List */}
       {loading ? (
         <div className="flex py-10 justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-[#A63D46]" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#174F4B]" />
         </div>
       ) : alarms.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#2C2D31] bg-[#0B0B0C]/60 p-8 text-center space-y-2.5">
-          <AlarmClock className="mx-auto h-10 w-10 text-[#8A8D93]/40" />
-          <h3 className="text-sm font-bold text-white">No alarms set</h3>
-          <p className="text-xs text-[#8A8D93] max-w-sm mx-auto">
+        <div className="rounded-2xl border border-dashed border-[#E3DDD0] bg-[#F5F0E6]/60 p-8 text-center space-y-2.5">
+          <AlarmClock className="mx-auto h-10 w-10 text-[#48565C]/40" />
+          <h3 className="text-sm font-bold text-[#263746]">No alarms set</h3>
+          <p className="text-xs text-[#48565C] max-w-sm mx-auto">
             Create an alarm to stay on top of daily habits, workouts, or focus sessions.
           </p>
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-4 py-2 text-xs font-bold text-white transition cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>Create Alarm</span>
@@ -499,17 +499,17 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                 data-testid={`alarm-card-${alarm._id}`}
                 className={`rounded-2xl border p-4 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                   alarm.isEnabled
-                    ? 'border-[#2C2D31] bg-[#0B0B0C]'
-                    : 'border-[#2C2D31]/60 bg-[#0B0B0C]/50 opacity-70'
+                    ? 'border-[#E3DDD0] bg-[#F5F0E6]'
+                    : 'border-[#E3DDD0]/60 bg-[#F5F0E6]/50 opacity-70'
                 }`}
               >
                 <div className="flex items-start gap-4 min-w-0">
                   <div className="text-left shrink-0">
-                    <div className="text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
+                    <div className="text-xl sm:text-2xl font-bold tracking-tight text-[#263746] tabular-nums">
                       {dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#8A8D93] mt-0.5">
-                      <Calendar className="h-3 w-3 text-[#A63D46]" />
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#48565C] mt-0.5">
+                      <Calendar className="h-3 w-3 text-[#174F4B]" />
                       <span>
                         {dt.toLocaleDateString([], {
                           weekday: 'short',
@@ -520,24 +520,24 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                     </div>
                   </div>
 
-                  <div className="min-w-0 border-l border-[#2C2D31] pl-3.5">
+                  <div className="min-w-0 border-l border-[#E3DDD0] pl-3.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm font-bold text-white truncate">{alarm.title}</h3>
+                      <h3 className="text-sm font-bold text-[#263746] truncate">{alarm.title}</h3>
                       {isPast && !alarm.isEnabled && (
-                        <span className="rounded-md bg-[#1A1A1D] border border-[#2C2D31] px-1.5 py-0.5 text-[10px] font-semibold text-[#8A8D93]">
+                        <span className="rounded-md bg-[#DCE7DF]/55 border border-[#E3DDD0] px-1.5 py-0.5 text-[10px] font-semibold text-[#48565C]">
                           Completed
                         </span>
                       )}
                     </div>
                     {alarm.note && (
-                      <p className="text-xs text-[#8A8D93] mt-0.5 line-clamp-2">{alarm.note}</p>
+                      <p className="text-xs text-[#48565C] mt-0.5 line-clamp-2">{alarm.note}</p>
                     )}
-                    <div className="flex items-center gap-3 mt-1.5 flex-wrap text-[11px] text-[#8A8D93]">
+                    <div className="flex items-center gap-3 mt-1.5 flex-wrap text-[11px] text-[#48565C]">
                       <span className="inline-flex items-center gap-1">
                         {alarm.customSoundUri ? (
-                          <Music className="h-3 w-3 text-[#A63D46]" />
+                          <Music className="h-3 w-3 text-[#174F4B]" />
                         ) : (
-                          <Volume2 className="h-3 w-3 text-[#A63D46]" />
+                          <Volume2 className="h-3 w-3 text-[#174F4B]" />
                         )}
                         <span className="truncate max-w-[180px]">
                           {alarm.customSoundUri
@@ -547,13 +547,13 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                       </span>
                       {alarm.vibrate !== false && (
                         <span className="inline-flex items-center gap-1">
-                          <Vibrate className="h-3 w-3 text-[#A63D46]" />
+                          <Vibrate className="h-3 w-3 text-[#174F4B]" />
                           <span>Vibrate</span>
                         </span>
                       )}
                       {alarm.repeatDays && alarm.repeatDays.length > 0 && (
                         <span className="inline-flex items-center gap-1">
-                          <Repeat className="h-3 w-3 text-[#A63D46]" />
+                          <Repeat className="h-3 w-3 text-[#174F4B]" />
                           <span>{alarm.repeatDays.join(', ')}</span>
                         </span>
                       )}
@@ -565,7 +565,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   <button
                     type="button"
                     onClick={() => openEditModal(alarm)}
-                    className="p-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] text-[#8A8D93] hover:text-white transition cursor-pointer"
+                    className="p-2 rounded-xl border border-[#E3DDD0] bg-[#DCE7DF]/55 text-[#48565C] hover:text-[#263746] transition cursor-pointer"
                     title="Edit alarm"
                   >
                     <Edit3 className="h-4 w-4" />
@@ -573,7 +573,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   <button
                     type="button"
                     onClick={() => handleDelete(alarm._id)}
-                    className="p-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] text-[#8A8D93] hover:text-[#A63D46] transition cursor-pointer"
+                    className="p-2 rounded-xl border border-[#E3DDD0] bg-[#DCE7DF]/55 text-[#48565C] hover:text-[#174F4B] transition cursor-pointer"
                     title="Delete alarm"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -584,7 +584,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                     aria-checked={alarm.isEnabled}
                     onClick={() => handleToggle(alarm)}
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition cursor-pointer ${
-                      alarm.isEnabled ? 'bg-[#A63D46]' : 'bg-[#2C2D31]'
+                      alarm.isEnabled ? 'bg-[#174F4B]' : 'bg-[#E3DDD0]'
                     }`}
                     title={alarm.isEnabled ? 'Disable alarm' : 'Enable alarm'}
                   >
@@ -604,34 +604,34 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
       {/* CREATE / EDIT ALARM MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-          <div className="w-full max-w-md rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
-            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
+          <div className="w-full max-w-md rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 shadow-2xl space-y-4 my-auto">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-xl bg-[#A63D46]/15 text-[#A63D46] flex items-center justify-center">
+                <div className="h-8 w-8 rounded-xl bg-[#174F4B]/15 text-[#174F4B] flex items-center justify-center">
                   <AlarmClock className="h-4 w-4" />
                 </div>
-                <h2 className="text-base font-bold text-white">
+                <h2 className="text-base font-bold text-[#263746]">
                   {editingAlarm ? 'Edit Alarm' : 'Create Alarm'}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-full text-[#8A8D93] hover:text-white cursor-pointer"
+                className="p-1 rounded-full text-[#48565C] hover:text-[#263746] cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {error && (
-              <div className="rounded-xl border border-[#A63D46]/40 bg-[#A63D46]/10 px-3 py-2 text-xs text-[#D97882]">
+              <div className="rounded-xl border border-[#174F4B]/40 bg-[#174F4B]/10 px-3 py-2 text-xs text-[#D97882]">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">Alarm Title</label>
+                <label className="block text-xs font-semibold text-[#263746] mb-1">Alarm Title</label>
                 <input
                   type="text"
                   value={title}
@@ -639,39 +639,39 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   placeholder="e.g. Morning Meditation"
                   maxLength={100}
                   required
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3.5 py-2 text-sm text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] px-3.5 py-2 text-sm text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1 flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5 text-[#A63D46]" /> Date
+                  <label className="block text-xs font-semibold text-[#263746] mb-1 flex items-center gap-1">
+                    <Calendar className="h-3.5 w-3.5 text-[#174F4B]" /> Date
                   </label>
                   <input
                     type="date"
                     value={dateStr}
                     onChange={(e) => setDateStr(e.target.value)}
                     required
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] px-3 py-2 text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1 flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5 text-[#A63D46]" /> Time
+                  <label className="block text-xs font-semibold text-[#263746] mb-1 flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 text-[#174F4B]" /> Time
                   </label>
                   <input
                     type="time"
                     value={timeStr}
                     onChange={(e) => setTimeStr(e.target.value)}
                     required
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] px-3 py-2 text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white mb-1.5">
+                <label className="block text-xs font-semibold text-[#263746] mb-1.5">
                   Repeat Days (optional)
                 </label>
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -684,8 +684,8 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                         onClick={() => toggleRepeatDay(day)}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                           active
-                            ? 'bg-[#A63D46] text-white'
-                            : 'border border-[#2C2D31] bg-[#0B0B0C] text-[#8A8D93] hover:text-white'
+                            ? 'bg-[#174F4B] text-white'
+                            : 'border border-[#E3DDD0] bg-[#F5F0E6] text-[#48565C] hover:text-[#174F4B]'
                         }`}
                       >
                         {day}
@@ -696,22 +696,22 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
               </div>
 
               <div className="space-y-2.5">
-                <label className="block text-xs font-semibold text-white">
+                <label className="block text-xs font-semibold text-[#263746]">
                   Alarm Sound
                 </label>
 
                 {/* Custom Device Music / Ringtone Selector */}
-                <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3 space-y-2">
+                <div className="rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] p-3 space-y-2">
                   {customSoundUri ? (
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <Music className="h-4 w-4 text-[#A63D46] shrink-0" />
+                          <Music className="h-4 w-4 text-[#174F4B] shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-white truncate">
+                            <p className="text-xs font-bold text-[#263746] truncate">
                               {customSoundName || 'Custom Audio'}
                             </p>
-                            <p className="text-[10px] text-[#8A8D93]">
+                            <p className="text-[10px] text-[#48565C]">
                               Custom phone ringtone
                             </p>
                           </div>
@@ -724,8 +724,8 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                           onClick={() => handlePreviewSound(sound)}
                           className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition ${
                             isPreviewing
-                              ? 'border-[#A63D46] bg-[#A63D46] text-white'
-                              : 'border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-white'
+                              ? 'border-[#174F4B] bg-[#174F4B] text-white'
+                              : 'border-[#E3DDD0] bg-[#DCE7DF]/55 hover:bg-[#DCE7DF]/70 text-[#263746]'
                           }`}
                         >
                           {isPreviewing ? (
@@ -735,7 +735,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                             </>
                           ) : (
                             <>
-                              <Volume2 className="h-3 w-3 text-[#A63D46]" />
+                              <Volume2 className="h-3 w-3 text-[#174F4B]" />
                               Preview
                             </>
                           )}
@@ -745,7 +745,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                           data-testid="alarm-custom-change-btn"
                           disabled={pickingCustomSound}
                           onClick={handlePickCustomSound}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] text-[11px] font-semibold text-white transition cursor-pointer disabled:opacity-50"
+                          className="px-2.5 py-1.5 rounded-lg border border-[#E3DDD0] bg-[#DCE7DF]/55 hover:border-[#174F4B] text-[11px] font-semibold text-[#263746] transition cursor-pointer disabled:opacity-50"
                         >
                           {pickingCustomSound ? 'Opening...' : 'Change'}
                         </button>
@@ -753,7 +753,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                           type="button"
                           data-testid="alarm-custom-remove-btn"
                           onClick={handleRemoveCustomSound}
-                          className="px-2.5 py-1.5 rounded-lg border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] text-[11px] font-semibold text-[#8A8D93] hover:text-[#E5A3A9] transition cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-lg border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] text-[11px] font-semibold text-[#48565C] hover:text-[#174F4B] transition cursor-pointer"
                         >
                           Remove
                         </button>
@@ -762,8 +762,8 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   ) : (
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <Music className="h-4 w-4 text-[#A63D46] shrink-0" />
-                        <span className="text-[11px] text-[#8A8D93] truncate">
+                        <Music className="h-4 w-4 text-[#174F4B] shrink-0" />
+                        <span className="text-[11px] text-[#48565C] truncate">
                           Use your own music (MP3, M4A, AAC, WAV)
                         </span>
                       </div>
@@ -772,7 +772,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                         data-testid="alarm-choose-custom-sound-btn"
                         disabled={pickingCustomSound}
                         onClick={handlePickCustomSound}
-                        className="px-3 py-1.5 rounded-lg border border-[#A63D46]/50 bg-[#1A1A1D] hover:bg-[#A63D46] text-[11px] font-bold text-white transition cursor-pointer shrink-0 disabled:opacity-50"
+                        className="px-3 py-1.5 rounded-lg border border-[#174F4B]/50 bg-[#DCE7DF]/55 hover:bg-[#174F4B] text-[11px] font-bold text-white transition cursor-pointer shrink-0 disabled:opacity-50"
                       >
                         {pickingCustomSound ? 'Opening...' : 'Choose Custom Sound'}
                       </button>
@@ -780,7 +780,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   )}
 
                   {customSoundNotice && (
-                    <p className="text-[11px] text-[#E5A3A9] leading-snug pt-0.5">
+                    <p className="text-[11px] text-[#174F4B] leading-snug pt-0.5">
                       {customSoundNotice}
                     </p>
                   )}
@@ -795,7 +795,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                       stopPreview();
                       setSound(e.target.value);
                     }}
-                    className="flex-1 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-xs text-white focus:border-[#A63D46] focus:outline-none"
+                    className="flex-1 rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] px-3 py-2 text-xs text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   >
                     {SOUND_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -810,8 +810,8 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                       onClick={() => handlePreviewSound(sound)}
                       className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition ${
                         isPreviewing
-                          ? 'border-[#A63D46] bg-[#A63D46] text-white'
-                          : 'border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] text-white'
+                          ? 'border-[#174F4B] bg-[#174F4B] text-white'
+                          : 'border-[#E3DDD0] bg-[#DCE7DF]/55 hover:bg-[#DCE7DF]/70 text-[#263746]'
                       }`}
                     >
                       {isPreviewing ? (
@@ -821,7 +821,7 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                         </>
                       ) : (
                         <>
-                          <Volume2 className="h-3.5 w-3.5 text-[#A63D46]" />
+                          <Volume2 className="h-3.5 w-3.5 text-[#174F4B]" />
                           Preview
                         </>
                       )}
@@ -832,10 +832,10 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
 
               {/* Alarm Volume & Vibration */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3 space-y-1.5">
+                <div className="rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] p-3 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-white">Alarm Volume</span>
-                    <span className="font-mono font-bold text-[#E5A3A9]">{Math.round(volume * 100)}%</span>
+                    <span className="font-semibold text-[#263746]">Alarm Volume</span>
+                    <span className="font-mono font-bold text-[#174F4B]">{Math.round(volume * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -845,21 +845,21 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                     data-testid="alarm-volume-slider"
                     value={Math.round(volume * 100)}
                     onChange={(e) => setVolume(Number(e.target.value) / 100)}
-                    className="w-full accent-[#A63D46] cursor-pointer"
+                    className="w-full accent-[#174F4B] cursor-pointer"
                   />
                 </div>
 
-                <div className="rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3 flex items-center justify-between gap-2">
+                <div className="rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] p-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <Vibrate className="h-4 w-4 text-[#A63D46]" />
-                    <span className="text-[11px] font-semibold text-white">Vibration</span>
+                    <Vibrate className="h-4 w-4 text-[#174F4B]" />
+                    <span className="text-[11px] font-semibold text-[#263746]">Vibration</span>
                   </div>
                   <button
                     type="button"
                     data-testid="alarm-vibrate-toggle"
                     onClick={() => setVibrate((v) => !v)}
                     className={`relative inline-flex h-5 w-9 items-center rounded-full transition cursor-pointer ${
-                      vibrate ? 'bg-[#A63D46]' : 'bg-[#2C2D31]'
+                      vibrate ? 'bg-[#174F4B]' : 'bg-[#E3DDD0]'
                     }`}
                     aria-label="Toggle alarm vibration"
                   >
@@ -872,15 +872,15 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                 </div>
               </div>
 
-              <p className="text-[11px] text-[#8A8D93] flex items-start gap-1.5 leading-snug">
-                <Info className="h-3.5 w-3.5 text-[#A63D46] shrink-0 mt-0.5" />
+              <p className="text-[11px] text-[#48565C] flex items-start gap-1.5 leading-snug">
+                <Info className="h-3.5 w-3.5 text-[#174F4B] shrink-0 mt-0.5" />
                 <span>
                   Scheduled in your device timezone. Alarm volume respects your device&apos;s system volume, Silent Mode, and Do Not Disturb settings.
                 </span>
               </p>
 
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">
+                <label className="block text-xs font-semibold text-[#263746] mb-1">
                   Note (optional)
                 </label>
                 <textarea
@@ -889,22 +889,22 @@ export const AlarmPanel: React.FC<AlarmPanelProps> = ({ onClose }) => {
                   onChange={(e) => setNote(e.target.value)}
                   maxLength={250}
                   placeholder="Optional reminder details..."
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3.5 py-2 text-xs text-white placeholder-[#8A8D93] focus:border-[#A63D46] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] px-3.5 py-2 text-xs text-[#263746] placeholder-[#48565C] focus:border-[#174F4B] focus:outline-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2C2D31]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3DDD0]">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#8A8D93] hover:text-white cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#48565C] hover:text-[#263746] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-xs font-bold text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-xs font-bold text-white transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {editingAlarm ? 'Save Changes' : 'Save Alarm'}

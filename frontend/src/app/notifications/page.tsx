@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useAuth } from '../../context/AuthContext';
 import { Navbar } from '../../components/Navbar';
 import { Sidebar } from '../../components/Sidebar';
 import { gamificationService } from '../../services/gamificationService';
 import { notificationService } from '../../services/notificationService';
+import { friendService } from '../../services/friendService';
 import { NotificationItem } from '../../types';
 import { getMediaUrl, getDefaultAvatar } from '../../utils/media';
 import {
@@ -33,13 +35,16 @@ import {
   XCircle,
   FileCheck2,
   AlarmClock,
+  Settings,
+  Check,
+  X,
 } from 'lucide-react';
 import { createRealtimeSubscription } from '../../utils/realtimeClient';
 import { useCompanion } from '../../context/CompanionContext';
 
-type FilterTab = 'all' | 'reminders' | 'alarms' | 'proofs';
+type FilterTab = 'all' | 'reminders' | 'alarms' | 'activity';
 
-const HABIT_NOTIFICATION_TYPES = new Set([
+const NOTIFICATION_CENTER_TYPES = new Set([
   'habit',
   'alarm',
   'goal',
@@ -47,19 +52,28 @@ const HABIT_NOTIFICATION_TYPES = new Set([
   'proof_approved',
   'proof_rejected',
   'achievement',
+  'level_up',
+  'friend_request',
+  'friend_accepted',
+  'huddle_invite',
+  'social',
+  'like',
+  'comment',
+  'story_reaction',
+  'system',
 ]);
 
-const isHabitNotif = (notif?: NotificationItem | null): boolean => {
+const isCenterNotification = (notif?: NotificationItem | null): boolean => {
   if (!notif) return false;
   if (notif.metadata?.isHabitReminder === true) return true;
-  return HABIT_NOTIFICATION_TYPES.has(String(notif.type || '').toLowerCase());
+  return NOTIFICATION_CENTER_TYPES.has(String(notif.type || '').toLowerCase());
 };
 
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'reminders', label: 'Reminders' },
   { key: 'alarms', label: 'Alarms' },
-  { key: 'proofs', label: 'Proofs' },
+  { key: 'activity', label: 'Activity' },
 ];
 
 export default function NotificationsPage() {
@@ -75,6 +89,56 @@ export default function NotificationsPage() {
   const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
   const [loading, setLoading] = useState(true);
   const [clearingAll, setClearingAll] = useState(false);
+  const [handlingReqId, setHandlingReqId] = useState<string | null>(null);
+  const [handledRequests, setHandledRequests] = useState<Record<string, 'accepted' | 'rejected'>>({});
+
+  const handleFriendRequestAction = async (
+    e: React.MouseEvent,
+    notif: NotificationItem,
+    action: 'accept' | 'reject'
+  ) => {
+    e.stopPropagation();
+    const requestId = notif.metadata?.requestId;
+    if (!requestId) return;
+    try {
+      setHandlingReqId(notif._id);
+      if (action === 'accept') {
+        await friendService.acceptFriendRequest(requestId);
+        setHandledRequests((prev) => ({ ...prev, [notif._id]: 'accepted' }));
+      } else {
+        await friendService.rejectFriendRequest(requestId);
+        setHandledRequests((prev) => ({ ...prev, [notif._id]: 'rejected' }));
+      }
+    } catch {
+      // keep existing UI state
+    } finally {
+      setHandlingReqId(null);
+    }
+  };
+
+  const groupedNotifications = useMemo(() => {
+    const now = new Date();
+    const todayStr = now.toDateString();
+    const yest = new Date(now.getTime() - 86400000);
+    const yesterdayStr = yest.toDateString();
+
+    const groups: { today: NotificationItem[]; yesterday: NotificationItem[]; earlier: NotificationItem[] } = {
+      today: [],
+      yesterday: [],
+      earlier: [],
+    };
+    for (const n of notifications) {
+      const d = new Date(n.createdAt).toDateString();
+      if (d === todayStr) groups.today.push(n);
+      else if (d === yesterdayStr) groups.yesterday.push(n);
+      else groups.earlier.push(n);
+    }
+    return [
+      { key: 'today', label: 'Today', items: groups.today },
+      { key: 'yesterday', label: 'Yesterday', items: groups.yesterday },
+      { key: 'earlier', label: 'Earlier', items: groups.earlier },
+    ].filter((g) => g.items.length > 0);
+  }, [notifications]);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -96,17 +160,17 @@ export default function NotificationsPage() {
     try {
       setLoading(true);
       const res = await notificationService.getNotifications(tab === 'all' ? undefined : tab);
-      const habitOnly = (res.notifications || []).filter(isHabitNotif);
+      const centerItems = (res.notifications || []).filter(isCenterNotification);
       const hadUnread =
-        (res.unreadCount || 0) > 0 || habitOnly.some((n) => !n.isRead);
+        (res.unreadCount || 0) > 0 || centerItems.some((n) => !n.isRead);
 
       // Viewing the Notifications page immediately clears the unread badge count across Navbar & Sidebar
       if (hadUnread) {
         syncUnreadCount(0);
-        setNotifications(habitOnly.map((n) => ({ ...n, isRead: true })));
+        setNotifications(centerItems.map((n) => ({ ...n, isRead: true })));
         gamificationService.markAllAsRead().catch(() => {});
       } else {
-        setNotifications(habitOnly);
+        setNotifications(centerItems);
         syncUnreadCount(0);
       }
     } catch (err) {
@@ -131,7 +195,7 @@ export default function NotificationsPage() {
 
     sub.on('new_notification', (data: any) => {
       const incoming: NotificationItem | undefined = data?.notification;
-      if (!incoming || !incoming._id || !isHabitNotif(incoming)) return;
+      if (!incoming || !incoming._id || !isCenterNotification(incoming)) return;
 
       setNotifications((prev) => {
         if (prev.some((n) => n._id === incoming._id)) return prev;
@@ -270,84 +334,84 @@ export default function NotificationsPage() {
     switch (type) {
       case 'friend_request':
       case 'follow_request':
-        return <UserPlus className="h-4 w-4 text-[#A63D46]" />;
+        return <UserPlus className="h-4 w-4 text-[#174F4B]" />;
       case 'friend_accepted':
       case 'follow':
-        return <UserCheck className="h-4 w-4 text-white" />;
+        return <UserCheck className="h-4 w-4 text-[#263746]" />;
       case 'message':
-        return <MessageSquare className="h-4 w-4 text-[#D48A90]" />;
+        return <MessageSquare className="h-4 w-4 text-[#174F4B]" />;
       case 'huddle_invite':
       case 'community':
-        return <Users className="h-4 w-4 text-[#D48A90]" />;
+        return <Users className="h-4 w-4 text-[#174F4B]" />;
       case 'voice_call':
       case 'incoming_call':
-        return <Phone className="h-4 w-4 text-white" />;
+        return <Phone className="h-4 w-4 text-[#263746]" />;
       case 'video_call':
-        return <Video className="h-4 w-4 text-white" />;
+        return <Video className="h-4 w-4 text-[#263746]" />;
       case 'missed_call':
-        return <PhoneMissed className="h-4 w-4 text-[#A63D46]" />;
+        return <PhoneMissed className="h-4 w-4 text-[#174F4B]" />;
       case 'rejected_call':
-        return <PhoneOff className="h-4 w-4 text-[#A63D46]" />;
+        return <PhoneOff className="h-4 w-4 text-[#174F4B]" />;
       case 'proof_submitted':
-        return <FileCheck2 className="h-4 w-4 text-[#D48A90]" />;
+        return <FileCheck2 className="h-4 w-4 text-[#174F4B]" />;
       case 'proof_approved':
-        return <CheckCircle2 className="h-4 w-4 text-white" />;
+        return <CheckCircle2 className="h-4 w-4 text-[#263746]" />;
       case 'proof_rejected':
-        return <XCircle className="h-4 w-4 text-[#A63D46]" />;
+        return <XCircle className="h-4 w-4 text-[#174F4B]" />;
       case 'alarm':
-        return <AlarmClock className="h-4 w-4 text-[#A63D46]" />;
+        return <AlarmClock className="h-4 w-4 text-[#174F4B]" />;
       case 'like':
-        return <Heart className="h-4 w-4 text-[#A63D46]" />;
+        return <Heart className="h-4 w-4 text-[#174F4B]" />;
       case 'comment':
-        return <MessageCircle className="h-4 w-4 text-[#D48A90]" />;
+        return <MessageCircle className="h-4 w-4 text-[#174F4B]" />;
       case 'story_reaction':
-        return <Smile className="h-4 w-4 text-[#D48A90]" />;
+        return <Smile className="h-4 w-4 text-[#174F4B]" />;
       case 'goal':
       case 'habit':
-        return <Target className="h-4 w-4 text-[#8A8D93]" />;
+        return <Target className="h-4 w-4 text-[#48565C]" />;
       case 'level_up':
-        return <Award className="h-4 w-4 text-[#A63D46]" />;
+        return <Award className="h-4 w-4 text-[#174F4B]" />;
       case 'reward':
-        return <Sparkles className="h-4 w-4 text-[#A63D46]" />;
+        return <Sparkles className="h-4 w-4 text-[#174F4B]" />;
       case 'social':
-        return <Smartphone className="h-4 w-4 text-[#A63D46]" />;
+        return <Smartphone className="h-4 w-4 text-[#174F4B]" />;
       default:
-        return <Bell className="h-4 w-4 text-[#A63D46]" />;
+        return <Bell className="h-4 w-4 text-[#174F4B]" />;
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white flex flex-col font-sans">
+    <div className="min-h-screen bg-[#F5F0E6] text-[#263746] selection:bg-[#174F4B] selection:text-white flex flex-col font-sans">
       <Navbar onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} isSidebarOpen={isSidebarOpen} />
 
       <div className="flex flex-1">
         <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
 
         <main className="flex-1 p-4 md:p-8 pb-24 md:pb-8 max-w-4xl mx-auto w-full space-y-5">
-          {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#2C2D31] pb-4">
+          {/* Header matching Reference Image 4 */}
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-white flex items-center gap-2.5">
+              <h1 className="text-2xl md:text-3xl font-extrabold text-[#263746] flex items-center gap-2.5 tracking-tight">
                 Notifications
                 {unreadCount > 0 && (
-                  <span className="rounded-full bg-[#A63D46] px-2.5 py-0.5 text-xs font-bold text-white">
+                  <span className="rounded-full bg-[#174F4B] px-2.5 py-0.5 text-xs font-bold text-[#FAF7F0]">
                     {unreadCount}
                   </span>
                 )}
               </h1>
-              <p className="text-xs md:text-sm text-[#8A8D93] mt-1">
-                Habit reminders, daily proof windows, and habit alarms.
+              <p className="text-xs md:text-sm font-medium text-[#48565C] mt-0.5">
+                Stay updated with your habits, friends, and activity.
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={handleMarkAllRead}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1A1A1D] transition cursor-pointer"
+                  className="hidden sm:flex items-center space-x-1.5 rounded-full border border-[#E3DDD0] bg-[#FAF7F0] px-3.5 py-2 text-xs font-bold text-[#263746] hover:bg-[#DCE7DF]/55 transition cursor-pointer"
                 >
-                  <CheckCheck className="h-4 w-4 text-[#A63D46]" />
+                  <CheckCheck className="h-4 w-4 text-[#174F4B]" />
                   <span>Mark All Read</span>
                 </button>
               )}
@@ -356,17 +420,25 @@ export default function NotificationsPage() {
                   type="button"
                   onClick={handleClearAll}
                   disabled={clearingAll}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] px-3.5 py-2 text-xs font-bold text-[#8A8D93] hover:text-[#A63D46] hover:bg-[#1A1A1D] transition cursor-pointer disabled:opacity-50"
+                  className="flex items-center space-x-1.5 rounded-full border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs font-bold text-[#48565C] hover:text-[#174F4B] hover:bg-[#DCE7DF]/55 transition cursor-pointer disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>Clear All</span>
+                  <span className="hidden sm:inline">Clear All</span>
                 </button>
               )}
+              <Link
+                href="/settings"
+                aria-label="Notification Settings"
+                title="Settings"
+                className="h-10 w-10 rounded-full border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] text-[#263746] flex items-center justify-center transition"
+              >
+                <Settings className="h-4.5 w-4.5" />
+              </Link>
             </div>
           </div>
 
-          {/* Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {/* Rounded Filter Pills matching Reference Image 4 */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             {FILTER_TABS.map((tab) => {
               const active = activeFilter === tab.key;
               return (
@@ -374,10 +446,10 @@ export default function NotificationsPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveFilter(tab.key)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                  className={`px-4 py-2 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#A63D46] text-white'
-                      : 'border border-[#2C2D31] bg-[#141416] text-[#8A8D93] hover:text-white'
+                      ? 'bg-[#174F4B] text-[#FAF7F0] shadow-xs'
+                      : 'border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746] hover:border-[#174F4B]'
                   }`}
                 >
                   {tab.label}
@@ -386,159 +458,170 @@ export default function NotificationsPage() {
             })}
           </div>
 
-          {/* Notifications List */}
+          {/* Notifications List Grouped by Today, Yesterday & Earlier */}
           {loading ? (
             <div className="flex py-12 justify-center">
-              <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#A63D46] border-t-transparent" />
+              <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#174F4B] border-t-transparent" />
             </div>
-          ) : notifications.length > 0 ? (
-            <div className="space-y-2.5">
-              {notifications.map((notif) => {
-                const senderName = notif.sender?.name || notif.metadata?.callerName || notif.metadata?.senderName;
-                const senderAvatar = notif.sender?.avatar || notif.metadata?.callerAvatar || notif.metadata?.senderAvatar;
-                const showSenderAvatar = Boolean(notif.sender || senderAvatar);
+          ) : groupedNotifications.length > 0 ? (
+            <div className="space-y-5">
+              {groupedNotifications.map((group) => (
+                <div key={group.key} className="space-y-2.5">
+                  <h2 className="text-sm font-extrabold text-[#263746]">{group.label}</h2>
+                  {group.items.map((notif) => {
+                    const senderName = notif.sender?.name || notif.metadata?.callerName || notif.metadata?.senderName;
+                    const senderAvatar = notif.sender?.avatar || notif.metadata?.callerAvatar || notif.metadata?.senderAvatar;
+                    const showSenderAvatar = Boolean(notif.sender || senderAvatar);
+                    const reqOutcome = handledRequests[notif._id];
+                    const isFriendReq = notif.type === 'friend_request' && Boolean(notif.metadata?.requestId);
 
-                return (
-                  <div
-                    key={notif._id}
-                    data-notification-read={notif.isRead ? 'true' : 'false'}
-                    onClick={() => handleRowClick(notif)}
-                    className={`flex items-start justify-between gap-3 rounded-2xl border p-4 transition-all cursor-pointer ${
-                      !notif.isRead
-                        ? 'border-[#A63D46]/50 border-l-4 border-l-[#A63D46] bg-[#1A1A1D] hover:bg-[#202024]'
-                        : 'border-[#2C2D31]/80 bg-[#111113] hover:bg-[#161619] opacity-80'
-                    }`}
-                  >
-                    <div className="flex items-start space-x-3.5 min-w-0">
-                      <div className="relative flex-shrink-0">
-                        {showSenderAvatar ? (
-                          <div className={`h-10 w-10 rounded-full overflow-hidden border bg-[#2E3036] ${!notif.isRead ? 'border-[#A63D46]/60' : 'border-[#2C2D31]'}`}>
-                            <img
-                              src={getMediaUrl(senderAvatar) || getDefaultAvatar(senderName)}
-                              alt={senderName || 'User'}
-                              className="h-full w-full object-cover"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(senderName);
-                              }}
-                            />
-                          </div>
-                        ) : (
-                          <div className={`flex h-10 w-10 items-center justify-center rounded-xl border ${!notif.isRead ? 'bg-[#A63D46]/15 border-[#A63D46]/40' : 'bg-[#141416] border-[#2C2D31]'}`}>
-                            {getNotificationIcon(notif.type)}
-                          </div>
-                        )}
-                        {showSenderAvatar && (
-                          <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#141416] border border-[#2C2D31]">
-                            {getNotificationIcon(notif.type)}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {!notif.isRead && (
-                            <span
-                              aria-label="Unread notification"
-                              className="h-2.5 w-2.5 rounded-full bg-[#A63D46] flex-shrink-0"
-                            />
-                          )}
-                          <h4
-                            className={`text-sm truncate ${
-                              !notif.isRead ? 'font-bold text-white' : 'font-medium text-[#A5A8AE]'
-                            }`}
-                          >
-                            {notif.title}
-                          </h4>
-                          {!notif.isRead ? (
-                            <span className="rounded-full bg-[#A63D46] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white flex-shrink-0">
-                              Unread
-                            </span>
-                          ) : (
-                            <span className="rounded-full border border-[#2C2D31] bg-[#141416] px-2 py-0.5 text-[10px] font-medium text-[#6C6F75] flex-shrink-0">
-                              Read
-                            </span>
-                          )}
-                        </div>
-                        <p className={`mt-1 text-xs leading-relaxed ${!notif.isRead ? 'text-[#E1E2E5]' : 'text-[#8A8D93]'}`}>
-                          {notif.message}
-                        </p>
-                        <div className="mt-2 flex items-center space-x-2 text-[11px] text-[#8A8D93]/80">
-                          <Clock className="h-3 w-3" />
-                          <span>{new Date(notif.createdAt).toLocaleString()}</span>
-                        </div>
-
-                        {/* Interactive Companion Triggers */}
-                        {(notif.type === 'proof_approved' || notif.title?.toLowerCase().includes('approved')) && (
-                          <div className="mt-2.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                celebrateApproval(notif.metadata?.habitName || 'Your Habit', 10);
-                              }}
-                              className="inline-flex items-center space-x-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] px-3 py-1.5 text-[11px] font-bold text-white transition cursor-pointer"
-                            >
-                              <Sparkles className="h-3 w-3" />
-                              <span>View Habit Celebration</span>
-                            </button>
-                          </div>
-                        )}
-
-                        {(notif.type === 'proof_rejected' || notif.title?.toLowerCase().includes('rejected')) && (
-                          <div className="mt-2.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                showProofRejected(
-                                  notif.metadata?.habitName || 'Your Habit',
-                                  notif.metadata?.rejectionReason
-                                );
-                              }}
-                              className="inline-flex items-center space-x-1.5 rounded-xl border border-[#A63D46]/40 bg-[#A63D46]/15 hover:bg-[#A63D46]/25 px-3 py-1.5 text-[11px] font-bold text-white transition cursor-pointer"
-                            >
-                              <Sparkles className="h-3 w-3 text-[#A63D46]" />
-                              <span>View Feedback</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center space-x-1 flex-shrink-0">
-                      {!notif.isRead && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleMarkAsRead(notif._id);
-                          }}
-                          className="rounded-lg p-1.5 text-[#8A8D93] hover:bg-[#222226] hover:text-white transition cursor-pointer"
-                          title="Mark read"
-                        >
-                          <CheckCheck className="h-4 w-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDelete(notif._id);
-                        }}
-                        className="rounded-lg p-1.5 text-[#8A8D93] hover:bg-[#2B1918] hover:text-[#A63D46] transition cursor-pointer"
-                        title="Delete"
+                    return (
+                      <div
+                        key={notif._id}
+                        data-notification-read={notif.isRead ? 'true' : 'false'}
+                        onClick={() => handleRowClick(notif)}
+                        className={`flex items-start justify-between gap-3 rounded-2xl border p-3.5 sm:p-4 transition-all cursor-pointer shadow-[0_2px_8px_-4px_rgba(38,55,70,0.06)] ${
+                          !notif.isRead
+                            ? 'border-[#174F4B]/35 bg-[#FAF7F0] hover:bg-[#DCE7DF]/45'
+                            : 'border-[#E3DDD0] bg-[#FAF7F0] hover:bg-[#FAF7F0]/80'
+                        }`}
                       >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                        <div className="flex items-start space-x-3 min-w-0 flex-1">
+                          <div className="relative flex-shrink-0">
+                            {showSenderAvatar ? (
+                              <div className="h-11 w-11 rounded-full overflow-hidden border border-[#E3DDD0] bg-[#DCE7DF]">
+                                <img
+                                  src={getMediaUrl(senderAvatar) || getDefaultAvatar(senderName)}
+                                  alt={senderName || 'User'}
+                                  className="h-full w-full object-cover"
+                                  onError={(e) => {
+                                    (e.currentTarget as HTMLImageElement).src = getDefaultAvatar(senderName);
+                                  }}
+                                />
+                              </div>
+                            ) : (
+                              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#DCE7DF]/80 border border-[#C8D7CD]">
+                                {getNotificationIcon(notif.type)}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <h4 className="text-sm font-extrabold text-[#263746] truncate">
+                                {notif.title}
+                              </h4>
+                              {!notif.isRead && (
+                                <span
+                                  aria-label="Unread notification"
+                                  className="h-2.5 w-2.5 rounded-full bg-[#174F4B] flex-shrink-0"
+                                />
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs font-medium text-[#48565C] leading-relaxed">
+                              {notif.message}
+                            </p>
+                            <div className="mt-1.5 flex items-center space-x-1.5 text-[11px] font-medium text-[#48565C]">
+                              <Clock className="h-3 w-3" />
+                              <span>
+                                {new Date(notif.createdAt).toLocaleTimeString([], {
+                                  hour: 'numeric',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+
+                            {isFriendReq && !reqOutcome && (
+                              <div className="mt-2.5 flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={handlingReqId === notif._id}
+                                  onClick={(e) => handleFriendRequestAction(e, notif, 'accept')}
+                                  aria-label="Accept friend request"
+                                  className="h-8 px-3 rounded-full bg-[#174F4B] hover:bg-[#1F635D] text-[#FAF7F0] text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Accept</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={handlingReqId === notif._id}
+                                  onClick={(e) => handleFriendRequestAction(e, notif, 'reject')}
+                                  aria-label="Decline friend request"
+                                  className="h-8 px-3 rounded-full border border-[#E3DDD0] bg-[#F5F0E6] hover:border-[#174F4B] text-[#263746] text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                  <span>Decline</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {reqOutcome && (
+                              <p className="mt-2 text-xs font-bold text-[#174F4B]">
+                                {reqOutcome === 'accepted' ? 'Friend request accepted' : 'Friend request declined'}
+                              </p>
+                            )}
+
+                            {(notif.type === 'proof_approved' || notif.title?.toLowerCase().includes('approved')) && (
+                              <div className="mt-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    celebrateApproval(notif.metadata?.habitName || 'Your Habit', 10);
+                                  }}
+                                  className="inline-flex items-center space-x-1.5 rounded-full bg-[#174F4B] hover:bg-[#1F635D] px-3 py-1 text-[11px] font-bold text-white transition cursor-pointer"
+                                >
+                                  <Sparkles className="h-3 w-3" />
+                                  <span>View Habit Celebration</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {(notif.type === 'proof_rejected' || notif.title?.toLowerCase().includes('rejected')) && (
+                              <div className="mt-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    showProofRejected(
+                                      notif.metadata?.habitName || 'Your Habit',
+                                      notif.metadata?.rejectionReason
+                                    );
+                                  }}
+                                  className="inline-flex items-center space-x-1.5 rounded-full border border-[#174F4B]/30 bg-[#DCE7DF]/60 hover:bg-[#DCE7DF] px-3 py-1 text-[11px] font-bold text-[#174F4B] transition cursor-pointer"
+                                >
+                                  <Sparkles className="h-3 w-3 text-[#174F4B]" />
+                                  <span>View Feedback</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center space-x-1 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDelete(notif._id);
+                            }}
+                            className="p-2 rounded-full text-[#48565C] hover:text-[#174F4B] hover:bg-[#DCE7DF]/60 transition cursor-pointer"
+                            title="Delete"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           ) : (
-            <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-12 text-center text-[#8A8D93]">
-              <Bell className="mx-auto h-12 w-12 opacity-30 text-[#A63D46]" />
-              <h3 className="mt-4 text-base font-bold font-serif text-white">No habit reminders yet</h3>
+            <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-12 text-center text-[#48565C]">
+              <Bell className="mx-auto h-12 w-12 opacity-30 text-[#174F4B]" />
+              <h3 className="mt-4 text-base font-bold font-serif text-[#263746]">No habit reminders yet</h3>
               <p className="mt-1 text-xs">
                 Your habit reminders, proof windows, and habit alarms will appear here.
               </p>

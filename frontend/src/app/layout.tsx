@@ -1,3 +1,11 @@
+import type { ReactNode } from 'react';
+import '@fontsource/plus-jakarta-sans/400.css';
+import '@fontsource/plus-jakarta-sans/500.css';
+import '@fontsource/plus-jakarta-sans/600.css';
+import '@fontsource/plus-jakarta-sans/700.css';
+import '@fontsource/plus-jakarta-sans/800.css';
+import '@fontsource/playfair-display/600.css';
+import '@fontsource/playfair-display/700.css';
 import './globals.css';
 import { AuthProvider } from '../context/AuthContext';
 import { CallProvider } from '../context/CallContext';
@@ -5,6 +13,7 @@ import { ThemeProvider } from '../context/ThemeContext';
 import { CompanionProvider } from '../context/CompanionContext';
 import { NotificationPermissionPrompt } from '../components/NotificationPermissionPrompt';
 import { UpdateModal } from '../components/UpdateModal';
+import { WebUpdateNotification } from '../components/WebUpdateNotification';
 import { MobileBottomNav } from '../components/MobileBottomNav';
 import { PwaRegister } from '../components/PwaRegister';
 import { AlarmManager } from '../components/AlarmManager';
@@ -24,56 +33,41 @@ export const metadata: Metadata = {
       { url: '/icon.svg', type: 'image/svg+xml' },
     ],
     shortcut: '/favicon.ico',
-    apple: [
-      { url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
-    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
     title: 'GoReflexa',
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0B0B0C',
+  themeColor: '#F5F0E6',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
   viewportFit: 'cover',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark" data-theme="dark" suppressHydrationWarning>
+    <html
+      lang="en"
+      data-theme="light"
+      suppressHydrationWarning
+    >
       <head>
+        <link rel="preconnect" href="https://api.goreflexa.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://api.goreflexa.com" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="GoReflexa" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="format-detection" content="telephone=no" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              try {
-                var theme = localStorage.getItem('goreflexa-theme');
-                var isDark = theme ? (theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) : true;
-                if (isDark) {
-                  document.documentElement.classList.add('dark');
-                  document.documentElement.setAttribute('data-theme', 'dark');
-                  document.documentElement.style.colorScheme = 'dark';
-                } else {
-                  document.documentElement.classList.remove('dark');
-                  document.documentElement.setAttribute('data-theme', 'light');
-                  document.documentElement.style.colorScheme = 'light';
-                }
-              } catch (e) {}
-            `,
-          }}
-        />
       </head>
-      <body className="bg-[#0B0B0C] text-[#FFFFFF] antialiased min-h-screen selection:bg-[#A63D46] selection:text-white transition-colors duration-150">
+      <body className="font-sans bg-[#F5F0E6] text-[#263746] min-h-screen selection:bg-[#174F4B] selection:text-[#FAF7F0] transition-colors duration-150">
         <ThemeProvider>
           <AuthProvider>
             <CompanionProvider>
@@ -82,6 +76,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <AlarmManager />
                 <NotificationPermissionPrompt />
                 <UpdateModal />
+                <WebUpdateNotification />
                 <MobileBottomNav />
                 <PwaRegister />
               </CallProvider>

@@ -220,7 +220,7 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
         image: caller.avatar || undefined,
         tag: `call-${callLog._id}`,
         requireInteraction: true,
-        channelId: callType === 'video' ? 'goreflexa_video_calls_v2' : 'goreflexa_voice_calls_v2',
+        channelId: callType === 'video' ? 'goreflexa_video_calls_v3' : 'goreflexa_voice_calls_v3',
         sound: receiverRingtoneId,
         actions: [
           { action: 'answer', title: 'Answer' },
@@ -246,6 +246,7 @@ export const initiateCall = async (req: AuthenticatedRequest, res: Response): Pr
 
     sendSuccess(res, 'Call initiated', {
       callId: callLog._id.toString(),
+      status: 'ringing',
       isBusy: false,
       isReceiverOnline: dispatched,
     });
@@ -916,11 +917,13 @@ export const getCallHistory = async (req: AuthenticatedRequest, res: Response): 
 
     const [calls, total] = await Promise.all([
       CallLog.find(query)
+        .select('caller receiver callType status duration startedAt endedAt createdAt')
         .populate('caller', 'name username avatar')
         .populate('receiver', 'name username avatar')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
-        .limit(limit),
+        .limit(limit)
+        .lean(),
       CallLog.countDocuments(query),
     ]);
 

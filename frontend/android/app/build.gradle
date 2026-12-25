@@ -1,5 +1,33 @@
 apply plugin: 'com.android.application'
 
+def releaseSigningProps = new Properties()
+def externalPropsFile = new File(System.getProperty('user.home'), '.goreflexa-signing/keystore.properties')
+if (externalPropsFile.exists()) {
+    externalPropsFile.withInputStream { stream -> releaseSigningProps.load(stream) }
+}
+
+def envOrProp = { String envName, String propName ->
+    def envVal = System.getenv(envName)
+    if (envVal != null && !envVal.trim().isEmpty()) {
+        return envVal.trim()
+    }
+    def propVal = releaseSigningProps.getProperty(propName)
+    return propVal != null ? propVal.trim() : null
+}
+
+def releaseStorePath = envOrProp('GOREFLEXA_KEYSTORE_FILE', 'storeFile')
+def releaseStorePassword = envOrProp('GOREFLEXA_KEYSTORE_PASSWORD', 'storePassword')
+def releaseKeyAlias = envOrProp('GOREFLEXA_KEY_ALIAS', 'keyAlias')
+def releaseKeyPassword = envOrProp('GOREFLEXA_KEY_PASSWORD', 'keyPassword')
+def releaseStoreFile = releaseStorePath ? file(releaseStorePath) : null
+def hasReleaseSigning = Boolean.valueOf(
+    releaseStoreFile != null &&
+    releaseStoreFile.exists() &&
+    releaseStorePassword &&
+    releaseKeyAlias &&
+    releaseKeyPassword
+)
+
 android {
     namespace "com.goreflexa.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -8,9 +36,22 @@ android {
         applicationId "com.goreflexa.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 104
-        versionName "1.0.4"
+        versionCode 106
+        versionName "1.0.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile releaseStoreFile
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                v1SigningEnabled true
+                v2SigningEnabled true
+            }
+        }
     }
 
     compileOptions {
@@ -19,7 +60,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -32,6 +80,7 @@ dependencies {
     implementation "androidx.activity:activity:$androidxActivityVersion"
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
     implementation "com.android.billingclient:billing:7.1.1"
+    implementation "com.razorpay:checkout:1.6.41"
     implementation project(':capacitor-android')
 }
 

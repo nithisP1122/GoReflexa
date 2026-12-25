@@ -34,6 +34,8 @@ import lifestyleRoutes from './routes/lifestyleRoutes';
 import communityRoutes from './routes/communityRoutes';
 import goalCoachRoutes from './routes/goalCoachRoutes';
 import alarmRoutes from './routes/alarmRoutes';
+import contactRoutes from './routes/contactRoutes';
+import activityRoutes from './routes/activityRoutes';
 import { seedDatabase } from './utils/seed';
 import { startScheduler } from './utils/scheduler';
 import { ensureAllUsersHaveDisplayId } from './utils/idGenerator';
@@ -41,6 +43,15 @@ import { ensureAllUsersHaveDisplayId } from './utils/idGenerator';
 const app = express();
 app.disable('x-powered-by');
 const PORT = process.env.PORT || 5000;
+
+// Baseline HTTP security headers across all API responses
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), payment=()');
+  next();
+});
 
 // Lightweight zero-dependency gzip response compression for JSON/text payloads >= 1KB
 // Automatically skips SSE streams (/api/realtime) and already-compressed responses.
@@ -82,6 +93,7 @@ const allowedOrigins = [
   'https://app.goreflexa.com',
   'https://admin.goreflexa.com',
   'https://goreflexa.com',
+  'https://www.goreflexa.com',
   'capacitor://localhost',
   'http://localhost',
   'http://localhost:3000',
@@ -167,6 +179,33 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Lightweight NoSQL operator injection sanitizer (strips keys starting with '$' or containing '.')
+const sanitizeNoSqlObject = (value: any): any => {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeNoSqlObject(item));
+  }
+  const clean: Record<string, any> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k.startsWith('$') || k.includes('.')) continue;
+    clean[k] = sanitizeNoSqlObject(v);
+  }
+  return clean;
+};
+
+app.use((req, _res, next) => {
+  // Preserve webhook payload structure verbatim (already authenticated by HMAC-SHA256)
+  if (!req.path.startsWith('/api/payment/webhook')) {
+    if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      req.body = sanitizeNoSqlObject(req.body);
+    }
+    if (req.query && typeof req.query === 'object') {
+      req.query = sanitizeNoSqlObject(req.query);
+    }
+  }
+  next();
+});
+
 // Legacy /uploads serving: serve local file if exists (dev); otherwise provide brand SVG fallback for profiles/covers
 const uploadsDir = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
@@ -248,6 +287,8 @@ app.use('/api/lifestyle', lifestyleRoutes);
 app.use('/api/communities', communityRoutes);
 app.use('/api/goals', goalCoachRoutes);
 app.use('/api/alarms', alarmRoutes);
+app.use('/api/contact', contactRoutes);
+app.use('/api/activity', activityRoutes);
 
 // 404 Route Handler
 app.use('*', (req: Request, res: Response) => {
@@ -275,11 +316,11 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL && require.main === m
     console.log(`🌐 Allowed Clients: ${allowedOrigins.join(', ')}`);
     if (mailerSummary.configured) {
       console.log(
-        `📧 [Mailer] SMTP configured: ${mailerSummary.host}:${mailerSummary.port} (secure=${mailerSummary.secure}, user=${mailerSummary.maskedUser})`
+        `📧 [Mailer] Primary=${mailerSummary.primary.provider} (${mailerSummary.primary.configured ? mailerSummary.primary.from : 'not configured'}) | Backup=smtp (${mailerSummary.backup.configured ? `${mailerSummary.backup.host}:${mailerSummary.backup.port}` : 'not configured'})`
       );
     } else {
       console.warn(
-        `⚠️  [Mailer] SMTP NOT configured (missing=[${mailerSummary.missingFields.join(', ')}], placeholder=[${mailerSummary.placeholderFields.join(', ')}]). Registration & Password-Reset OTP emails will fail until valid SMTP credentials are set in backend/.env.\n`
+        `⚠️  [Mailer] Email service NOT configured (set RESEND_API_KEY + EMAIL_FROM, and backup SMTP credentials missing=[${mailerSummary.backup.missingFields.join(', ')}]). Registration & Password-Reset OTP emails will fail.\n`
       );
     }
   });

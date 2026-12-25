@@ -78,14 +78,14 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
     return (
       <div
         data-testid="android-alarm-readiness-ok"
-        className="rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-3.5 flex items-center gap-3"
+        className="rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-3.5 flex items-center gap-3"
       >
-        <ShieldCheck className="h-5 w-5 text-[#A63D46] shrink-0" />
+        <ShieldCheck className="h-5 w-5 text-[#174F4B] shrink-0" />
         <div className="min-w-0">
-          <p className="text-xs font-bold text-white">
+          <p className="text-xs font-bold text-[#263746]">
             Device Ready for Background Alarms &amp; Notifications
           </p>
-          <p className="text-[11px] text-[#8A8D93] mt-0.5">
+          <p className="text-[11px] text-[#48565C] mt-0.5">
             Notifications, exact habit alarms, lock-screen alerts, and unrestricted battery are enabled on this device.
           </p>
         </div>
@@ -116,15 +116,15 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
   return (
     <div
       data-testid="alarm-android-readiness-banner"
-      className="rounded-2xl border border-[#A63D46]/45 bg-[#0B0B0C] p-4 space-y-3"
+      className="rounded-2xl border border-[#174F4B]/45 bg-[#F5F0E6] p-4 space-y-3"
     >
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="h-4 w-4 text-[#A63D46] shrink-0 mt-0.5" />
+        <AlertTriangle className="h-4 w-4 text-[#174F4B] shrink-0 mt-0.5" />
         <div className="min-w-0">
-          <p className="text-xs sm:text-sm font-bold text-white">
+          <p className="text-xs sm:text-sm font-bold text-[#263746]">
             Android Alarm &amp; Notification Readiness
           </p>
-          <p className="text-[11px] text-[#8A8D93] mt-0.5 leading-relaxed">
+          <p className="text-[11px] text-[#48565C] mt-0.5 leading-relaxed">
             Some Android permissions are currently restricted. Enable the settings below so habit alarms and incoming alerts ring on time when your screen is locked or the app is closed.
           </p>
         </div>
@@ -132,16 +132,16 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
 
       <div className="space-y-2">
         {/* 1. Notification Permission */}
-        <div className="rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2.5 flex items-center justify-between gap-3">
+        <div className="rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {needsNotifications ? (
-              <Bell className="h-4 w-4 text-[#A63D46] shrink-0" />
+              <Bell className="h-4 w-4 text-[#174F4B] shrink-0" />
             ) : (
               <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
             )}
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white">Notifications</p>
-              <p className="text-[11px] text-[#8A8D93] truncate">
+              <p className="text-xs font-semibold text-[#263746]">Notifications</p>
+              <p className="text-[11px] text-[#48565C] truncate">
                 {needsNotifications
                   ? 'Required for messages, calls, friend requests, and habit alarms'
                   : 'Allowed'}
@@ -153,7 +153,7 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
               type="button"
               disabled={requestingNotif}
               onClick={canRequestNotif ? handleRequestNotifications : openDeviceNotificationSettings}
-              className="px-3 py-1.5 rounded-lg bg-[#A63D46] hover:bg-[#B64B54] text-white text-[11px] font-bold transition cursor-pointer shrink-0 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-[#174F4B] hover:bg-[#1F635D] text-white text-[11px] font-bold transition cursor-pointer shrink-0 disabled:opacity-50"
             >
               {canRequestNotif ? (requestingNotif ? 'Requesting...' : 'Allow') : 'Open Settings'}
             </button>
@@ -161,16 +161,16 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
         </div>
 
         {/* 2. Exact Alarm Permission */}
-        <div className="rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2.5 flex items-center justify-between gap-3">
+        <div className="rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {needsExactAlarms ? (
-              <Clock className="h-4 w-4 text-[#A63D46] shrink-0" />
+              <Clock className="h-4 w-4 text-[#174F4B] shrink-0" />
             ) : (
               <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
             )}
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white">Exact Habit Alarms</p>
-              <p className="text-[11px] text-[#8A8D93] truncate">
+              <p className="text-xs font-semibold text-[#263746]">Exact Habit Alarms</p>
+              <p className="text-[11px] text-[#48565C] truncate">
                 {needsExactAlarms
                   ? 'Without this, Android may delay alarms while the screen is off'
                   : 'Allowed'}
@@ -181,7 +181,7 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
             <button
               type="button"
               onClick={() => openExactAlarmSettings()}
-              className="px-3 py-1.5 rounded-lg border border-[#A63D46]/50 bg-[#1A1A1D] hover:bg-[#A63D46] text-white text-[11px] font-bold transition cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-lg border border-[#174F4B]/50 bg-[#DCE7DF]/55 hover:bg-[#174F4B] text-white text-[11px] font-bold transition cursor-pointer shrink-0"
             >
               Allow Exact Alarms
             </button>
@@ -190,16 +190,16 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
 
         {/* 3. Full-Screen Lock-Screen Alerts (Android 14+) */}
         {(readiness.sdkInt ?? 0) >= 34 && (
-          <div className="rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2.5 flex items-center justify-between gap-3">
+          <div className="rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               {needsFullScreen ? (
-                <Smartphone className="h-4 w-4 text-[#A63D46] shrink-0" />
+                <Smartphone className="h-4 w-4 text-[#174F4B] shrink-0" />
               ) : (
                 <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
               )}
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-white">Lock-Screen Full-Screen Alerts</p>
-                <p className="text-[11px] text-[#8A8D93] truncate">
+                <p className="text-xs font-semibold text-[#263746]">Lock-Screen Full-Screen Alerts</p>
+                <p className="text-[11px] text-[#48565C] truncate">
                   {needsFullScreen
                     ? 'Lets ringing habit alarms and calls appear over your lock screen'
                     : 'Allowed'}
@@ -210,7 +210,7 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
               <button
                 type="button"
                 onClick={() => openFullScreenIntentSettings()}
-                className="px-3 py-1.5 rounded-lg border border-[#A63D46]/50 bg-[#1A1A1D] hover:bg-[#A63D46] text-white text-[11px] font-bold transition cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg border border-[#174F4B]/50 bg-[#DCE7DF]/55 hover:bg-[#174F4B] text-white text-[11px] font-bold transition cursor-pointer shrink-0"
               >
                 Allow
               </button>
@@ -219,16 +219,16 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
         )}
 
         {/* 4. Unrestricted Battery */}
-        <div className="rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2.5 flex items-center justify-between gap-3">
+        <div className="rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {needsBattery ? (
-              <BatteryCharging className="h-4 w-4 text-[#A63D46] shrink-0" />
+              <BatteryCharging className="h-4 w-4 text-[#174F4B] shrink-0" />
             ) : (
               <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
             )}
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white">Unrestricted Background Battery</p>
-              <p className="text-[11px] text-[#8A8D93] truncate">
+              <p className="text-xs font-semibold text-[#263746]">Unrestricted Background Battery</p>
+              <p className="text-[11px] text-[#48565C] truncate">
                 {needsBattery
                   ? 'Prevents Android Doze mode from silencing closed-app alarms'
                   : 'Unrestricted'}
@@ -239,7 +239,7 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
             <button
               type="button"
               onClick={() => openBatteryOptimizationSettings()}
-              className="px-3 py-1.5 rounded-lg border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] text-white text-[11px] font-semibold transition cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-lg border border-[#E3DDD0] bg-[#DCE7DF]/55 hover:border-[#174F4B] text-[#263746] text-[11px] font-semibold transition cursor-pointer shrink-0"
             >
               Unrestricted
             </button>
@@ -249,8 +249,8 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
 
       {/* Manufacturer-specific background guidance (especially Motorola / Moto G06 Power) */}
       {(needsBattery || needsExactAlarms) && (
-        <div className="rounded-xl border border-[#2C2D31] bg-[#141416]/70 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <p className="text-[11px] text-[#8A8D93] leading-relaxed">
+        <div className="rounded-xl border border-[#E3DDD0] bg-[#FAF7F0]/70 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <p className="text-[11px] text-[#48565C] leading-relaxed">
             {isMotorola
               ? 'Motorola tip: Open App Info → App battery usage → Allow background usage → Unrestricted so alarms stay active after swiping the app away.'
               : 'Android tip: If alarms are delayed in battery saver mode, open App Info → App battery usage and select Unrestricted.'}
@@ -258,7 +258,7 @@ export const AndroidAlarmReadinessCard: React.FC<AndroidAlarmReadinessCardProps>
           <button
             type="button"
             onClick={() => openAppDetailsSettings()}
-            className="text-[11px] font-semibold text-[#E5A3A9] hover:text-white underline underline-offset-2 shrink-0 self-start sm:self-center cursor-pointer"
+            className="text-[11px] font-semibold text-[#174F4B] hover:text-[#263746] underline underline-offset-2 shrink-0 self-start sm:self-center cursor-pointer"
           >
             Open App Info
           </button>

@@ -5,6 +5,7 @@ import { upload } from '../config/multer';
 import {
   createStory,
   getActiveStories,
+  getMyStories,
   viewStory,
   getStoryViewers,
   reactToStory,
@@ -17,6 +18,7 @@ const router = Router();
 router.use(authenticate, requireSubscription);
 
 router.get('/active', getActiveStories);
+router.get('/mine', getMyStories);
 router.post('/', upload.single('media'), createStory);
 router.post('/:id/view', viewStory);
 router.get('/:id/viewers', getStoryViewers);

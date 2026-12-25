@@ -158,32 +158,32 @@ function CompanionVerifyContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white p-6 sm:p-10 font-sans">
+    <div className="min-h-screen bg-[#F5F0E6] text-[#263746] p-6 sm:p-10 font-sans">
       <div className="max-w-6xl mx-auto space-y-10">
         {/* Header */}
-        <header className="border-b border-[#2C2D31] pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <header className="border-b border-[#E3DDD0] pb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="text-xs uppercase tracking-widest text-[#A63D46] font-bold">
+            <span className="text-xs uppercase tracking-widest text-[#174F4B] font-bold">
               GoReflexa Verification Suite
             </span>
-            <h1 className="text-3xl font-serif font-extrabold text-[#A63D46]">
+            <h1 className="text-3xl font-serif font-extrabold text-[#174F4B]">
               Chibi 3D Avatar Companion Real-Browser Verification
             </h1>
-            <p className="text-sm text-[#8A8D93] mt-1">
+            <p className="text-sm text-[#48565C] mt-1">
               Visual verification of original Rosie & Leo sticker assets, full-body display, CSS
               physics animations, and state transitions.
             </p>
           </div>
 
           {/* Character Switcher */}
-          <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#2C2D31] shadow-xs">
+          <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#E3DDD0] shadow-xs">
             <button
               id="switch-girl"
               onClick={() => setCharacter('girl')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                 character === 'girl'
-                  ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow shadow-xs'
-                  : 'text-[#8A8D93] hover:text-white'
+                  ? 'bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow shadow-xs'
+                  : 'text-[#48565C] hover:text-[#174F4B]'
               }`}
             >
               👧 Rosie (Girl)
@@ -193,8 +193,8 @@ function CompanionVerifyContent() {
               onClick={() => setCharacter('boy')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                 character === 'boy'
-                  ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow shadow-xs'
-                  : 'text-[#8A8D93] hover:text-white'
+                  ? 'bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow shadow-xs'
+                  : 'text-[#48565C] hover:text-[#174F4B]'
               }`}
             >
               👦 Leo (Boy)
@@ -206,7 +206,7 @@ function CompanionVerifyContent() {
         {view === 'reminder' && (
           <section id="featured-reminder" className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold font-serif text-[#A63D46]">
+              <h2 className="text-xl font-bold font-serif text-[#174F4B]">
                 Featured: 6 PM Proof Please Reminder Card & Signboard Pose
               </h2>
               <span className="text-xs font-bold text-[#D4AF37] bg-[#FAF3E0] px-3 py-1 rounded-full border border-[#D4AF37]/30">
@@ -214,7 +214,7 @@ function CompanionVerifyContent() {
               </span>
             </div>
 
-            <div className="relative overflow-hidden rounded-3xl border-2 border-[#A63D46] bg-gradient-to-r from-[#F8FAFD] via-[#F7FAFE] to-[#F8FAFD] p-6 sm:p-8 shadow-lg">
+            <div className="relative overflow-hidden rounded-3xl border-2 border-[#174F4B] bg-gradient-to-r from-[#F8FAFD] via-[#F7FAFE] to-[#F8FAFD] p-6 sm:p-8 shadow-lg">
               <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
                 <div className="flex flex-col items-center flex-shrink-0">
                   <CharacterAnimation
@@ -224,10 +224,10 @@ function CompanionVerifyContent() {
                     showParticles={true}
                   />
                   <div className="mt-2 text-center">
-                    <span className="text-sm font-serif font-extrabold text-[#A63D46] block">
+                    <span className="text-sm font-serif font-extrabold text-[#174F4B] block">
                       {companion.name}
                     </span>
-                    <span className="text-xs text-[#8A8D93] font-medium flex items-center justify-center gap-1">
+                    <span className="text-xs text-[#48565C] font-medium flex items-center justify-center gap-1">
                       <Sparkles className="h-3 w-3 text-[#D4AF37]" />
                       Proof Upload Open
                     </span>
@@ -247,12 +247,12 @@ function CompanionVerifyContent() {
                     variant="unlocked"
                   />
 
-                  <div className="p-4 bg-white/80 rounded-2xl border border-[#2C2D31] text-xs text-white space-y-1">
-                    <div className="font-bold text-[#A63D46] flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#A63D46]" />
+                  <div className="p-4 bg-white/80 rounded-2xl border border-[#E3DDD0] text-xs text-[#263746] space-y-1">
+                    <div className="font-bold text-[#174F4B] flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#174F4B]" />
                       Verified Signboard Text in Pose Image:
                     </div>
-                    <p className="text-[#8A8D93]">
+                    <p className="text-[#48565C]">
                       {character === 'girl'
                         ? 'Rosie holds a handwritten board: "Proof Please 💚 🥺 📸" with pastel confetti celebration dots.'
                         : 'Leo holds a wooden framed signboard: "It\'s 6 PM! ⏰ ⭐ Upload Proof 📸" with clock and star icons.'}
@@ -265,12 +265,12 @@ function CompanionVerifyContent() {
             {proofModalTriggered && (
               <div
                 id="proof-action-banner"
-                className="p-4 bg-[#141416] border border-[#A63D46] rounded-2xl text-xs font-bold text-[#A63D46] flex items-center justify-between shadow-xs"
+                className="p-4 bg-[#FAF7F0] border border-[#174F4B] rounded-2xl text-xs font-bold text-[#174F4B] flex items-center justify-between shadow-xs"
               >
                 <span>✅ Working Action Triggered: Upload Proof Modal successfully opened!</span>
                 <button
                   onClick={() => setProofModalTriggered(false)}
-                  className="text-[#8A8D93] hover:text-[#A63D46] text-xs font-bold underline"
+                  className="text-[#48565C] hover:text-[#174F4B] text-xs font-bold underline"
                 >
                   Reset
                 </button>
@@ -282,30 +282,30 @@ function CompanionVerifyContent() {
         {/* Dedicated Daily Habit Spacing Verification View */}
         {view === 'daily-habits' && (
           <section id="featured-daily-habits" className="space-y-8">
-            <div className="border-b border-[#2C2D31] pb-4">
+            <div className="border-b border-[#E3DDD0] pb-4">
               <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#141416] text-[#A63D46]">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#FAF7F0] text-[#174F4B]">
                   <Sparkles className="h-4 w-4" />
                 </span>
-                <span className="text-xs font-bold uppercase tracking-wider text-[#A63D46]">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#174F4B]">
                   Layout Spacing Verification
                 </span>
               </div>
-              <h2 className="text-2xl font-extrabold text-white mt-1 font-serif">
+              <h2 className="text-2xl font-extrabold text-[#263746] mt-1 font-serif">
                 Daily Habit Card Spacing vs Weekly/Monthly Preservation
               </h2>
-              <p className="text-xs text-[#8A8D93] mt-0.5">
+              <p className="text-xs text-[#48565C] mt-0.5">
                 Demonstrating compact, evenly-spaced 4-column responsive grid for Daily habits with 1, 2, and 3 habits, while strictly preserving 3-column layout for Weekly and Monthly habits.
               </p>
             </div>
 
             {/* Test Case A: Single Daily Habit */}
-            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#2C2D31] shadow-xs">
+            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#E3DDD0] shadow-xs">
               <div className="flex items-center justify-between border-b border-[#EDF4FE] pb-2">
-                <h3 className="text-sm font-extrabold text-[#A63D46]">
+                <h3 className="text-sm font-extrabold text-[#174F4B]">
                   Case 1: Single Daily Habit (Compact ~290px Card Alignment – No Horizontal Stretching)
                 </h3>
-                <span className="text-[11px] font-bold text-[#A63D46] bg-[#141416] px-2.5 py-0.5 rounded-full">
+                <span className="text-[11px] font-bold text-[#174F4B] bg-[#FAF7F0] px-2.5 py-0.5 rounded-full">
                   1 Habit • Grid Col 1
                 </span>
               </div>
@@ -320,12 +320,12 @@ function CompanionVerifyContent() {
             </div>
 
             {/* Test Case B: Two Daily Habits */}
-            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#2C2D31] shadow-xs">
+            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#E3DDD0] shadow-xs">
               <div className="flex items-center justify-between border-b border-[#EDF4FE] pb-2">
-                <h3 className="text-sm font-extrabold text-[#A63D46]">
+                <h3 className="text-sm font-extrabold text-[#174F4B]">
                   Case 2: Two Daily Habits (Evenly Spaced 2 Columns – Compact 16px Gap)
                 </h3>
-                <span className="text-[11px] font-bold text-[#A63D46] bg-[#141416] px-2.5 py-0.5 rounded-full">
+                <span className="text-[11px] font-bold text-[#174F4B] bg-[#FAF7F0] px-2.5 py-0.5 rounded-full">
                   2 Habits • Balanced Side-by-Side
                 </span>
               </div>
@@ -343,12 +343,12 @@ function CompanionVerifyContent() {
             </div>
 
             {/* Test Case C: Three Daily Habits */}
-            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#2C2D31] shadow-xs">
+            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#E3DDD0] shadow-xs">
               <div className="flex items-center justify-between border-b border-[#EDF4FE] pb-2">
-                <h3 className="text-sm font-extrabold text-[#A63D46]">
+                <h3 className="text-sm font-extrabold text-[#174F4B]">
                   Case 3: Three Daily Habits (Balanced 3 Columns – Natural Grid Wrap)
                 </h3>
-                <span className="text-[11px] font-bold text-[#A63D46] bg-[#141416] px-2.5 py-0.5 rounded-full">
+                <span className="text-[11px] font-bold text-[#174F4B] bg-[#FAF7F0] px-2.5 py-0.5 rounded-full">
                   3 Habits • Compact Grid
                 </span>
               </div>
@@ -366,12 +366,12 @@ function CompanionVerifyContent() {
             </div>
 
             {/* Test Case D: Strictly Preserved Weekly & Monthly Habits */}
-            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#2C2D31] shadow-xs">
+            <div className="space-y-3 bg-white p-6 rounded-3xl border border-[#E3DDD0] shadow-xs">
               <div className="flex items-center justify-between border-b border-[#EDF4FE] pb-2">
-                <h3 className="text-sm font-extrabold text-[#A63D46]">
+                <h3 className="text-sm font-extrabold text-[#174F4B]">
                   Preserved: Weekly &amp; Monthly Focus Habits (Original 3-Column Layout, 7-Day Strip &amp; Date Badge Unchanged)
                 </h3>
-                <span className="text-[11px] font-bold text-[#A63D46] bg-[#141416] px-2.5 py-0.5 rounded-full">
+                <span className="text-[11px] font-bold text-[#174F4B] bg-[#FAF7F0] px-2.5 py-0.5 rounded-full">
                   Weekly &amp; Monthly Unaltered
                 </span>
               </div>
@@ -395,15 +395,15 @@ function CompanionVerifyContent() {
 
         {/* Dedicated Friends Page Verification View */}
         {view === 'friends' && (
-          <section id="featured-friends" className="space-y-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#2C2D31] shadow-xs">
-            <div className="border-b border-[#2C2D31] pb-4">
-              <span className="text-xs uppercase tracking-widest text-[#A63D46] font-bold">
+          <section id="featured-friends" className="space-y-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#E3DDD0] shadow-xs">
+            <div className="border-b border-[#E3DDD0] pb-4">
+              <span className="text-xs uppercase tracking-widest text-[#174F4B] font-bold">
                 Social &amp; Connections
               </span>
-              <h2 className="text-2xl font-serif font-extrabold text-[#A63D46] mt-1">
+              <h2 className="text-2xl font-serif font-extrabold text-[#174F4B] mt-1">
                 Friends
               </h2>
-              <p className="text-xs text-[#8A8D93] mt-0.5">
+              <p className="text-xs text-[#48565C] mt-0.5">
                 Dynamic Squad counts (incoming requests) and Squadmates counts (accepted friendships) with friend cards.
               </p>
             </div>
@@ -416,90 +416,90 @@ function CompanionVerifyContent() {
                     <Users className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider">Squad</h3>
-                    <p className="text-[11px] text-[#8A8D93]">Incoming pending friend requests</p>
+                    <h3 className="text-xs font-bold text-[#48565C] uppercase tracking-wider">Squad</h3>
+                    <p className="text-[11px] text-[#48565C]">Incoming pending friend requests</p>
                   </div>
                 </div>
                 <span className="text-2xl font-black text-[#D9822B]">2</span>
               </div>
 
-              <div className="rounded-2xl border border-[#DCE7F7] bg-[#141416]/50 p-4 flex items-center justify-between shadow-xs">
+              <div className="rounded-2xl border border-[#DCE7F7] bg-[#FAF7F0]/50 p-4 flex items-center justify-between shadow-xs">
                 <div className="flex items-center space-x-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#A63D46] text-[#A63D46]">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#174F4B] text-[#174F4B]">
                     <UserCheck className="h-5 w-5" />
                   </div>
                   <div>
-                    <h3 className="text-xs font-bold text-[#A63D46] uppercase tracking-wider">Squadmates</h3>
+                    <h3 className="text-xs font-bold text-[#174F4B] uppercase tracking-wider">Squadmates</h3>
                     <p className="text-[11px] text-[#475569]">Accepted friendships</p>
                   </div>
                 </div>
-                <span className="text-2xl font-black text-[#A63D46]">5</span>
+                <span className="text-2xl font-black text-[#174F4B]">5</span>
               </div>
             </div>
 
             {/* Search by 8-Digit Numeric ID */}
-            <div className="flex items-center gap-2 rounded-2xl border border-[#2C2D31] p-2 bg-[#0B0B0C]">
-              <Search className="h-4 w-4 text-[#8A8D93] ml-2" />
+            <div className="flex items-center gap-2 rounded-2xl border border-[#E3DDD0] p-2 bg-[#F5F0E6]">
+              <Search className="h-4 w-4 text-[#48565C] ml-2" />
               <input
                 type="text"
                 readOnly
                 value="48920173"
-                className="bg-transparent text-xs text-white font-mono font-bold w-full focus:outline-none"
+                className="bg-transparent text-xs text-[#263746] font-mono font-bold w-full focus:outline-none"
               />
-              <span className="text-[10px] bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow px-3 py-1.5 rounded-xl font-bold">
+              <span className="text-[10px] bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow px-3 py-1.5 rounded-xl font-bold">
                 8-Digit ID Lookup
               </span>
             </div>
 
             {/* Friend Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="flex items-center justify-between p-4 rounded-2xl border border-[#2C2D31] bg-white shadow-xs">
+              <div className="flex items-center justify-between p-4 rounded-2xl border border-[#E3DDD0] bg-white shadow-xs">
                 <div className="flex items-center space-x-3">
-                  <div className="h-12 w-12 rounded-full bg-[#141416] border-2 border-[#A63D46] flex items-center justify-center font-bold text-[#A63D46] text-sm">
+                  <div className="h-12 w-12 rounded-full bg-[#FAF7F0] border-2 border-[#174F4B] flex items-center justify-center font-bold text-[#174F4B] text-sm">
                     SJ
                   </div>
                   <div>
                     <div className="flex items-center space-x-1.5">
-                      <span className="text-sm font-extrabold text-white">Sarah Jenkins</span>
-                      <span className="rounded-full bg-[#141416] px-2 py-0.5 text-[9px] font-extrabold text-[#A63D46] uppercase">
+                      <span className="text-sm font-extrabold text-[#263746]">Sarah Jenkins</span>
+                      <span className="rounded-full bg-[#FAF7F0] px-2 py-0.5 text-[9px] font-extrabold text-[#174F4B] uppercase">
                         Friends
                       </span>
                     </div>
-                    <div className="text-xs text-[#8A8D93]">@sarahj • <span className="font-mono text-[11px]">ID: 48920173</span></div>
+                    <div className="text-xs text-[#48565C]">@sarahj • <span className="font-mono text-[11px]">ID: 48920173</span></div>
                   </div>
                 </div>
 
                 <div className="flex items-center space-x-1.5">
-                  <button className="p-2 rounded-xl bg-[#141416] text-[#A63D46] hover:bg-[#141416] transition" title="View Profile">
+                  <button className="p-2 rounded-xl bg-[#FAF7F0] text-[#174F4B] hover:bg-[#FAF7F0] transition" title="View Profile">
                     <ExternalLink className="h-4 w-4" />
                   </button>
-                  <button className="p-2 rounded-xl bg-[#A63D46] text-[#A63D46] hover:bg-[#8A3038] transition" title="Message">
+                  <button className="p-2 rounded-xl bg-[#174F4B] text-[#174F4B] hover:bg-[#1F635D] transition" title="Message">
                     <MessageSquare className="h-4 w-4" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between p-4 rounded-2xl border border-[#2C2D31] bg-white shadow-xs">
+              <div className="flex items-center justify-between p-4 rounded-2xl border border-[#E3DDD0] bg-white shadow-xs">
                 <div className="flex items-center space-x-3">
                   <div className="h-12 w-12 rounded-full bg-[#FAF0E4] border-2 border-[#D9822B] flex items-center justify-center font-bold text-[#D9822B] text-sm">
                     MK
                   </div>
                   <div>
                     <div className="flex items-center space-x-1.5">
-                      <span className="text-sm font-extrabold text-white">Marcus King</span>
-                      <span className="rounded-full bg-[#141416] px-2 py-0.5 text-[9px] font-extrabold text-[#A63D46] uppercase">
+                      <span className="text-sm font-extrabold text-[#263746]">Marcus King</span>
+                      <span className="rounded-full bg-[#FAF7F0] px-2 py-0.5 text-[9px] font-extrabold text-[#174F4B] uppercase">
                         Friends
                       </span>
                     </div>
-                    <div className="text-xs text-[#8A8D93]">@marcusk • <span className="font-mono text-[11px]">ID: 83910245</span></div>
+                    <div className="text-xs text-[#48565C]">@marcusk • <span className="font-mono text-[11px]">ID: 83910245</span></div>
                   </div>
                 </div>
 
                 <div className="flex items-center space-x-1.5">
-                  <button className="p-2 rounded-xl bg-[#141416] text-[#A63D46] hover:bg-[#141416] transition" title="View Profile">
+                  <button className="p-2 rounded-xl bg-[#FAF7F0] text-[#174F4B] hover:bg-[#FAF7F0] transition" title="View Profile">
                     <ExternalLink className="h-4 w-4" />
                   </button>
-                  <button className="p-2 rounded-xl bg-[#A63D46] text-[#A63D46] hover:bg-[#8A3038] transition" title="Message">
+                  <button className="p-2 rounded-xl bg-[#174F4B] text-[#174F4B] hover:bg-[#1F635D] transition" title="Message">
                     <MessageSquare className="h-4 w-4" />
                   </button>
                 </div>
@@ -510,20 +510,20 @@ function CompanionVerifyContent() {
 
         {/* Dedicated Rosie Display Name Verification View */}
         {(view === 'randy' || view === 'rosie') && (
-          <section id="featured-rosie" className="space-y-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#2C2D31] shadow-xs">
-            <div className="border-b border-[#2C2D31] pb-4">
-              <span className="text-xs uppercase tracking-widest text-[#A63D46] font-bold">
+          <section id="featured-rosie" className="space-y-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#E3DDD0] shadow-xs">
+            <div className="border-b border-[#E3DDD0] pb-4">
+              <span className="text-xs uppercase tracking-widest text-[#174F4B] font-bold">
                 Companion Identity Verification
               </span>
-              <h2 className="text-2xl font-serif font-extrabold text-[#A63D46] mt-1">
+              <h2 className="text-2xl font-serif font-extrabold text-[#174F4B] mt-1">
                 Girl Companion Display Name: Rosie
               </h2>
-              <p className="text-xs text-[#8A8D93] mt-0.5">
+              <p className="text-xs text-[#48565C] mt-0.5">
                 Strict enforcement of the name &quot;Rosie&quot; for the Girl companion across all introductions, welcome cards, speech bubbles, celebrations, and settings.
               </p>
             </div>
 
-            <div className="flex flex-col md:flex-row items-center gap-6 p-6 rounded-3xl bg-[#141416] border border-[#2C2D31]">
+            <div className="flex flex-col md:flex-row items-center gap-6 p-6 rounded-3xl bg-[#FAF7F0] border border-[#E3DDD0]">
               <div className="flex flex-col items-center flex-shrink-0">
                 <CharacterAnimation
                   character="girl"
@@ -532,10 +532,10 @@ function CompanionVerifyContent() {
                   showParticles={true}
                 />
                 <div className="mt-3 text-center">
-                  <span className="text-base font-serif font-black text-[#A63D46] block">
+                  <span className="text-base font-serif font-black text-[#174F4B] block">
                     Rosie
                   </span>
-                  <span className="text-[11px] font-bold text-[#A63D46] bg-[#141416] px-3 py-0.5 rounded-full inline-block mt-0.5">
+                  <span className="text-[11px] font-bold text-[#174F4B] bg-[#FAF7F0] px-3 py-0.5 rounded-full inline-block mt-0.5">
                     Girl Companion (Source of Truth)
                   </span>
                 </div>
@@ -551,8 +551,8 @@ function CompanionVerifyContent() {
                   onAction={() => {}}
                 />
 
-                <div className="p-3.5 bg-white rounded-2xl border border-[#2C2D31] text-xs text-[#8A8D93] flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#A63D46] shrink-0" />
+                <div className="p-3.5 bg-white rounded-2xl border border-[#E3DDD0] text-xs text-[#48565C] flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-[#174F4B] shrink-0" />
                   <span><strong>Zero Flicker Guarantee:</strong> Cached in <code>localStorage.goreflexa_avatar_preference</code> and central resolver defaults strictly to Rosie (Girl). Never falls back to Boy Leo.</span>
                 </div>
               </div>
@@ -562,60 +562,60 @@ function CompanionVerifyContent() {
 
         {/* Dedicated Admin Profile Verification View */}
         {view === 'admin-profile' && (
-          <section id="featured-admin-profile" className="space-y-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#2C2D31] shadow-xs">
-            <div className="border-b border-[#2C2D31] pb-4">
-              <span className="text-xs uppercase tracking-widest text-[#A63D46] font-bold">
+          <section id="featured-admin-profile" className="space-y-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#E3DDD0] shadow-xs">
+            <div className="border-b border-[#E3DDD0] pb-4">
+              <span className="text-xs uppercase tracking-widest text-[#174F4B] font-bold">
                 Admin Dashboard Verification
               </span>
-              <h2 className="text-2xl font-serif font-extrabold text-[#A63D46] mt-1">
+              <h2 className="text-2xl font-serif font-extrabold text-[#174F4B] mt-1">
                 Admin Profile Page &amp; Sidebar Navigation
               </h2>
-              <p className="text-xs text-[#8A8D93] mt-0.5">
+              <p className="text-xs text-[#48565C] mt-0.5">
                 Visible &quot;Profile&quot; sidebar item navigating to authenticated admin details (avatar, name, email, role, bio) saved to MongoDB.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {/* Sidebar Preview */}
-              <div className="p-4 rounded-2xl bg-[#141416] text-white space-y-2">
-                <div className="text-xs font-bold text-[#A63D46] uppercase tracking-wider pb-2 border-b border-white/10">
+              <div className="p-4 rounded-2xl bg-[#FAF7F0] text-[#263746] space-y-2">
+                <div className="text-xs font-bold text-[#174F4B] uppercase tracking-wider pb-2 border-b border-white/10">
                   Admin Sidebar Preview
                 </div>
-                <div className="p-2.5 rounded-xl text-white/70 text-xs font-medium">Dashboard</div>
-                <div className="p-2.5 rounded-xl text-white/70 text-xs font-medium">Habit Management</div>
-                <div className="p-2.5 rounded-xl text-white/70 text-xs font-medium">Submissions &amp; Proofs</div>
-                <div className="p-2.5 rounded-xl text-white/70 text-xs font-medium">Users &amp; Members</div>
-                <div className="p-2.5 rounded-xl bg-[#1A1A1D] text-white text-xs font-extrabold flex items-center justify-between border-l-4 border-[#A63D46]">
+                <div className="p-2.5 rounded-xl text-[#263746]/70 text-xs font-medium">Dashboard</div>
+                <div className="p-2.5 rounded-xl text-[#263746]/70 text-xs font-medium">Habit Management</div>
+                <div className="p-2.5 rounded-xl text-[#263746]/70 text-xs font-medium">Submissions &amp; Proofs</div>
+                <div className="p-2.5 rounded-xl text-[#263746]/70 text-xs font-medium">Users &amp; Members</div>
+                <div className="p-2.5 rounded-xl bg-[#DCE7DF]/55 text-[#263746] text-xs font-extrabold flex items-center justify-between border-l-4 border-[#174F4B]">
                   <span className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-[#A63D46]" />
+                    <User className="h-4 w-4 text-[#174F4B]" />
                     Profile
                   </span>
-                  <span className="text-[10px] bg-[#A63D46] text-[#152244] px-1.5 py-0.5 rounded font-black">Active</span>
+                  <span className="text-[10px] bg-[#174F4B] text-[#152244] px-1.5 py-0.5 rounded font-black">Active</span>
                 </div>
-                <div className="p-2.5 rounded-xl text-white/70 text-xs font-medium">Settings</div>
+                <div className="p-2.5 rounded-xl text-[#263746]/70 text-xs font-medium">Settings</div>
               </div>
 
               {/* Profile Details Card */}
-              <div className="md:col-span-2 p-6 rounded-2xl bg-[#141416] border border-[#2C2D31] space-y-4">
+              <div className="md:col-span-2 p-6 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] space-y-4">
                 <div className="flex items-center space-x-4">
-                  <div className="h-16 w-16 rounded-full bg-[#A63D46] text-[#A63D46] flex items-center justify-center font-bold text-xl border-2 border-[#A63D46]">
+                  <div className="h-16 w-16 rounded-full bg-[#174F4B] text-[#174F4B] flex items-center justify-center font-bold text-xl border-2 border-[#174F4B]">
                     AD
                   </div>
                   <div>
-                    <h3 className="text-base font-extrabold text-[#A63D46]">GoReflexa Admin</h3>
-                    <div className="text-xs text-[#8A8D93] flex items-center gap-1.5 mt-0.5">
-                      <Mail className="h-3.5 w-3.5 text-[#8A8D93]" />
+                    <h3 className="text-base font-extrabold text-[#174F4B]">GoReflexa Admin</h3>
+                    <div className="text-xs text-[#48565C] flex items-center gap-1.5 mt-0.5">
+                      <Mail className="h-3.5 w-3.5 text-[#48565C]" />
                       admin@goreflexa.com
                     </div>
-                    <span className="mt-1.5 inline-block text-[10px] font-black uppercase tracking-wider bg-[#A63D46] text-[#A63D46] px-2.5 py-0.5 rounded-full">
+                    <span className="mt-1.5 inline-block text-[10px] font-black uppercase tracking-wider bg-[#174F4B] text-[#174F4B] px-2.5 py-0.5 rounded-full">
                       Role: Super Admin
                     </span>
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-[#2C2D31] space-y-2 text-xs">
-                  <div className="font-bold text-[#A63D46]">Bio &amp; System Responsibilities:</div>
-                  <p className="text-[#475569] leading-relaxed bg-white p-3 rounded-xl border border-[#2C2D31]">
+                <div className="pt-2 border-t border-[#E3DDD0] space-y-2 text-xs">
+                  <div className="font-bold text-[#174F4B]">Bio &amp; System Responsibilities:</div>
+                  <p className="text-[#475569] leading-relaxed bg-white p-3 rounded-xl border border-[#E3DDD0]">
                     System administrator responsible for reviewing daily 6 PM proof submissions, moderating community members, managing subscriptions, and overseeing habit consistency integrity.
                   </p>
                 </div>
@@ -627,10 +627,10 @@ function CompanionVerifyContent() {
         {/* Section 1: Exact Asset & Full-Body Verification */}
         <section id="section-poses" className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold font-serif text-[#A63D46]">
+            <h2 className="text-xl font-bold font-serif text-[#174F4B]">
               1. Full-Body Pose Extraction Verification ({companion.name} - {character.toUpperCase()})
             </h2>
-            <span className="text-xs font-bold text-[#A63D46] bg-[#141416] px-3 py-1 rounded-full">
+            <span className="text-xs font-bold text-[#174F4B] bg-[#FAF7F0] px-3 py-1 rounded-full">
               Full Head-to-Shoes Visible • No Cropping
             </span>
           </div>
@@ -643,12 +643,12 @@ function CompanionVerifyContent() {
                   key={act}
                   className={`bg-white rounded-2xl p-4 border transition flex flex-col items-center justify-between cursor-pointer ${
                     activeAction === act
-                      ? 'border-[#A63D46] ring-2 ring-[#A63D46]/20 shadow-md'
-                      : 'border-[#2C2D31] hover:border-[#A63D46]'
+                      ? 'border-[#174F4B] ring-2 ring-[#174F4B]/20 shadow-md'
+                      : 'border-[#E3DDD0] hover:border-[#174F4B]'
                   }`}
                   onClick={() => setActiveAction(act)}
                 >
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#8A8D93] mb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#48565C] mb-2">
                     {act}
                   </span>
 
@@ -660,7 +660,7 @@ function CompanionVerifyContent() {
                     />
                   </div>
 
-                  <span className="text-[10px] text-[#A63D46] font-mono mt-2 truncate w-full text-center">
+                  <span className="text-[10px] text-[#174F4B] font-mono mt-2 truncate w-full text-center">
                     {url.replace('/images/avatars/', '')}
                   </span>
                 </div>
@@ -671,12 +671,12 @@ function CompanionVerifyContent() {
 
         {/* Section 2: Active Animation Component Test */}
         <section id="section-animation" className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white rounded-3xl p-6 border border-[#2C2D31] shadow-xs flex flex-col items-center text-center">
-            <h3 className="text-lg font-bold font-serif text-[#A63D46] mb-2">
+          <div className="bg-white rounded-3xl p-6 border border-[#E3DDD0] shadow-xs flex flex-col items-center text-center">
+            <h3 className="text-lg font-bold font-serif text-[#174F4B] mb-2">
               Active Animated Character
             </h3>
-            <p className="text-xs text-[#8A8D93] mb-6">
-              Pose: <strong className="text-[#A63D46]">{activeAction}</strong> • CSS Physics
+            <p className="text-xs text-[#48565C] mb-6">
+              Pose: <strong className="text-[#174F4B]">{activeAction}</strong> • CSS Physics
               Keyframes + Particle Effects
             </p>
 
@@ -696,8 +696,8 @@ function CompanionVerifyContent() {
                   onClick={() => setActiveAction(act)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
                     activeAction === act
-                      ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow'
-                      : 'bg-[#141416] text-white hover:bg-[#E7EDF5]'
+                      ? 'bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow'
+                      : 'bg-[#FAF7F0] text-[#263746] hover:bg-[#E7EDF5]'
                   }`}
                 >
                   {act}
@@ -707,12 +707,12 @@ function CompanionVerifyContent() {
           </div>
 
           {/* Section 3: Speech Bubble Interaction */}
-          <div className="bg-white rounded-3xl p-6 border border-[#2C2D31] shadow-xs flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 border border-[#E3DDD0] shadow-xs flex flex-col justify-between">
             <div>
-              <h3 className="text-lg font-bold font-serif text-[#A63D46] mb-2">
+              <h3 className="text-lg font-bold font-serif text-[#174F4B] mb-2">
                 Speech Bubble & Motivational Messaging
               </h3>
-              <p className="text-xs text-[#8A8D93] mb-6">
+              <p className="text-xs text-[#48565C] mb-6">
                 Tail-pointing speech bubble with speaker badge and action buttons.
               </p>
 
@@ -736,9 +736,9 @@ function CompanionVerifyContent() {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#2C2D31] text-xs text-[#8A8D93] flex items-center justify-between">
-              <span>Theme: Royal Forest-Green (#A63D46) & Sage (#A63D46)</span>
-              <span className="font-bold text-[#A63D46]">{companion.role}</span>
+            <div className="pt-4 border-t border-[#E3DDD0] text-xs text-[#48565C] flex items-center justify-between">
+              <span>Theme: Royal Forest-Green (#174F4B) & Sage (#174F4B)</span>
+              <span className="font-bold text-[#174F4B]">{companion.role}</span>
             </div>
           </div>
         </section>
@@ -746,7 +746,7 @@ function CompanionVerifyContent() {
         {/* Section 4: 6 PM Proof Please Reminder Card */}
         <section id="section-proof-reminder" className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold font-serif text-[#A63D46]">
+            <h2 className="text-xl font-bold font-serif text-[#174F4B]">
               2. 6 PM Proof Reminder Card (Signboard Pose + Direct Action)
             </h2>
             <span className="text-xs font-bold text-[#D4AF37] bg-[#FAF3E0] px-3 py-1 rounded-full border border-[#D4AF37]/30">
@@ -754,7 +754,7 @@ function CompanionVerifyContent() {
             </span>
           </div>
 
-          <div className="relative overflow-hidden rounded-3xl border-2 border-[#A63D46] bg-gradient-to-r from-[#F8FAFD] via-[#F7FAFE] to-[#F8FAFD] p-5 sm:p-6 shadow-md">
+          <div className="relative overflow-hidden rounded-3xl border-2 border-[#174F4B] bg-gradient-to-r from-[#F8FAFD] via-[#F7FAFE] to-[#F8FAFD] p-5 sm:p-6 shadow-md">
             <div className="flex flex-col md:flex-row items-center md:items-start gap-4 md:gap-6">
               <div className="flex flex-col items-center flex-shrink-0">
                 <CharacterAnimation
@@ -764,10 +764,10 @@ function CompanionVerifyContent() {
                   showParticles={true}
                 />
                 <div className="mt-1 text-center">
-                  <span className="text-xs font-serif font-extrabold text-[#A63D46] block">
+                  <span className="text-xs font-serif font-extrabold text-[#174F4B] block">
                     {companion.name}
                   </span>
-                  <span className="text-[10px] text-[#8A8D93] font-medium flex items-center justify-center gap-1">
+                  <span className="text-[10px] text-[#48565C] font-medium flex items-center justify-center gap-1">
                     <Sparkles className="h-2.5 w-2.5 text-[#D4AF37]" />
                     Proof Upload Open
                   </span>
@@ -793,12 +793,12 @@ function CompanionVerifyContent() {
           {proofModalTriggered && (
             <div
               id="proof-action-banner"
-              className="p-3 bg-[#141416] border border-[#A63D46] rounded-xl text-xs font-bold text-[#A63D46] flex items-center justify-between"
+              className="p-3 bg-[#FAF7F0] border border-[#174F4B] rounded-xl text-xs font-bold text-[#174F4B] flex items-center justify-between"
             >
               <span>✅ Working Action Triggered: Upload Proof Modal successfully opened!</span>
               <button
                 onClick={() => setProofModalTriggered(false)}
-                className="text-[#8A8D93] hover:text-[#A63D46] text-xs font-bold underline"
+                className="text-[#48565C] hover:text-[#174F4B] text-xs font-bold underline"
               >
                 Reset
               </button>
@@ -808,10 +808,10 @@ function CompanionVerifyContent() {
 
         {/* Section 5: Modal Celebrations & Feedback Tests */}
         <section id="section-celebrations" className="space-y-4">
-          <h2 className="text-xl font-bold font-serif text-[#A63D46]">
+          <h2 className="text-xl font-bold font-serif text-[#174F4B]">
             3. Lifecycle Celebrations & Feedback Modals
           </h2>
-          <p className="text-xs text-[#8A8D93]">
+          <p className="text-xs text-[#48565C]">
             Click each button to test the live fullscreen celebratory and feedback modals.
           </p>
 
@@ -819,62 +819,62 @@ function CompanionVerifyContent() {
             <button
               id="btn-welcome"
               onClick={() => triggerCelebration('welcome')}
-              className="p-3 bg-white border border-[#2C2D31] hover:border-[#A63D46] rounded-2xl text-left shadow-xs transition"
+              className="p-3 bg-white border border-[#E3DDD0] hover:border-[#174F4B] rounded-2xl text-left shadow-xs transition"
             >
               <Heart className="h-5 w-5 text-[#D9534F] mb-1.5 fill-current" />
-              <div className="text-xs font-bold text-[#A63D46]">Welcome Kiss</div>
-              <div className="text-[10px] text-[#8A8D93]">Wave + Kiss + Hearts</div>
+              <div className="text-xs font-bold text-[#174F4B]">Welcome Kiss</div>
+              <div className="text-[10px] text-[#48565C]">Wave + Kiss + Hearts</div>
             </button>
 
             <button
               id="btn-habit-created"
               onClick={() => triggerCelebration('habit_created')}
-              className="p-3 bg-white border border-[#2C2D31] hover:border-[#A63D46] rounded-2xl text-left shadow-xs transition"
+              className="p-3 bg-white border border-[#E3DDD0] hover:border-[#174F4B] rounded-2xl text-left shadow-xs transition"
             >
               <Sparkles className="h-5 w-5 text-[#D4AF37] mb-1.5" />
-              <div className="text-xs font-bold text-[#A63D46]">Habit Created</div>
-              <div className="text-[10px] text-[#8A8D93]">Jump + Dance + Confetti</div>
+              <div className="text-xs font-bold text-[#174F4B]">Habit Created</div>
+              <div className="text-[10px] text-[#48565C]">Jump + Dance + Confetti</div>
             </button>
 
             <button
               id="btn-proof-submitted"
               onClick={() => triggerCelebration('proof_submitted')}
-              className="p-3 bg-white border border-[#2C2D31] hover:border-[#A63D46] rounded-2xl text-left shadow-xs transition"
+              className="p-3 bg-white border border-[#E3DDD0] hover:border-[#174F4B] rounded-2xl text-left shadow-xs transition"
             >
-              <Camera className="h-5 w-5 text-[#A63D46] mb-1.5" />
-              <div className="text-xs font-bold text-[#A63D46]">Proof Submitted</div>
-              <div className="text-[10px] text-[#8A8D93]">Thumbs Up + Feedback</div>
+              <Camera className="h-5 w-5 text-[#174F4B] mb-1.5" />
+              <div className="text-xs font-bold text-[#174F4B]">Proof Submitted</div>
+              <div className="text-[10px] text-[#48565C]">Thumbs Up + Feedback</div>
             </button>
 
             <button
               id="btn-approval"
               onClick={() => triggerCelebration('approval')}
-              className="p-3 bg-white border border-[#2C2D31] hover:border-[#A63D46] rounded-2xl text-left shadow-xs transition"
+              className="p-3 bg-white border border-[#E3DDD0] hover:border-[#174F4B] rounded-2xl text-left shadow-xs transition"
             >
               <Award className="h-5 w-5 text-[#D4AF37] mb-1.5" />
-              <div className="text-xs font-bold text-[#A63D46]">Admin Approved</div>
-              <div className="text-[10px] text-[#8A8D93]">+10 HP Points Victory</div>
+              <div className="text-xs font-bold text-[#174F4B]">Admin Approved</div>
+              <div className="text-[10px] text-[#48565C]">+10 HP Points Victory</div>
             </button>
 
             <button
               id="btn-rejection"
               onClick={() => triggerCelebration('rejection')}
-              className="p-3 bg-white border border-[#2C2D31] hover:border-[#A63D46] rounded-2xl text-left shadow-xs transition"
+              className="p-3 bg-white border border-[#E3DDD0] hover:border-[#174F4B] rounded-2xl text-left shadow-xs transition"
             >
               <AlertCircle className="h-5 w-5 text-[#C25447] mb-1.5" />
-              <div className="text-xs font-bold text-[#A63D46]">Proof Rejected</div>
-              <div className="text-[10px] text-[#8A8D93]">Gentle Encouragement</div>
+              <div className="text-xs font-bold text-[#174F4B]">Proof Rejected</div>
+              <div className="text-[10px] text-[#48565C]">Gentle Encouragement</div>
             </button>
           </div>
         </section>
 
         {/* Section 6: Technical Architectural Disclosure */}
-        <section className="bg-[#141416] border border-[#2C2D31] rounded-3xl p-6 text-xs space-y-3">
-          <div className="font-bold text-[#A63D46] text-sm flex items-center gap-2">
-            <Layers className="h-4 w-4 text-[#A63D46]" />
+        <section className="bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl p-6 text-xs space-y-3">
+          <div className="font-bold text-[#174F4B] text-sm flex items-center gap-2">
+            <Layers className="h-4 w-4 text-[#174F4B]" />
             Honest Architectural Disclosure: Animation Method
           </div>
-          <p className="text-[#8A8D93] leading-relaxed">
+          <p className="text-[#48565C] leading-relaxed">
             <strong>Genuine Articulated 3D Rigging vs. 2D Raster Pose Switching:</strong> The GoReflexa
             character assets are high-fidelity 2D raster cuts extracted from the approved 3D-rendered
             chibi sticker sheet. They are animated through <strong>CSS physics keyframes</strong> (vertical squash-and-stretch, upward leaps, lateral hip sways, pleading signboard bounces, and floating particle DOM elements) paired with dynamic static pose switching. This system delivers 60fps performance without Three.js / WebGL skeletal runtime overhead, while faithfully exhibiting the character poses.
@@ -901,7 +901,7 @@ function CompanionVerifyContent() {
 
 export default function CompanionVerifyPage() {
   return (
-    <Suspense fallback={<div className="p-10 text-center font-serif text-[#A63D46]">Loading Companion Suite...</div>}>
+    <Suspense fallback={<div className="p-10 text-center font-serif text-[#174F4B]">Loading Companion Suite...</div>}>
       <CompanionVerifyContent />
     </Suspense>
   );

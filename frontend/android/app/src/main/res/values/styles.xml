@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">@color/goreflexa_bg</item>
-        <item name="colorPrimary">@color/goreflexa_cherry</item>
+        <item name="colorPrimary">@color/goreflexa_teal</item>
         <item name="colorPrimaryDark">@color/goreflexa_bg</item>
-        <item name="colorAccent">@color/goreflexa_cherry</item>
+        <item name="colorAccent">@color/goreflexa_teal</item>
+        <item name="android:statusBarColor">@color/goreflexa_bg</item>
+        <item name="android:navigationBarColor">@color/goreflexa_surface</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="AppTheme">

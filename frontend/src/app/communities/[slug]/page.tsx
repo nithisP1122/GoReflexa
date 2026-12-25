@@ -568,7 +568,7 @@ function CommunityHubContent() {
 
   if (isLoading || loading) {
     return (
-      <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white">
+      <div className="min-h-screen bg-[#F5F0E6] text-white selection:bg-[#174F4B] selection:text-white">
         <Navbar onMenuToggle={() => setIsSidebarOpen((prev) => !prev)} isSidebarOpen={isSidebarOpen} />
         <div className="flex pt-16">
           <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
@@ -582,22 +582,22 @@ function CommunityHubContent() {
 
   if (error || !community) {
     return (
-      <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white">
+      <div className="min-h-screen bg-[#F5F0E6] text-white selection:bg-[#174F4B] selection:text-white">
         <Navbar onMenuToggle={() => setIsSidebarOpen((prev) => !prev)} isSidebarOpen={isSidebarOpen} />
         <div className="flex pt-16">
           <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
           <main className="flex-1 p-6 max-w-md mx-auto min-h-[60vh] flex items-center justify-center">
-            <div className="bg-[#141416] border border-[#2C2D31] rounded-3xl p-8 shadow-xl text-center">
+            <div className="bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl p-8 shadow-xl text-center">
               <ShieldAlert className="h-12 w-12 text-amber-500 mx-auto mb-3" />
-              <h2 className="text-base font-extrabold text-white mb-2">
+              <h2 className="text-base font-extrabold text-[#263746] mb-2">
                 Huddle Unavailable
               </h2>
-              <p className="text-xs text-[#8A8D93] mb-6 leading-relaxed">
+              <p className="text-xs text-[#48565C] mb-6 leading-relaxed">
                 {error || 'This Huddle does not exist or you do not have permission to view it.'}
               </p>
               <Link
                 href="/messages?tab=huddles"
-                className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#A63D46] text-white text-xs font-bold hover:bg-[#1357C4] transition shadow-xs"
+                className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#174F4B] text-white text-xs font-bold hover:bg-[#1357C4] transition shadow-xs"
               >
                 Return to Huddles
               </Link>
@@ -609,7 +609,7 @@ function CommunityHubContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white selection:bg-[#A63D46] selection:text-white overflow-x-clip">
+    <div className="min-h-screen bg-[#F5F0E6] text-white selection:bg-[#174F4B] selection:text-white overflow-x-clip">
       <Navbar onMenuToggle={() => setIsSidebarOpen((prev) => !prev)} isSidebarOpen={isSidebarOpen} />
 
       <div className="flex pt-16 min-w-0">
@@ -620,7 +620,7 @@ function CommunityHubContent() {
           <div className="py-3 flex items-center justify-between min-w-0">
             <Link
               href="/messages?tab=huddles"
-              className="inline-flex items-center justify-center p-2 rounded-xl border border-[#2C2D31] bg-[#141416] text-white hover:text-[#A63D46] dark:hover:text-[#A63D46] hover:border-[#A63D46] transition cursor-pointer shadow-xs"
+              className="inline-flex items-center justify-center p-2 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746] hover:text-[#174F4B] dark:hover:text-[#174F4B] hover:border-[#174F4B] transition cursor-pointer shadow-xs"
               title="Back to Huddles"
               aria-label="Back to Huddles"
             >
@@ -639,10 +639,10 @@ function CommunityHubContent() {
                       title: `${community.name} Audio Call`,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] hover:border-[#A63D46] text-xs font-bold text-white transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] text-xs font-bold text-[#263746] transition cursor-pointer"
                   title="Start Huddle Group Audio Call"
                 >
-                  <Phone className="h-3.5 w-3.5 text-[#A63D46]" />
+                  <Phone className="h-3.5 w-3.5 text-[#174F4B]" />
                   <span className="hidden sm:inline">Group Audio</span>
                 </button>
                 <button
@@ -655,7 +655,7 @@ function CommunityHubContent() {
                       title: `${community.name} Video Call`,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-xs font-bold text-white transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-xs font-bold text-white transition cursor-pointer"
                   title="Start Huddle Group Video Call"
                 >
                   <Video className="h-3.5 w-3.5" />
@@ -666,9 +666,9 @@ function CommunityHubContent() {
           </div>
 
           {/* HUDDLE HEADER CARD */}
-          <div className="bg-[#141416] border border-[#2C2D31] rounded-3xl overflow-hidden shadow-xs mb-4 min-w-0">
+          <div className="bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl overflow-hidden shadow-xs mb-4 min-w-0">
             {/* Cover Banner */}
-            <div className="h-28 sm:h-36 w-full bg-gradient-to-r from-[#A63D46]/20 to-[#141416] relative overflow-hidden">
+            <div className="h-28 sm:h-36 w-full bg-gradient-to-r from-[#174F4B]/20 to-[#FAF7F0] relative overflow-hidden">
               {community.coverImage && (
                 <img
                   src={getMediaUrl(community.coverImage)}
@@ -690,24 +690,24 @@ function CommunityHubContent() {
                         : getDefaultAvatar(community.name)
                     }
                     alt={community.name}
-                    className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl border-4 border-[#141416] shadow-md object-cover bg-white shrink-0"
+                    className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl border-4 border-[#FAF7F0] shadow-md object-cover bg-white shrink-0"
                   />
                   <div className="pb-1 min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h1 className="text-lg sm:text-xl font-extrabold text-white truncate">
+                      <h1 className="text-lg sm:text-xl font-extrabold text-[#263746] truncate">
                         {community.name}
                       </h1>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#141416] dark:bg-[#141416] text-[#A63D46]">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B]">
                         {community.category}
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 text-xs text-[#8A8D93] mt-0.5 flex-wrap">
+                    <div className="flex items-center gap-3 text-xs text-[#48565C] mt-0.5 flex-wrap">
                       <button
                         type="button"
                         onClick={() => setIsMembersModalOpen(true)}
                         className="hover:underline flex items-center gap-1 cursor-pointer font-medium"
                       >
-                        <Users className="h-3 w-3 text-[#A63D46]" />
+                        <Users className="h-3 w-3 text-[#174F4B]" />
                         <span>
                           {community.membersCount} {community.membersCount === 1 ? 'member' : 'members'}
                         </span>
@@ -724,11 +724,11 @@ function CommunityHubContent() {
                               alert(`Huddle Code ${community.huddleCode} copied!`);
                             }}
                             data-testid="huddle-detail-code-badge"
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#2C2D31] bg-[#0B0B0C] px-2 py-0.5 font-mono text-[11px] text-white hover:border-[#A63D46] transition cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E3DDD0] bg-[#F5F0E6] px-2 py-0.5 font-mono text-[11px] text-[#263746] hover:border-[#174F4B] transition cursor-pointer"
                             title="Copy Huddle Code"
                           >
                             <span>Code: {community.huddleCode}</span>
-                            <Copy className="h-3 w-3 text-[#A63D46]" />
+                            <Copy className="h-3 w-3 text-[#174F4B]" />
                           </button>
                         </>
                       )}
@@ -743,7 +743,7 @@ function CommunityHubContent() {
                     <button
                       type="button"
                       onClick={handleJoinLeave}
-                      className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow shadow-xs transition cursor-pointer"
+                      className="px-3.5 py-1.5 text-xs font-bold rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 text-white shadow-glow shadow-xs transition cursor-pointer"
                     >
                       Join Huddle
                     </button>
@@ -754,7 +754,7 @@ function CommunityHubContent() {
                     <button
                       type="button"
                       onClick={() => setIsInviteModalOpen(true)}
-                      className="px-3 py-1.5 text-xs font-bold rounded-xl bg-[#141416] hover:bg-[#DCE7F7] dark:bg-[#141416] dark:hover:bg-[#1E2E5C] text-[#A63D46] flex items-center gap-1.5 transition cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-bold rounded-xl bg-[#FAF7F0] hover:bg-[#DCE7F7] dark:bg-[#FAF7F0] dark:hover:bg-[#1E2E5C] text-[#174F4B] flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       <span>Huddle Invite</span>
@@ -765,7 +765,7 @@ function CommunityHubContent() {
                   <button
                     type="button"
                     onClick={() => setIsMembersModalOpen(true)}
-                    className="p-2 rounded-xl border border-[#2C2D31] hover:bg-gray-50 dark:hover:bg-[#141416] text-[#8A8D93] transition cursor-pointer"
+                    className="p-2 rounded-xl border border-[#E3DDD0] hover:bg-gray-50 dark:hover:bg-[#FAF7F0] text-[#48565C] transition cursor-pointer"
                     title="Huddle Members"
                   >
                     <Users className="h-4 w-4" />
@@ -776,7 +776,7 @@ function CommunityHubContent() {
                     <button
                       type="button"
                       onClick={handleToggleMute}
-                      className="p-2 rounded-xl border border-[#2C2D31] hover:bg-gray-50 dark:hover:bg-[#141416] text-[#8A8D93] transition cursor-pointer"
+                      className="p-2 rounded-xl border border-[#E3DDD0] hover:bg-gray-50 dark:hover:bg-[#FAF7F0] text-[#48565C] transition cursor-pointer"
                       title={community.isMuted ? 'Unmute Notifications' : 'Mute Notifications'}
                     >
                       {community.isMuted ? (
@@ -792,7 +792,7 @@ function CommunityHubContent() {
                     <button
                       type="button"
                       onClick={() => setIsEditModalOpen(true)}
-                      className="p-2 rounded-xl border border-[#2C2D31] hover:bg-gray-50 dark:hover:bg-[#141416] text-[#8A8D93] transition cursor-pointer"
+                      className="p-2 rounded-xl border border-[#E3DDD0] hover:bg-gray-50 dark:hover:bg-[#FAF7F0] text-[#48565C] transition cursor-pointer"
                       title="Huddle Details & Settings"
                     >
                       <Settings className="h-4 w-4" />
@@ -803,28 +803,28 @@ function CommunityHubContent() {
 
               {/* Description */}
               {community.description && (
-                <p className="text-xs text-[#8A8D93] leading-relaxed max-w-3xl break-words">
+                <p className="text-xs text-[#48565C] leading-relaxed max-w-3xl break-words">
                   {community.description}
                 </p>
               )}
             </div>
 
             {/* TWO GROUP SPACES: HUDDLE BOARD & HUDDLE CHAT */}
-            <div className="flex border-t border-[#2C2D31] bg-[#141416] dark:bg-[#141416]">
+            <div className="flex border-t border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0]">
               {/* Huddle Board */}
               <button
                 type="button"
                 onClick={() => setGroupType('announcement')}
                 className={`flex-1 py-3 px-4 text-xs font-bold flex items-center justify-center gap-2 border-b-2 transition cursor-pointer ${
                   groupType === 'announcement'
-                    ? 'border-[#A63D46] text-[#A63D46] bg-[#141416]'
-                    : 'border-transparent text-[#8A8D93] hover:text-white dark:hover:text-white'
+                    ? 'border-[#174F4B] text-[#174F4B] bg-[#FAF7F0]'
+                    : 'border-transparent text-[#48565C] hover:text-[#263746] dark:hover:text-[#174F4B]'
                 }`}
               >
                 <Megaphone className="h-4 w-4 text-amber-500" />
                 <span>📢 Huddle Board</span>
                 {community.unreadAnnouncementsCount && community.unreadAnnouncementsCount > 0 ? (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#A63D46] text-white">
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#174F4B] text-white">
                     {community.unreadAnnouncementsCount}
                   </span>
                 ) : null}
@@ -836,14 +836,14 @@ function CommunityHubContent() {
                 onClick={() => setGroupType('discussion')}
                 className={`flex-1 py-3 px-4 text-xs font-bold flex items-center justify-center gap-2 border-b-2 transition cursor-pointer ${
                   groupType === 'discussion'
-                    ? 'border-[#A63D46] text-[#A63D46] bg-[#141416]'
-                    : 'border-transparent text-[#8A8D93] hover:text-white dark:hover:text-white'
+                    ? 'border-[#174F4B] text-[#174F4B] bg-[#FAF7F0]'
+                    : 'border-transparent text-[#48565C] hover:text-[#263746] dark:hover:text-[#174F4B]'
                 }`}
               >
                 <MessageSquare className="h-4 w-4 text-blue-500" />
                 <span>💬 Huddle Chat</span>
                 {community.unreadDiscussionsCount && community.unreadDiscussionsCount > 0 ? (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#A63D46] text-white">
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#174F4B] text-white">
                     {community.unreadDiscussionsCount}
                   </span>
                 ) : null}
@@ -852,14 +852,14 @@ function CommunityHubContent() {
           </div>
 
           {/* MESSAGES CONTAINER */}
-          <div className="bg-[#141416] border border-[#2C2D31] rounded-2xl sm:rounded-3xl shadow-xs overflow-hidden flex flex-col min-h-[420px] h-[calc(100dvh-16rem)] sm:h-auto sm:min-h-[520px] sm:max-h-[750px] min-w-0">
+          <div className="bg-[#FAF7F0] border border-[#E3DDD0] rounded-2xl sm:rounded-3xl shadow-xs overflow-hidden flex flex-col min-h-[420px] h-[calc(100dvh-16rem)] sm:h-auto sm:min-h-[520px] sm:max-h-[750px] min-w-0">
             {/* Top Toolbar: Search & Info */}
-            <div className="px-4 py-2.5 border-b border-[#2C2D31] bg-[#FAFBFD] dark:bg-[#141416] flex items-center justify-between gap-3 shrink-0 min-w-0">
+            <div className="px-4 py-2.5 border-b border-[#E3DDD0] bg-[#FAFBFD] dark:bg-[#FAF7F0] flex items-center justify-between gap-3 shrink-0 min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-bold text-white truncate">
+                <span className="text-xs font-bold text-[#263746] truncate">
                   {groupType === 'announcement' ? 'Huddle Board – Announcements' : 'Huddle Chat – Group Discussion'}
                 </span>
-                <span className="text-[10px] text-[#8A8D93] shrink-0">
+                <span className="text-[10px] text-[#48565C] shrink-0">
                   ({Array.isArray(posts) ? posts.length : 0}{' '}
                   {Array.isArray(posts) && posts.length === 1 ? 'message' : 'messages'})
                 </span>
@@ -868,15 +868,15 @@ function CommunityHubContent() {
               {/* Search Toggle */}
               <div className="flex items-center gap-2 shrink-0">
                 {isSearching ? (
-                  <div className="flex items-center gap-1.5 bg-[#141416] px-2.5 py-1 rounded-xl border border-[#2C2D31]">
-                    <Search className="h-3 w-3 text-[#8A8D93]" />
+                  <div className="flex items-center gap-1.5 bg-[#FAF7F0] px-2.5 py-1 rounded-xl border border-[#E3DDD0]">
+                    <Search className="h-3 w-3 text-[#48565C]" />
                     <input
                       type="text"
                       placeholder="Search messages..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && loadMessages()}
-                      className="text-xs bg-transparent text-white focus:outline-none w-28 sm:w-44"
+                      className="text-xs bg-transparent text-[#263746] focus:outline-none w-28 sm:w-44"
                       autoFocus
                     />
                     <button
@@ -886,7 +886,7 @@ function CommunityHubContent() {
                         setIsSearching(false);
                         loadMessages();
                       }}
-                      className="text-[#8A8D93] hover:text-white"
+                      className="text-[#48565C] hover:text-[#263746]"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -895,7 +895,7 @@ function CommunityHubContent() {
                   <button
                     type="button"
                     onClick={() => setIsSearching(true)}
-                    className="p-1.5 rounded-lg text-[#8A8D93] hover:bg-gray-100 dark:hover:bg-[#1E293B] transition"
+                    className="p-1.5 rounded-lg text-[#48565C] hover:bg-gray-100 dark:hover:bg-[#1E293B] transition"
                     title="Search messages"
                   >
                     <Search className="h-3.5 w-3.5" />
@@ -906,15 +906,15 @@ function CommunityHubContent() {
 
             {/* Highlights Strip (Pinned Messages) */}
             {Array.isArray(highlightPosts) && highlightPosts.length > 0 && (
-              <div className="bg-[#141416]/70 dark:bg-[#141416]/80 px-4 py-2 border-b border-[#2C2D31] flex items-center justify-between text-xs text-[#A63D46] shrink-0 min-w-0">
+              <div className="bg-[#FAF7F0]/70 dark:bg-[#FAF7F0]/80 px-4 py-2 border-b border-[#E3DDD0] flex items-center justify-between text-xs text-[#174F4B] shrink-0 min-w-0">
                 <div className="flex items-center gap-2 overflow-hidden min-w-0">
                   <Star className="h-3.5 w-3.5 shrink-0 fill-current text-amber-500" />
                   <span className="font-bold shrink-0">Highlights:</span>
-                  <p className="truncate text-[11px] text-white min-w-0">
+                  <p className="truncate text-[11px] text-[#263746] min-w-0">
                     {highlightPosts[highlightPosts.length - 1]?.content}
                   </p>
                 </div>
-                <span className="text-[10px] text-[#8A8D93] shrink-0 ml-2">
+                <span className="text-[10px] text-[#48565C] shrink-0 ml-2">
                   {highlightPosts.length} highlighted
                 </span>
               </div>
@@ -941,24 +941,24 @@ function CommunityHubContent() {
             )}
 
             {/* Message Feed */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#FAFBFD]/40 dark:bg-[#0B0B0C]/30 min-w-0">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#FAFBFD]/40 dark:bg-[#F5F0E6]/30 min-w-0">
               {postsLoading ? (
-                <div className="py-16 text-center text-xs text-[#8A8D93]">Loading messages...</div>
+                <div className="py-16 text-center text-xs text-[#48565C]">Loading messages...</div>
               ) : !Array.isArray(posts) || posts.length === 0 ? (
                 <div className="py-16 text-center">
-                  <div className="h-12 w-12 rounded-2xl bg-[#141416] dark:bg-[#141416] text-[#A63D46] flex items-center justify-center mx-auto mb-2">
+                  <div className="h-12 w-12 rounded-2xl bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] flex items-center justify-center mx-auto mb-2">
                     {groupType === 'announcement' ? (
                       <Megaphone className="h-6 w-6" />
                     ) : (
                       <MessageSquare className="h-6 w-6" />
                     )}
                   </div>
-                  <h3 className="text-xs font-bold text-white">
+                  <h3 className="text-xs font-bold text-[#263746]">
                     {groupType === 'announcement'
                       ? 'No announcements published on Huddle Board yet'
                       : 'No messages yet in Huddle Chat'}
                   </h3>
-                  <p className="text-[11px] text-[#8A8D93] mt-1 max-w-sm mx-auto">
+                  <p className="text-[11px] text-[#48565C] mt-1 max-w-sm mx-auto">
                     {groupType === 'announcement'
                       ? 'The Huddle Owner and Guardians will publish official updates here.'
                       : 'Be the first to say hello and start the conversation!'}
@@ -988,7 +988,7 @@ function CommunityHubContent() {
                             alt={post.author?.name || 'User'}
                             className="h-4 w-4 rounded-full object-cover shrink-0"
                           />
-                          <span className="text-[11px] font-bold text-white truncate">
+                          <span className="text-[11px] font-bold text-[#263746] truncate">
                             {post.author?.name || post.author?.username}
                           </span>
                           {post.author?._id === community.creator?._id && (
@@ -1004,8 +1004,8 @@ function CommunityHubContent() {
                         <div
                           className={`rounded-2xl p-3 shadow-xs relative transition min-w-0 max-w-full ${
                             isOwn
-                              ? 'bg-[#A63D46] text-white rounded-br-xs'
-                              : 'bg-white dark:bg-[#1E293B] text-white border border-[#2C2D31] rounded-bl-xs'
+                              ? 'bg-[#174F4B] text-white rounded-br-xs'
+                              : 'bg-white dark:bg-[#1E293B] text-[#263746] border border-[#E3DDD0] rounded-bl-xs'
                           }`}
                         >
                           {/* Highlights Indicator */}
@@ -1024,8 +1024,8 @@ function CommunityHubContent() {
                               }}
                               className={`mb-2 p-2 rounded-xl text-[11px] border-l-2 cursor-pointer transition min-w-0 ${
                                 isOwn
-                                  ? 'bg-[#1357C4] border-white/70 text-white/90 hover:bg-[#1048A3]'
-                                  : 'bg-[#F1F5F9] dark:bg-[#141416] border-[#A63D46] text-[#8A8D93] hover:bg-[#E2E8F0]'
+                                  ? 'bg-[#1357C4] border-white/70 text-[#263746]/90 hover:bg-[#1048A3]'
+                                  : 'bg-[#F1F5F9] dark:bg-[#FAF7F0] border-[#174F4B] text-[#48565C] hover:bg-[#E2E8F0]'
                               }`}
                             >
                               <span className="font-bold block truncate">
@@ -1072,11 +1072,11 @@ function CommunityHubContent() {
                                   rel="noopener noreferrer"
                                   className={`p-2.5 rounded-xl flex items-center gap-2.5 transition max-w-full ${
                                     isOwn
-                                      ? 'bg-white/20 text-white hover:bg-white/30'
-                                      : 'bg-[#141416] text-white hover:bg-[#141416]'
+                                      ? 'bg-white/20 text-[#263746] hover:bg-white/30'
+                                      : 'bg-[#FAF7F0] text-[#263746] hover:bg-[#FAF7F0]'
                                   }`}
                                 >
-                                  <FileText className="h-6 w-6 shrink-0 text-[#A63D46]" />
+                                  <FileText className="h-6 w-6 shrink-0 text-[#174F4B]" />
                                   <div className="min-w-0 flex-1">
                                     <p className="text-xs font-bold truncate">
                                       {post.fileName || 'Document File'}
@@ -1101,7 +1101,7 @@ function CommunityHubContent() {
                           {/* Timestamp & Status */}
                           <div
                             className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${
-                              isOwn ? 'text-white/80' : 'text-[#8A8D93]'
+                              isOwn ? 'text-white/80' : 'text-[#48565C]'
                             }`}
                           >
                             {post.isEdited && <span className="italic mr-1">edited</span>}
@@ -1111,7 +1111,7 @@ function CommunityHubContent() {
                                 minute: '2-digit',
                               })}
                             </span>
-                            {isOwn && <CheckCheck className="h-3 w-3 text-white/90" />}
+                            {isOwn && <CheckCheck className="h-3 w-3 text-[#263746]/90" />}
                           </div>
                         </div>
 
@@ -1124,7 +1124,7 @@ function CommunityHubContent() {
                                 isReactionPickerOpen ? null : post._id
                               )
                             }
-                            className="p-1 rounded-full text-[#8A8D93] hover:bg-gray-200 dark:hover:bg-[#1E293B] cursor-pointer"
+                            className="p-1 rounded-full text-[#48565C] hover:bg-gray-200 dark:hover:bg-[#1E293B] cursor-pointer"
                             title="React"
                           >
                             <Smile className="h-3.5 w-3.5" />
@@ -1135,7 +1135,7 @@ function CommunityHubContent() {
                             onClick={() =>
                               setActiveMenuPostId(isMenuOpen ? null : post._id)
                             }
-                            className="p-1 rounded-full text-[#8A8D93] hover:bg-gray-200 dark:hover:bg-[#1E293B] cursor-pointer"
+                            className="p-1 rounded-full text-[#48565C] hover:bg-gray-200 dark:hover:bg-[#1E293B] cursor-pointer"
                             title="More"
                           >
                             <MoreVertical className="h-3.5 w-3.5" />
@@ -1145,13 +1145,13 @@ function CommunityHubContent() {
 
                       {/* Emoji Picker Popup */}
                       {isReactionPickerOpen && (
-                        <div className="z-20 mt-1 flex items-center gap-1 bg-white dark:bg-[#1E293B] p-1.5 rounded-2xl shadow-xl border border-[#2C2D31]">
+                        <div className="z-20 mt-1 flex items-center gap-1 bg-white dark:bg-[#1E293B] p-1.5 rounded-2xl shadow-xl border border-[#E3DDD0]">
                           {EMOJI_LIST.map((em) => (
                             <button
                               key={em}
                               type="button"
                               onClick={() => handleToggleReaction(post._id, em)}
-                              className="h-7 w-7 text-sm rounded-lg hover:bg-gray-100 dark:hover:bg-[#141416] flex items-center justify-center transition cursor-pointer hover:scale-125"
+                              className="h-7 w-7 text-sm rounded-lg hover:bg-gray-100 dark:hover:bg-[#FAF7F0] flex items-center justify-center transition cursor-pointer hover:scale-125"
                             >
                               {em}
                             </button>
@@ -1176,8 +1176,8 @@ function CommunityHubContent() {
                                 onClick={() => handleToggleReaction(post._id, emoji)}
                                 className={`px-2 py-0.5 rounded-full text-[11px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
                                   hasReacted
-                                    ? 'bg-[#141416] border-[#A63D46] text-[#A63D46] dark:bg-[#141416] dark:border-[#A63D46] dark:text-[#A63D46]'
-                                    : 'bg-white dark:bg-[#1E293B] border-[#2C2D31] text-[#8A8D93]'
+                                    ? 'bg-[#FAF7F0] border-[#174F4B] text-[#174F4B] dark:bg-[#FAF7F0] dark:border-[#174F4B] dark:text-[#174F4B]'
+                                    : 'bg-white dark:bg-[#1E293B] border-[#E3DDD0] text-[#48565C]'
                                 }`}
                               >
                                 <span>{emoji}</span>
@@ -1190,14 +1190,14 @@ function CommunityHubContent() {
 
                       {/* Context Menu Dropdown */}
                       {isMenuOpen && (
-                        <div className="z-30 mt-1 w-44 bg-white dark:bg-[#1E293B] rounded-2xl shadow-xl border border-[#2C2D31] py-1 text-xs text-white">
+                        <div className="z-30 mt-1 w-44 bg-white dark:bg-[#1E293B] rounded-2xl shadow-xl border border-[#E3DDD0] py-1 text-xs text-[#263746]">
                           <button
                             type="button"
                             onClick={() => {
                               setReplyingTo(post);
                               setActiveMenuPostId(null);
                             }}
-                            className="w-full text-left px-3 py-1.5 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                            className="w-full text-left px-3 py-1.5 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                           >
                             <Reply className="h-3.5 w-3.5 text-blue-500" /> Reply
                           </button>
@@ -1205,7 +1205,7 @@ function CommunityHubContent() {
                           <button
                             type="button"
                             onClick={() => handleCopyText(post.content)}
-                            className="w-full text-left px-3 py-1.5 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                            className="w-full text-left px-3 py-1.5 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                           >
                             <Copy className="h-3.5 w-3.5 text-gray-500" /> Copy Text
                           </button>
@@ -1215,7 +1215,7 @@ function CommunityHubContent() {
                             <button
                               type="button"
                               onClick={() => handleToggleHighlight(post._id)}
-                              className="w-full text-left px-3 py-1.5 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                              className="w-full text-left px-3 py-1.5 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                             >
                               <Star className="h-3.5 w-3.5 text-amber-500" />
                               {post.isPinned ? 'Remove Highlight' : 'Highlight Message'}
@@ -1231,9 +1231,9 @@ function CommunityHubContent() {
                                 setEditText(post.content);
                                 setActiveMenuPostId(null);
                               }}
-                              className="w-full text-left px-3 py-1.5 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                              className="w-full text-left px-3 py-1.5 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                             >
-                              <Edit2 className="h-3.5 w-3.5 text-[#8A8D93]" /> Edit Message
+                              <Edit2 className="h-3.5 w-3.5 text-[#48565C]" /> Edit Message
                             </button>
                           )}
 
@@ -1268,7 +1268,7 @@ function CommunityHubContent() {
                     value={editText}
                     onChange={(e) => setEditText(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSaveEdit()}
-                    className="w-full px-3 py-1.5 text-xs rounded-xl border border-amber-300 dark:border-amber-700 bg-[#141416] text-white"
+                    className="w-full px-3 py-1.5 text-xs rounded-xl border border-amber-300 dark:border-amber-700 bg-[#FAF7F0] text-[#263746]"
                     autoFocus
                   />
                 </div>
@@ -1276,14 +1276,14 @@ function CommunityHubContent() {
                   <button
                     type="button"
                     onClick={() => setEditingPost(null)}
-                    className="px-3 py-1.5 text-xs font-semibold text-[#8A8D93]"
+                    className="px-3 py-1.5 text-xs font-semibold text-[#48565C]"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={handleSaveEdit}
-                    className="px-3.5 py-1.5 bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow text-xs font-bold rounded-xl shadow-xs"
+                    className="px-3.5 py-1.5 bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 text-white shadow-glow text-xs font-bold rounded-xl shadow-xs"
                   >
                     Save
                   </button>
@@ -1293,18 +1293,18 @@ function CommunityHubContent() {
 
             {/* Replying Banner */}
             {replyingTo && (
-              <div className="px-4 py-2 bg-[#141416] dark:bg-[#141416] border-t border-[#2C2D31] flex items-center justify-between shrink-0 min-w-0">
-                <div className="flex items-center gap-2 overflow-hidden text-xs text-[#A63D46] min-w-0">
+              <div className="px-4 py-2 bg-[#FAF7F0] dark:bg-[#FAF7F0] border-t border-[#E3DDD0] flex items-center justify-between shrink-0 min-w-0">
+                <div className="flex items-center gap-2 overflow-hidden text-xs text-[#174F4B] min-w-0">
                   <Reply className="h-3.5 w-3.5 shrink-0" />
                   <span className="font-bold shrink-0">Replying to {replyingTo.author?.name}:</span>
-                  <span className="truncate text-[#8A8D93]">
+                  <span className="truncate text-[#48565C]">
                     {replyingTo.content}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setReplyingTo(null)}
-                  className="text-[#8A8D93] hover:text-white dark:hover:text-white shrink-0"
+                  className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746] shrink-0"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1313,22 +1313,22 @@ function CommunityHubContent() {
 
             {/* Selected File / Audio Preview Banner */}
             {selectedFile && (
-              <div className="px-4 py-2 bg-[#141416] border-t border-[#2C2D31] flex items-center justify-between shrink-0 min-w-0">
+              <div className="px-4 py-2 bg-[#FAF7F0] border-t border-[#E3DDD0] flex items-center justify-between shrink-0 min-w-0">
                 <div className="flex items-center gap-2 overflow-hidden text-xs min-w-0">
-                  {fileType === 'image' && <ImageIcon className="h-4 w-4 text-[#A63D46] shrink-0" />}
-                  {fileType === 'audio' && <Volume2 className="h-4 w-4 text-[#A63D46] shrink-0" />}
+                  {fileType === 'image' && <ImageIcon className="h-4 w-4 text-[#174F4B] shrink-0" />}
+                  {fileType === 'audio' && <Volume2 className="h-4 w-4 text-[#174F4B] shrink-0" />}
                   {fileType === 'document' && <FileText className="h-4 w-4 text-amber-500 shrink-0" />}
-                  <span className="font-bold text-white truncate">
+                  <span className="font-bold text-[#263746] truncate">
                     {selectedFile.name}
                   </span>
-                  <span className="text-[10px] text-[#8A8D93] shrink-0">
+                  <span className="text-[10px] text-[#48565C] shrink-0">
                     ({(selectedFile.size / 1024).toFixed(0)} KB)
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={clearSelectedFile}
-                  className="text-[#8A8D93] hover:text-red-500 shrink-0 ml-2"
+                  className="text-[#48565C] hover:text-red-500 shrink-0 ml-2"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1339,21 +1339,21 @@ function CommunityHubContent() {
             {(groupType === 'announcement' ? canPostHuddleBoard : canPostHuddleChat) ? (
               <form
                 onSubmit={handleSendMessage}
-                className="p-3 bg-[#141416] border-t border-[#2C2D31] flex items-center gap-2 shrink-0 relative min-w-0"
+                className="p-3 bg-[#FAF7F0] border-t border-[#E3DDD0] flex items-center gap-2 shrink-0 relative min-w-0"
               >
                 {/* Emoji button */}
                 <div className="relative shrink-0">
                   <button
                     type="button"
                     onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    className="p-2 rounded-xl text-[#8A8D93] hover:bg-gray-100 dark:hover:bg-[#141416] transition cursor-pointer"
+                    className="p-2 rounded-xl text-[#48565C] hover:bg-gray-100 dark:hover:bg-[#FAF7F0] transition cursor-pointer"
                     title="Insert emoji"
                   >
                     <Smile className="h-4 w-4" />
                   </button>
 
                   {showEmojiPicker && (
-                    <div className="absolute bottom-10 left-0 z-30 flex items-center gap-1 bg-white dark:bg-[#1E293B] p-2 rounded-2xl shadow-2xl border border-[#2C2D31]">
+                    <div className="absolute bottom-10 left-0 z-30 flex items-center gap-1 bg-white dark:bg-[#1E293B] p-2 rounded-2xl shadow-2xl border border-[#E3DDD0]">
                       {EMOJI_LIST.map((em) => (
                         <button
                           key={em}
@@ -1362,7 +1362,7 @@ function CommunityHubContent() {
                             setMessageText((prev) => prev + em);
                             setShowEmojiPicker(false);
                           }}
-                          className="h-7 w-7 text-sm rounded-lg hover:bg-gray-100 dark:hover:bg-[#141416] flex items-center justify-center cursor-pointer"
+                          className="h-7 w-7 text-sm rounded-lg hover:bg-gray-100 dark:hover:bg-[#FAF7F0] flex items-center justify-center cursor-pointer"
                         >
                           {em}
                         </button>
@@ -1376,7 +1376,7 @@ function CommunityHubContent() {
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-2 rounded-xl text-[#8A8D93] hover:bg-gray-100 dark:hover:bg-[#141416] transition cursor-pointer"
+                    className="p-2 rounded-xl text-[#48565C] hover:bg-gray-100 dark:hover:bg-[#FAF7F0] transition cursor-pointer"
                     title="Photo / Video"
                   >
                     <ImageIcon className="h-4 w-4" />
@@ -1392,7 +1392,7 @@ function CommunityHubContent() {
                   <button
                     type="button"
                     onClick={() => docInputRef.current?.click()}
-                    className="p-2 rounded-xl text-[#8A8D93] hover:bg-gray-100 dark:hover:bg-[#141416] transition cursor-pointer"
+                    className="p-2 rounded-xl text-[#48565C] hover:bg-gray-100 dark:hover:bg-[#FAF7F0] transition cursor-pointer"
                     title="Document / File"
                   >
                     <Paperclip className="h-4 w-4" />
@@ -1417,7 +1417,7 @@ function CommunityHubContent() {
                       <button
                         type="button"
                         onClick={cancelRecording}
-                        className="text-xs text-[#8A8D93] hover:text-red-600"
+                        className="text-xs text-[#48565C] hover:text-red-600"
                       >
                         Cancel
                       </button>
@@ -1440,7 +1440,7 @@ function CommunityHubContent() {
                     }
                     value={messageText}
                     onChange={(e) => setMessageText(e.target.value)}
-                    className="flex-1 px-4 py-2 text-xs rounded-2xl border border-[#2C2D31] bg-[#141416] text-white focus:outline-none focus:border-[#A63D46] min-w-0"
+                    className="flex-1 px-4 py-2 text-xs rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746] focus:outline-none focus:border-[#174F4B] min-w-0"
                   />
                 )}
 
@@ -1449,7 +1449,7 @@ function CommunityHubContent() {
                   <button
                     type="button"
                     onClick={startRecording}
-                    className="p-2 rounded-xl text-[#8A8D93] hover:bg-gray-100 dark:hover:bg-[#141416] transition cursor-pointer shrink-0"
+                    className="p-2 rounded-xl text-[#48565C] hover:bg-gray-100 dark:hover:bg-[#FAF7F0] transition cursor-pointer shrink-0"
                     title="Record Voice Message"
                   >
                     <Mic className="h-4 w-4" />
@@ -1460,14 +1460,14 @@ function CommunityHubContent() {
                 <button
                   type="submit"
                   disabled={isSending || (!messageText.trim() && !selectedFile)}
-                  className="p-2.5 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow shadow-xs transition cursor-pointer disabled:opacity-40 shrink-0"
+                  className="p-2.5 rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 text-white shadow-glow shadow-xs transition cursor-pointer disabled:opacity-40 shrink-0"
                   title="Send Message"
                 >
                   <Send className="h-4 w-4" />
                 </button>
               </form>
             ) : (
-              <div className="p-3 bg-[#FAFBFD] dark:bg-[#141416] border-t border-[#2C2D31] text-center text-xs text-[#8A8D93]">
+              <div className="p-3 bg-[#FAFBFD] dark:bg-[#FAF7F0] border-t border-[#E3DDD0] text-center text-xs text-[#48565C]">
                 {groupType === 'announcement'
                   ? 'Only the Huddle Owner and authorized Guardians can publish announcements on Huddle Board.'
                   : !isMember
@@ -1524,8 +1524,8 @@ export default function CommunityHubPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0B0B0C] flex items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-3 border-[#A63D46] border-t-transparent" />
+        <div className="min-h-screen bg-[#F5F0E6] flex items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-3 border-[#174F4B] border-t-transparent" />
         </div>
       }
     >

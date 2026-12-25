@@ -18,7 +18,7 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: true,
-    backgroundColor: '#0B0B0C'
+    backgroundColor: '#F5F0E6'
   },
   plugins: {
     PushNotifications: {
@@ -26,7 +26,7 @@ const config: CapacitorConfig = {
     },
     LocalNotifications: {
       smallIcon: 'ic_stat_goreflexa',
-      iconColor: '#A63D46',
+      iconColor: '#174F4B',
       sound: 'tone_reflexa_pulse.wav'
     }
   }

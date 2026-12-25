@@ -1,12 +1,16 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import {
-  CompanionCelebration,
-  CompanionCelebrationType,
-} from '../components/companion/CompanionCelebration';
-import { useAuth } from './AuthContext';
-import { isCompanionActive } from '../utils/companionUtils';
+import React, { createContext, useContext, useState, useCallback, useMemo, ReactNode } from 'react';
+import dynamic from 'next/dynamic';
+import type { CompanionCelebrationType } from '../components/companion/CompanionCelebration';
+
+const CompanionCelebration = dynamic(
+  () =>
+    import('../components/companion/CompanionCelebration').then(
+      (m) => m.CompanionCelebration
+    ),
+  { ssr: false }
+);
 
 interface CompanionCelebrationState {
   isOpen: boolean;
@@ -28,7 +32,6 @@ interface CompanionContextType {
 const CompanionContext = createContext<CompanionContextType | undefined>(undefined);
 
 export const CompanionProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { user, isAuthenticated } = useAuth();
   const [celebration, setCelebration] = useState<CompanionCelebrationState>({
     isOpen: false,
     type: 'welcome',
@@ -37,92 +40,83 @@ export const CompanionProvider: React.FC<{ children: ReactNode }> = ({ children 
     reason: undefined,
   });
 
-  // Optional: trigger welcome once per browser session if companion is active
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (isAuthenticated && user && isCompanionActive(user)) {
-      const userId = user.id || (user as any)._id || 'me';
-      const welcomedKey = `goreflexa_welcomed_${userId}_${new Date().toDateString()}`;
-      const alreadyWelcomed = sessionStorage.getItem(welcomedKey);
-      if (!alreadyWelcomed) {
-        sessionStorage.setItem(welcomedKey, 'true');
-        // Gentle initial welcome after a brief delay
-        const timer = setTimeout(() => {
-          setCelebration({
-            isOpen: true,
-            type: 'welcome',
-          });
-        }, 1200);
-        return () => clearTimeout(timer);
-      }
-    }
-  }, [isAuthenticated, user]);
-
-  const triggerWelcome = () => {
+  const triggerWelcome = useCallback(() => {
     setCelebration({
       isOpen: true,
       type: 'welcome',
     });
-  };
+  }, []);
 
-  const celebrateHabitCreated = (habitName: string) => {
+  const celebrateHabitCreated = useCallback((habitName: string) => {
     setCelebration({
       isOpen: true,
       type: 'habit_created',
       habitName,
     });
-  };
+  }, []);
 
-  const celebrateApproval = (habitName: string, points: number = 10) => {
+  const celebrateApproval = useCallback((habitName: string, points: number = 10) => {
     setCelebration({
       isOpen: true,
       type: 'approval',
       habitName,
       points,
     });
-  };
+  }, []);
 
-  const showProofSubmitted = (habitName: string) => {
+  const showProofSubmitted = useCallback((habitName: string) => {
     setCelebration({
       isOpen: true,
       type: 'proof_submitted',
       habitName,
     });
-  };
+  }, []);
 
-  const showProofRejected = (habitName: string, reason?: string) => {
+  const showProofRejected = useCallback((habitName: string, reason?: string) => {
     setCelebration({
       isOpen: true,
       type: 'rejection',
       habitName,
       reason,
     });
-  };
+  }, []);
 
-  const closeCelebration = () => {
+  const closeCelebration = useCallback(() => {
     setCelebration((prev) => ({ ...prev, isOpen: false }));
-  };
+  }, []);
+
+  const contextValue = useMemo<CompanionContextType>(
+    () => ({
+      triggerWelcome,
+      celebrateHabitCreated,
+      celebrateApproval,
+      showProofSubmitted,
+      showProofRejected,
+      closeCelebration,
+    }),
+    [
+      triggerWelcome,
+      celebrateHabitCreated,
+      celebrateApproval,
+      showProofSubmitted,
+      showProofRejected,
+      closeCelebration,
+    ]
+  );
 
   return (
-    <CompanionContext.Provider
-      value={{
-        triggerWelcome,
-        celebrateHabitCreated,
-        celebrateApproval,
-        showProofSubmitted,
-        showProofRejected,
-        closeCelebration,
-      }}
-    >
+    <CompanionContext.Provider value={contextValue}>
       {children}
-      <CompanionCelebration
-        isOpen={celebration.isOpen}
-        type={celebration.type}
-        habitName={celebration.habitName}
-        points={celebration.points}
-        reason={celebration.reason}
-        onClose={closeCelebration}
-      />
+      {celebration.isOpen && (
+        <CompanionCelebration
+          isOpen={celebration.isOpen}
+          type={celebration.type}
+          habitName={celebration.habitName}
+          points={celebration.points}
+          reason={celebration.reason}
+          onClose={closeCelebration}
+        />
+      )}
     </CompanionContext.Provider>
   );
 };

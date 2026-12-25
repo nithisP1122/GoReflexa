@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { User, IUser } from '../models/User';
-import { sendOtpEmail, EmailDeliveryError } from '../config/mailer';
+import { sendOtpEmail, sendPasswordChangedEmail, EmailDeliveryError, isMailerConfigured } from '../config/mailer';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { generate8DigitId } from '../utils/idGenerator';
@@ -17,14 +17,54 @@ import { getJwtSecret } from '../config/jwtConfig';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_REGEX = /^[a-z0-9_]{3,30}$/;
-const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_EXPIRY_MINUTES = 5;
+const OTP_EXPIRY_MS = OTP_EXPIRY_MINUTES * 60 * 1000; // 5 minutes
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
 const OTP_MAX_RESENDS_PER_HOUR = 5;
 const OTP_MAX_FAILED_ATTEMPTS = 5;
 const OTP_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 
-// In-memory IP abuse protection for OTP requests (sliding 15-min window, max 20 requests/IP)
+// In-memory IP abuse protection for OTP requests (sliding 15-min window, max 25 requests/IP)
 const ipOtpTracker = new Map<string, { count: number; resetAt: number }>();
+// In-memory brute-force protection for failed logins (sliding 15-min window, max 15 failures per IP+identifier)
+const loginFailTracker = new Map<string, { count: number; resetAt: number }>();
+
+const getClientIp = (req: Request): string =>
+  (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+  req.socket?.remoteAddress ||
+  'unknown';
+
+const checkLoginRateLimit = (
+  req: Request,
+  identifier: string
+): { allowed: boolean; retryAfterSeconds?: number } => {
+  const key = `${getClientIp(req)}:${identifier}`;
+  const now = Date.now();
+  const entry = loginFailTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    if (entry) loginFailTracker.delete(key);
+    return { allowed: true };
+  }
+  if (entry.count >= 15) {
+    return { allowed: false, retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { allowed: true };
+};
+
+const recordFailedLogin = (req: Request, identifier: string): void => {
+  const key = `${getClientIp(req)}:${identifier}`;
+  const now = Date.now();
+  const entry = loginFailTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    loginFailTracker.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  } else {
+    entry.count += 1;
+  }
+};
+
+const clearFailedLogin = (req: Request, identifier: string): void => {
+  loginFailTracker.delete(`${getClientIp(req)}:${identifier}`);
+};
 
 const checkIpOtpRateLimit = (req: Request): { allowed: boolean; retryAfterSeconds?: number } => {
   const ip =
@@ -76,7 +116,11 @@ export const timingSafeHashEqual = (a?: string, b?: string): boolean => {
 
 const generateToken = (user: IUser): string => {
   const secret = getJwtSecret();
-  return jwt.sign({ id: user._id, role: user.role }, secret, { expiresIn: '7d' });
+  return jwt.sign(
+    { id: user._id, role: user.role, tv: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0 },
+    secret,
+    { expiresIn: '7d' }
+  );
 };
 
 const checkUserOtpResendAllowed = (
@@ -216,14 +260,15 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         return;
       }
 
+      const sentAt = new Date();
       const prevLastSentAt = existingEmail.otpLastSentAt;
       const prevResendCount = existingEmail.otpResendCount || 0;
       const otp = generateOtpCode();
       existingEmail.name = cleanName;
       existingEmail.password = password;
       existingEmail.emailVerificationOtp = hashOtp(otp);
-      existingEmail.emailVerificationOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
-      existingEmail.otpLastSentAt = new Date();
+      existingEmail.emailVerificationOtpExpires = new Date(sentAt.getTime() + OTP_EXPIRY_MS);
+      existingEmail.otpLastSentAt = sentAt;
       existingEmail.otpResendCount = prevResendCount + 1;
       existingEmail.otpFailedAttempts = 0;
       await existingEmail.save();
@@ -233,7 +278,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
           to: existingEmail.email,
           otp,
           purpose: 'Account Verification',
-          expiresMinutes: 10,
+          expiresMinutes: OTP_EXPIRY_MINUTES,
+          recipientName: existingEmail.name,
+          templateType: 'register_verification',
+          idempotencyKey: `reg-resend:${existingEmail._id}:${sentAt.getTime()}:${hashOtp(otp).slice(0, 8)}`,
         });
       } catch (mailErr: any) {
         existingEmail.emailVerificationOtp = undefined;
@@ -272,9 +320,20 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    if (!isMailerConfigured()) {
+      res.status(503).json({
+        success: false,
+        code: 'EMAIL_SERVICE_NOT_CONFIGURED',
+        message:
+          'Email service is not configured on the server. Configure RESEND_API_KEY or backup SMTP credentials and try again.',
+      });
+      return;
+    }
+
     const hasAgreed = Boolean(termsAccepted && privacyAccepted);
     const displayId = await generate8DigitId();
     const otp = generateOtpCode();
+    const sentAt = new Date();
 
     const newUser = await User.create({
       name: cleanName,
@@ -285,15 +344,15 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       displayId,
       isEmailVerified: false,
       emailVerificationOtp: hashOtp(otp),
-      emailVerificationOtpExpires: new Date(Date.now() + OTP_EXPIRY_MS),
-      otpLastSentAt: new Date(),
+      emailVerificationOtpExpires: new Date(sentAt.getTime() + OTP_EXPIRY_MS),
+      otpLastSentAt: sentAt,
       otpResendCount: 1,
       otpFailedAttempts: 0,
       termsAccepted: Boolean(termsAccepted),
       privacyAccepted: Boolean(privacyAccepted),
       consentTimestamp: hasAgreed ? new Date() : null,
-      subscriptionStatus: 'active',
-      subscriptionPlan: 'Open Community Access',
+      subscriptionStatus: 'unpaid',
+      subscriptionPlan: 'Free Preview',
       privacySettings: {
         isPrivateProfile: true,
         isPublicProfile: false,
@@ -307,7 +366,10 @@ export const register = async (req: Request, res: Response): Promise<void> => {
         to: newUser.email,
         otp,
         purpose: 'Account Verification',
-        expiresMinutes: 10,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+        recipientName: newUser.name,
+        templateType: 'register_verification',
+        idempotencyKey: `reg-new:${newUser._id}:${sentAt.getTime()}:${hashOtp(otp).slice(0, 8)}`,
       });
     } catch (mailErr: any) {
       // Remove the brand-new unverified user so failed SMTP delivery does not lock their email/username
@@ -480,12 +542,13 @@ export const resendVerificationOtp = async (req: Request, res: Response): Promis
       return;
     }
 
+    const sentAt = new Date();
     const prevLastSentAt = user.otpLastSentAt;
     const prevResendCount = user.otpResendCount || 0;
     const otp = generateOtpCode();
     user.emailVerificationOtp = hashOtp(otp);
-    user.emailVerificationOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
-    user.otpLastSentAt = new Date();
+    user.emailVerificationOtpExpires = new Date(sentAt.getTime() + OTP_EXPIRY_MS);
+    user.otpLastSentAt = sentAt;
     user.otpResendCount = prevResendCount + 1;
     user.otpFailedAttempts = 0;
     await user.save();
@@ -495,7 +558,10 @@ export const resendVerificationOtp = async (req: Request, res: Response): Promis
         to: user.email,
         otp,
         purpose: 'Account Verification',
-        expiresMinutes: 10,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+        recipientName: user.name,
+        templateType: 'register_verification',
+        idempotencyKey: `verify-resend:${user._id}:${sentAt.getTime()}:${hashOtp(otp).slice(0, 8)}`,
       });
     } catch (mailErr: any) {
       user.emailVerificationOtp = undefined;
@@ -535,11 +601,22 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     }
 
     const identifier = String(rawIdentifier).toLowerCase().trim();
+    const loginLimit = checkLoginRateLimit(req, identifier);
+    if (!loginLimit.allowed) {
+      res.status(429).json({
+        success: false,
+        message: 'Too many failed sign-in attempts. Please wait a few minutes and try again.',
+        retryAfterSeconds: loginLimit.retryAfterSeconds,
+      });
+      return;
+    }
+
     const user = await User.findOne({
       $or: [{ email: identifier }, { username: identifier }],
     }).select('+password +role');
 
     if (!user) {
+      recordFailedLogin(req, identifier);
       sendError(res, 'Invalid email or password. Please verify your credentials.', 401);
       return;
     }
@@ -551,9 +628,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
+      recordFailedLogin(req, identifier);
       sendError(res, 'Invalid email or password. Please verify your credentials.', 401);
       return;
     }
+
+    clearFailedLogin(req, identifier);
 
     // Block unverified new registrations until email OTP verification completes
     if (user.isEmailVerified === false) {
@@ -605,12 +685,27 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
     }
 
     const cleanEmail = String(email).toLowerCase().trim();
+    if (!isMailerConfigured()) {
+      res.status(503).json({
+        success: false,
+        code: 'EMAIL_SERVICE_NOT_CONFIGURED',
+        message:
+          'Email service is not configured on the server. Configure RESEND_API_KEY or backup SMTP credentials and try again.',
+      });
+      return;
+    }
+
     const user = await User.findOne({ email: cleanEmail }).select(
       '+otpLastSentAt +otpResendCount +otpLockedUntil +resetPasswordOtp +resetPasswordToken'
     );
 
     if (!user) {
-      sendError(res, 'No account found with this email address. Please check the email and try again.', 404);
+      // Do not reveal whether an email address is registered (prevents account enumeration)
+      sendSuccess(res, 'If an account exists with this email address, a 6-digit password reset OTP has been sent.', {
+        email: cleanEmail,
+        otpExpiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+        resendCooldownSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+      });
       return;
     }
 
@@ -629,15 +724,16 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
       return;
     }
 
+    const sentAt = new Date();
     const prevLastSentAt = user.otpLastSentAt;
     const prevResendCount = user.otpResendCount || 0;
     const otp = generateOtpCode();
     user.resetPasswordOtp = hashOtp(otp);
-    user.resetPasswordOtpExpires = new Date(Date.now() + OTP_EXPIRY_MS);
+    user.resetPasswordOtpExpires = new Date(sentAt.getTime() + OTP_EXPIRY_MS);
     user.resetPasswordToken = undefined;
     user.resetOtpVerified = false;
     user.resetOtpVerifiedUntil = undefined;
-    user.otpLastSentAt = new Date();
+    user.otpLastSentAt = sentAt;
     user.otpResendCount = prevResendCount + 1;
     user.otpFailedAttempts = 0;
     await user.save();
@@ -647,7 +743,10 @@ export const forgotPassword = async (req: Request, res: Response): Promise<void>
         to: user.email,
         otp,
         purpose: 'Password Reset',
-        expiresMinutes: 10,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+        recipientName: user.name,
+        templateType: 'password_reset',
+        idempotencyKey: `pwd-reset:${user._id}:${sentAt.getTime()}:${hashOtp(otp).slice(0, 8)}`,
       });
     } catch (mailErr: any) {
       user.resetPasswordOtp = undefined;
@@ -843,6 +942,7 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     }
 
     user.password = String(newPassword);
+    user.tokenVersion = (typeof user.tokenVersion === 'number' ? user.tokenVersion : 0) + 1;
     user.resetPasswordOtp = undefined;
     user.resetPasswordOtpExpires = undefined;
     user.resetPasswordToken = undefined;
@@ -852,6 +952,8 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
     user.otpLockedUntil = undefined;
     user.otpResendCount = 0;
     await user.save();
+
+    sendPasswordChangedEmail({ to: user.email, action: 'Password Reset' }).catch(() => {});
 
     sendSuccess(res, 'Password has been successfully reset! You can now log in with your new password.');
   } catch (error: any) {
@@ -923,19 +1025,25 @@ export const updateProfile = async (req: AuthenticatedRequest, res: Response): P
 
 export const changePassword = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword, confirmPassword } = req.body;
 
     if (!currentPassword || !newPassword) {
       sendError(res, 'Please provide both current and new passwords', 400);
       return;
     }
 
-    if (newPassword.length < 6) {
-      sendError(res, 'New password must be at least 6 characters', 400);
+    if (confirmPassword !== undefined && confirmPassword !== newPassword) {
+      sendError(res, 'New password and confirm password do not match', 400);
       return;
     }
 
-    const user = await User.findById(req.user!._id).select('+password');
+    const pwdCheck = validateNewPassword(newPassword);
+    if (!pwdCheck.valid) {
+      sendError(res, pwdCheck.message || 'New password must be at least 8 characters with a letter and a number', 400);
+      return;
+    }
+
+    const user = await User.findById(req.user!._id).select('+password +role');
     if (!user) {
       sendError(res, 'User not found', 404);
       return;
@@ -948,11 +1056,32 @@ export const changePassword = async (req: AuthenticatedRequest, res: Response): 
     }
 
     user.password = newPassword;
+    user.tokenVersion = (typeof user.tokenVersion === 'number' ? user.tokenVersion : 0) + 1;
     await user.save();
 
-    sendSuccess(res, 'Password changed successfully');
+    sendPasswordChangedEmail({ to: user.email, action: 'Password Changed' }).catch(() => {});
+
+    const freshToken = generateToken(user);
+    sendSuccess(res, 'Password changed successfully. All other sessions have been signed out.', {
+      token: freshToken,
+    });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to change password', 500);
+  }
+};
+
+export const logoutAllSessions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const user = await User.findById(req.user!._id);
+    if (!user) {
+      sendError(res, 'User not found', 404);
+      return;
+    }
+    user.tokenVersion = (typeof user.tokenVersion === 'number' ? user.tokenVersion : 0) + 1;
+    await user.save();
+    sendSuccess(res, 'Signed out from all active sessions successfully.');
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to sign out from all sessions', 500);
   }
 };
 

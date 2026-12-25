@@ -1,4 +1,5 @@
 import admin from 'firebase-admin';
+import fs from 'fs';
 
 export interface NativePushPayload {
   title: string;
@@ -21,7 +22,7 @@ export interface NativePushPayload {
   image?: string;
 }
 
-export const EXPECTED_FIREBASE_PROJECT_ID = 'goreflexa-app-7e376';
+export const EXPECTED_FIREBASE_PROJECT_ID = 'goreflexa-app-7e376-be305';
 
 export interface FirebaseConfigStatus {
   isConfigured: boolean;
@@ -59,9 +60,17 @@ export const maskToken = (token?: string): string => {
  * without ever including raw credential content in error messages.
  */
 export const parseServiceAccountCredentials = (raw: string): ParsedServiceAccount => {
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
   if (!trimmed) {
     throw new Error('FIREBASE_SERVICE_ACCOUNT is empty.');
+  }
+
+  // Safely strip accidental wrapping quotes from env copy-paste
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
   }
 
   let parsed: unknown;
@@ -69,7 +78,8 @@ export const parseServiceAccountCredentials = (raw: string): ParsedServiceAccoun
     parsed = JSON.parse(trimmed);
   } catch {
     try {
-      const decoded = Buffer.from(trimmed, 'base64').toString('utf-8').trim();
+      const compactB64 = trimmed.replace(/\s+/g, '');
+      const decoded = Buffer.from(compactB64, 'base64').toString('utf-8').trim();
       parsed = JSON.parse(decoded);
     } catch {
       throw new Error('FIREBASE_SERVICE_ACCOUNT is neither valid JSON nor valid Base64-encoded JSON.');
@@ -91,11 +101,16 @@ export const parseServiceAccountCredentials = (raw: string): ParsedServiceAccoun
     );
   }
 
+  const normalizedKey = privateKeyRaw.replace(/\\n/g, '\n').trim();
+  if (!normalizedKey.includes('-----BEGIN') || !normalizedKey.includes('PRIVATE KEY-----')) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT private_key does not appear to be a valid PEM private key.');
+  }
+
   return {
     ...(record as admin.ServiceAccount),
     project_id: projectId,
     client_email: clientEmail,
-    private_key: privateKeyRaw.replace(/\\n/g, '\n'),
+    private_key: normalizedKey,
   };
 };
 
@@ -214,8 +229,23 @@ export const initFirebaseAdmin = (): admin.app.App | null => {
       return firebaseApp;
     }
 
-    // 4. Check for Google Application Default Credentials
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    // 4. Check for Google Application Default Credentials JSON file path
+    const gacPath = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
+    if (gacPath && fs.existsSync(gacPath)) {
+      const rawJson = fs.readFileSync(gacPath, 'utf8');
+      const parsedCreds = parseServiceAccountCredentials(rawJson);
+      configuredProjectId = parsedCreds.project_id;
+      const maskedEmail = parsedCreds.client_email ? `${parsedCreds.client_email.split('@')[0]}@...` : 'unknown';
+      firebaseApp = admin.initializeApp({
+        credential: admin.credential.cert(parsedCreds),
+        projectId: configuredProjectId,
+      });
+      isConfigured = true;
+      lastInitWarning = null;
+      console.log(`[FirebaseAdmin] Initialized successfully from credentials file. Project: "${configuredProjectId}", Account: "${maskedEmail}".`);
+      logProjectMismatchIfNeeded(configuredProjectId);
+      return firebaseApp;
+    } else if (gacPath) {
       firebaseApp = admin.initializeApp({
         credential: admin.credential.applicationDefault(),
       });
@@ -234,7 +264,11 @@ export const initFirebaseAdmin = (): admin.app.App | null => {
     );
   } catch (err: any) {
     lastInitWarning = 'Firebase Admin initialization failed due to invalid credentials configuration.';
-    console.error('[FirebaseAdmin] Initialization failure:', err?.message || 'Unknown error');
+    const safeMsg =
+      typeof err?.message === 'string' && !err.message.includes('PRIVATE KEY')
+        ? err.message.slice(0, 200)
+        : 'Invalid Firebase credential format';
+    console.error('[FirebaseAdmin] Initialization failure:', safeMsg);
   }
 
   return null;
@@ -279,7 +313,16 @@ export const sendNativePush = async (
   try {
     const isCall =
       payload.data?.notificationType === 'incoming_call' ||
-      payload.data?.type === 'incoming_call';
+      payload.data?.notificationType === 'voice_call' ||
+      payload.data?.notificationType === 'video_call' ||
+      payload.data?.type === 'incoming_call' ||
+      payload.data?.type === 'voice_call' ||
+      payload.data?.type === 'video_call';
+    const isVideoCall =
+      isCall &&
+      (payload.data?.callType === 'video' ||
+        payload.data?.notificationType === 'video_call' ||
+        payload.data?.type === 'video_call');
     const isAlarm =
       payload.data?.notificationType === 'alarm' ||
       payload.data?.type === 'alarm';
@@ -292,11 +335,16 @@ export const sendNativePush = async (
       payload.data?.notificationType === 'habit_reminder' ||
       payload.data?.notificationType === 'proof_approved' ||
       payload.data?.notificationType === 'proof_rejected' ||
-      payload.data?.type === 'habit';
+      payload.data?.type === 'habit' ||
+      payload.data?.type === 'habit_reminder';
 
     const channelId =
       payload.channelId ||
-      (isAlarm
+      (isCall
+        ? isVideoCall
+          ? 'goreflexa_video_calls_v3'
+          : 'goreflexa_voice_calls_v3'
+        : isAlarm
         ? 'goreflexa_alarms_v3'
         : isMissedOrEndedCall
         ? 'goreflexa_missed_calls_v2'
@@ -329,13 +377,12 @@ export const sendNativePush = async (
       payload.data?.notificationType === 'call_cancelled' ||
       payload.data?.type === 'call_cancelled';
 
-    // For incoming calls, call cancellations, AND habit alarms, send a high-priority data-only FCM
-    // message so Android's GoReflexaFirebaseMessagingService ALWAYS executes onMessageReceived()
-    // in foreground, background, locked, and swiped-away states (playing/stopping the configured
-    // ringtone or alarm sound immediately via RingtonePlayerManager, showing Accept/Decline or
-    // Snooze/Dismiss + lock-screen UI, and preventing OS duplicate notifications).
+    // For incoming calls, call cancellations, habit alarms, AND habit reminders, send a high-priority
+    // data-only FCM message so Android's GoReflexaFirebaseMessagingService ALWAYS executes
+    // onMessageReceived() in foreground, background, locked, and swiped-away states (playing/stopping
+    // ringtone/alarm audio cleanly AND deduplicating habit reminders against native AlarmManager).
     const message: admin.messaging.MulticastMessage =
-      isCall || isCallCancelled || isAlarm
+      isCall || isCallCancelled || isAlarm || isHabitReminder
         ? {
             tokens: uniqueTokens,
             data: {
@@ -397,9 +444,12 @@ export const sendNativePush = async (
               defaultSound: true,
               defaultVibrateTimings: true,
               priority: 'high',
-              visibility: 'public',
+              visibility:
+                payload.data?.notificationType === 'message' || payload.data?.type === 'message'
+                  ? 'private'
+                  : 'public',
               icon: 'ic_stat_goreflexa',
-              color: '#A63D46',
+              color: '#174F4B',
               tag: resolvedTag,
             },
           },

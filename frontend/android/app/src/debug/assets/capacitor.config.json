@@ -1,24 +1,24 @@
 {
-  "appId": "com.goreflexa.app",
-  "appName": "GoReflexa",
+  "appId": "com.goreflexa.app.debug",
+  "appName": "GoReflexa Debug",
   "webDir": "public",
   "server": {
-    "url": "https://app.goreflexa.com",
-    "cleartext": false,
-    "androidScheme": "https",
+    "url": "http://localhost:3000",
+    "cleartext": true,
+    "androidScheme": "http",
     "allowNavigation": [
+      "localhost",
+      "127.0.0.1",
       "app.goreflexa.com",
       "api.goreflexa.com",
-      "goreflexa.com",
-      "localhost",
-      "127.0.0.1"
+      "goreflexa.com"
     ]
   },
   "android": {
-    "allowMixedContent": false,
+    "allowMixedContent": true,
     "captureInput": true,
     "webContentsDebuggingEnabled": true,
-    "backgroundColor": "#0B0B0C"
+    "backgroundColor": "#F5F0E6"
   },
   "plugins": {
     "PushNotifications": {
@@ -26,7 +26,7 @@
     },
     "LocalNotifications": {
       "smallIcon": "ic_stat_goreflexa",
-      "iconColor": "#A63D46",
+      "iconColor": "#174F4B",
       "sound": "tone_reflexa_pulse.wav"
     }
   }

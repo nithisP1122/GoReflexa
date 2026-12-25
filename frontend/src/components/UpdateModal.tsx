@@ -6,9 +6,12 @@ import { App } from '@capacitor/app';
 import {
   checkForUpdates,
   startAppUpdate,
+  cancelAppUpdate,
   openAndroidUnknownSourcesSettings,
   retryPendingNativeInstall,
   savePendingUpdateAttempt,
+  saveDismissedOptionalUpdateCode,
+  clearPendingUpdateAttempt,
   AppReleaseInfo,
   NativeUpdateEventDetail,
 } from '../utils/appUpdateChecker';
@@ -29,6 +32,8 @@ type UpdateUiStage =
   | 'verifying'
   | 'permission_required'
   | 'installing'
+  | 'completed'
+  | 'cancelled'
   | 'failed'
   | 'interrupted';
 
@@ -48,10 +53,16 @@ export const UpdateModal: React.FC = () => {
   // NEVER suppresses the popup after the user actually clicks "Update Now" or on a future release.
   const hiddenThisSessionVersionRef = useRef<number>(0);
   const activeAttemptRef = useRef<boolean>(false);
+  const lastCheckAtRef = useRef<number>(0);
   const releaseRef = useRef<AppReleaseInfo | null>(null);
   releaseRef.current = release;
 
   const verifyUpdateStatus = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastCheckAtRef.current < 60_000) {
+      return;
+    }
+    lastCheckAtRef.current = now;
     try {
       const result = await checkForUpdates({ force });
 
@@ -95,13 +106,22 @@ export const UpdateModal: React.FC = () => {
     }
   }, []);
 
-  // 1. Single startup version check (delayed slightly so initial screen renders fast)
+  // 1. Startup version check + low-frequency periodic check (3 min)
   useEffect(() => {
     const timer = setTimeout(() => {
       verifyUpdateStatus(false);
-    }, 1500);
+    }, 2000);
 
-    return () => clearTimeout(timer);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        verifyUpdateStatus(true);
+      }
+    }, 180_000);
+
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
   }, [verifyUpdateStatus]);
 
   // 2. Listen for native Android AppUpdateInstaller progress/verification/error events
@@ -121,13 +141,25 @@ export const UpdateModal: React.FC = () => {
       }
 
       const rel = releaseRef.current;
+      if (detail.stage === 'completed') {
+        activeAttemptRef.current = false;
+        clearPendingUpdateAttempt();
+        verifyUpdateStatus(true);
+        return;
+      }
+
       if (rel) {
         savePendingUpdateAttempt({
           targetVersion: rel.latestVersion,
           targetVersionCode: Number(rel.latestVersionCode),
           startedAt: Date.now(),
           stage: detail.stage,
-          lastError: detail.stage === 'failed' || detail.stage === 'interrupted' ? detail.message : undefined,
+          lastError:
+            detail.stage === 'failed' ||
+            detail.stage === 'interrupted' ||
+            detail.stage === 'cancelled'
+              ? detail.message
+              : undefined,
         });
       }
     };
@@ -147,8 +179,11 @@ export const UpdateModal: React.FC = () => {
       if (stage === 'permission_required' && retryPendingNativeInstall()) {
         return;
       }
-      // Force re-verification whenever returning from an active update attempt
-      verifyUpdateStatus(activeAttemptRef.current);
+      // Force-verify OS PackageManager immediately if returning from installer or permissions;
+      // bypasses 60s modal cooldown & 8s passive cache so completed updates dismiss immediately!
+      const forceVerify =
+        activeAttemptRef.current || stage === 'installing' || stage === 'permission_required';
+      verifyUpdateStatus(forceVerify);
     };
 
     const onVisibilityChange = () => {
@@ -158,6 +193,7 @@ export const UpdateModal: React.FC = () => {
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('online', handleResumeCheck);
 
     let appStateHandle: { remove: () => Promise<void> } | null = null;
     if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('App')) {
@@ -174,6 +210,7 @@ export const UpdateModal: React.FC = () => {
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', handleResumeCheck);
       if (appStateHandle) {
         appStateHandle.remove().catch(() => {});
       }
@@ -184,13 +221,26 @@ export const UpdateModal: React.FC = () => {
     return null;
   }
 
-  // Optional session-only close (NEVER allowed once mandatory or during active install)
+  const requiresOneTimeKeyMigration = Boolean(
+    !installedFromPlayStore &&
+      currentVersionCode > 0 &&
+      currentVersionCode < 104 &&
+      Number(release.latestVersionCode) >= 104
+  );
+
+  // Optional session-only + persistent dismissal (NEVER marks update completed and NEVER allowed if mandatory or mid-download)
   const canCloseTemporarily =
     !isMandatory && stage !== 'downloading' && stage !== 'verifying';
 
   const handleCloseLater = () => {
     if (!canCloseTemporarily) return;
-    hiddenThisSessionVersionRef.current = Number(release.latestVersionCode);
+    const targetCode = Number(release.latestVersionCode);
+    hiddenThisSessionVersionRef.current = targetCode;
+    saveDismissedOptionalUpdateCode(targetCode);
+    if (activeAttemptRef.current || stage === 'failed' || stage === 'interrupted') {
+      activeAttemptRef.current = false;
+      clearPendingUpdateAttempt();
+    }
     setIsOpen(false);
   };
 
@@ -212,13 +262,23 @@ export const UpdateModal: React.FC = () => {
     } else {
       setStage('installing');
       setStatusMessage(
-        'Download started. Open the downloaded GoReflexa APK from your notification bar to install in-place without losing your account or data.'
+        requiresOneTimeKeyMigration
+          ? 'Download started. Because this release upgrades app signing security, uninstall your older GoReflexa app first, then open the downloaded APK and sign back in. Your account, habits, friends, messages, and subscription remain safe.'
+          : 'Download started. Open the downloaded GoReflexa APK from your notification bar to install in-place without losing your account or data.'
       );
     }
   };
 
   const isBusy = stage === 'downloading' || stage === 'verifying';
-  const hasProblem = stage === 'failed' || stage === 'interrupted';
+  const hasProblem = stage === 'failed' || stage === 'interrupted' || stage === 'cancelled';
+
+  const handleCancelDownload = () => {
+    cancelAppUpdate();
+    activeAttemptRef.current = false;
+    setStage('cancelled');
+    setProgress(0);
+    setStatusMessage('Download cancelled. Tap Retry Update whenever you are ready.');
+  };
 
   return (
     <div
@@ -232,7 +292,7 @@ export const UpdateModal: React.FC = () => {
       aria-labelledby="update-modal-title"
     >
       <div
-        className="relative w-full max-w-md rounded-3xl bg-[#141416] border border-[#2C2D31] p-6 sm:p-7 shadow-2xl text-white transition-all transform animate-in fade-in zoom-in-95 duration-200"
+        className="relative w-full max-w-md rounded-3xl bg-[#FAF7F0] border border-[#E3DDD0] p-6 sm:p-7 shadow-2xl text-[#263746] transition-all transform animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Temporary Dismiss Button (Only if optional & not currently downloading) */}
@@ -241,7 +301,7 @@ export const UpdateModal: React.FC = () => {
             type="button"
             onClick={handleCloseLater}
             aria-label="Remind me later"
-            className="absolute top-4 right-4 p-2 rounded-full text-[#8A8D93] hover:text-white hover:bg-white/5 transition cursor-pointer"
+            className="absolute top-4 right-4 p-2 rounded-full text-[#48565C] hover:text-[#263746] hover:bg-white/5 transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -249,41 +309,41 @@ export const UpdateModal: React.FC = () => {
 
         {/* Brand & App Icon Header */}
         <div className="flex items-center gap-3.5 mb-5">
-          <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#A63D46] to-[#1A1A1D] flex items-center justify-center shadow-md shadow-[#A63D46]/25 shrink-0 border border-[#A63D46]/30">
-            <Sparkles className="h-6 w-6 text-white" />
+          <div className="h-12 w-12 rounded-2xl bg-[#DCE7DF] flex items-center justify-center shadow-md shadow-[#174F4B]/15 shrink-0 border border-[#174F4B]/30">
+            <Sparkles className="h-6 w-6 text-[#174F4B]" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#A63D46]">
-                GoReflexa Update
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#174F4B]">
+                {installedFromPlayStore ? 'Android App Update' : 'Native APK Update'}
               </span>
               {isMandatory && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/25">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-[#92400E] border border-amber-500/30">
                   Required
                 </span>
               )}
             </div>
-            <h2 id="update-modal-title" className="text-xl font-bold tracking-tight text-white">
-              New Version Available
+            <h2 id="update-modal-title" className="text-xl font-bold tracking-tight text-[#263746]">
+              New Android Release Available
             </h2>
           </div>
         </div>
 
         {/* Version Comparison Card */}
-        <div className="mb-4 p-3.5 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] flex items-center justify-between">
+        <div className="mb-4 p-3.5 rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-medium text-[#8A8D93] block">Installed Version</span>
-            <span className="text-sm font-semibold text-[#8A8D93]">
+            <span className="text-[11px] font-medium text-[#48565C] block">Installed Version</span>
+            <span className="text-sm font-semibold text-[#48565C]">
               {currentVersion ? `v${currentVersion}` : 'Installed'}
               {currentVersionCode > 0 ? ` (${currentVersionCode})` : ''}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#A63D46] text-white text-xs font-bold">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#174F4B] text-white text-xs font-bold">
             <span>&rarr;</span>
           </div>
           <div className="text-right">
-            <span className="text-[11px] font-medium text-[#8A8D93] block">Latest Version</span>
-            <span className="text-sm font-bold text-[#32D296]">
+            <span className="text-[11px] font-medium text-[#48565C] block">Latest Version</span>
+            <span className="text-sm font-bold text-[#174F4B]">
               v{release.latestVersion} ({release.latestVersionCode})
             </span>
           </div>
@@ -291,59 +351,69 @@ export const UpdateModal: React.FC = () => {
 
         {/* Mandatory Notice */}
         {isMandatory && (
-          <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-amber-300">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+          <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-[#92400E]">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
             <span>
               This update is required to keep notifications, alarms, and habit tracking synchronized.
             </span>
           </div>
         )}
 
+        {/* Legacy Signing Key Migration Notice (v1.0.0-v1.0.2 -> v1.0.4+) */}
+        {requiresOneTimeKeyMigration && (
+          <div className="mb-4 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-xs text-[#92400E]">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>
+              <strong>One-Time Upgrade Step:</strong> Download v{release.latestVersion}, uninstall the legacy v{currentVersion || '1.0.2'} APK, then install the new APK and sign back in. Your habits, messages, friends, moments, and subscription stay safe on your GoReflexa account.
+            </span>
+          </div>
+        )}
+
         {/* Release Notes */}
         <div className="mb-4">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#8A8D93] block mb-1.5">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#48565C] block mb-1.5">
             What&apos;s New
           </span>
-          <div className="p-3.5 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] text-xs leading-relaxed text-[#E2E8F0] max-h-32 overflow-y-auto">
+          <div className="p-3.5 rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] text-xs leading-relaxed text-[#263746] max-h-32 overflow-y-auto">
             {release.releaseNotes}
           </div>
           {release.fileSize && !installedFromPlayStore && (
-            <div className="mt-2 flex items-center justify-between text-[11px] text-[#8A8D93] px-1">
+            <div className="mt-2 flex items-center justify-between text-[11px] text-[#48565C] px-1">
               <span>Verified package size:</span>
-              <span className="font-semibold text-white">{release.fileSize}</span>
+              <span className="font-semibold text-[#263746]">{release.fileSize}</span>
             </div>
           )}
         </div>
 
         {/* Live Progress / Verification / Permission / Error Feedback */}
         {isBusy && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] space-y-2">
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-white">
+              <span className="font-semibold text-[#263746]">
                 {stage === 'verifying' ? 'Verifying Package...' : 'Downloading Update...'}
               </span>
-              <span className="font-bold text-[#A63D46]">{progress}%</span>
+              <span className="font-bold text-[#174F4B]">{progress}%</span>
             </div>
-            <div className="h-2 w-full rounded-full bg-[#1A1A1D] overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-[#DCE7DF]/55 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#A63D46] to-[#B64B54] transition-all duration-200"
+                className="h-full rounded-full bg-gradient-to-r from-[#174F4B] to-[#1F635D] transition-all duration-200"
                 style={{ width: `${Math.max(8, progress)}%` }}
               />
             </div>
-            {statusMessage && <p className="text-[11px] text-[#8A8D93]">{statusMessage}</p>}
+            {statusMessage && <p className="text-[11px] text-[#48565C]">{statusMessage}</p>}
           </div>
         )}
 
         {stage === 'permission_required' && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 text-xs text-amber-200">
+          <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 text-xs text-[#92400E]">
             <div className="flex items-start gap-2">
-              <Settings className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+              <Settings className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
               <span>{statusMessage}</span>
             </div>
             <button
               type="button"
               onClick={openAndroidUnknownSourcesSettings}
-              className="w-full py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold text-xs border border-amber-500/40 transition cursor-pointer"
+              className="w-full py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-[#92400E] font-semibold text-xs border border-amber-500/40 transition cursor-pointer"
             >
               Open Android Install Settings
             </button>
@@ -351,21 +421,25 @@ export const UpdateModal: React.FC = () => {
         )}
 
         {stage === 'installing' && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-[#32D296]/10 border border-[#32D296]/30 flex items-start gap-2.5 text-xs text-[#E2E8F0]">
-            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#32D296]" />
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#DCE7DF]/60 border border-[#174F4B]/30 flex items-start gap-2.5 text-xs text-[#263746]">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#174F4B]" />
             <div>
-              <strong className="block text-[#32D296] mb-0.5">Ready to Finish Installation</strong>
+              <strong className="block text-[#174F4B] mb-0.5">Ready to Finish Installation</strong>
               <span>{statusMessage}</span>
             </div>
           </div>
         )}
 
         {hasProblem && (
-          <div className="mb-4 p-3.5 rounded-2xl bg-[#A63D46]/15 border border-[#A63D46]/40 flex items-start gap-2.5 text-xs text-rose-200">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#A63D46]" />
+          <div className="mb-4 p-3.5 rounded-2xl bg-[#174F4B]/10 border border-[#174F4B]/30 flex items-start gap-2.5 text-xs text-[#263746]">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#174F4B]" />
             <div>
-              <strong className="block text-white mb-0.5">
-                {stage === 'interrupted' ? 'Update Not Completed' : 'Update Failed'}
+              <strong className="block text-[#263746] mb-0.5">
+                {stage === 'cancelled'
+                  ? 'Download Cancelled'
+                  : stage === 'interrupted'
+                  ? 'Update Not Completed'
+                  : 'Update Failed'}
               </strong>
               <span>{statusMessage || 'Please check your connection and try again.'}</span>
             </div>
@@ -379,7 +453,7 @@ export const UpdateModal: React.FC = () => {
             data-testid="update-now-btn"
             onClick={handleUpdateNow}
             disabled={isBusy}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#A63D46] hover:bg-[#B64B54] active:scale-[0.99] text-white font-semibold text-sm transition-all shadow-md shadow-[#A63D46]/25 disabled:opacity-70 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#174F4B] hover:bg-[#1F635D] active:scale-[0.99] text-white font-semibold text-sm transition-all shadow-md shadow-[#174F4B]/25 disabled:opacity-70 cursor-pointer"
           >
             {isBusy ? (
               <>
@@ -399,11 +473,23 @@ export const UpdateModal: React.FC = () => {
             )}
           </button>
 
+          {stage === 'downloading' && (
+            <button
+              type="button"
+              data-testid="update-cancel-download-btn"
+              onClick={handleCancelDownload}
+              className="w-full sm:w-auto px-5 py-3 rounded-2xl text-xs font-semibold text-[#48565C] hover:text-[#263746] border border-[#E3DDD0] hover:bg-[#DCE7DF]/40 transition cursor-pointer"
+            >
+              Cancel
+            </button>
+          )}
+
           {canCloseTemporarily && (
             <button
               type="button"
+              data-testid="update-later-btn"
               onClick={handleCloseLater}
-              className="w-full sm:w-auto px-5 py-3 rounded-2xl text-xs font-semibold text-[#8A8D93] hover:text-white hover:bg-white/5 transition cursor-pointer"
+              className="w-full sm:w-auto px-5 py-3 rounded-2xl text-xs font-semibold text-[#48565C] hover:text-[#263746] hover:bg-white/5 transition cursor-pointer"
             >
               Later
             </button>
@@ -411,9 +497,13 @@ export const UpdateModal: React.FC = () => {
         </div>
 
         {/* Security & Data Preservation Footer */}
-        <div className="mt-4 pt-3 border-t border-[#2C2D31] flex items-center justify-center gap-1.5 text-[10px] text-[#8A8D93] text-center">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#32D296] shrink-0" />
-          <span>In-Place Update &bull; Preserves Your Login, Habits &amp; Data</span>
+        <div className="mt-4 pt-3 border-t border-[#E3DDD0] flex items-center justify-center gap-1.5 text-[10px] text-[#48565C] text-center">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#174F4B] shrink-0" />
+          <span>
+            {requiresOneTimeKeyMigration
+              ? 'Account, Habits & Subscription Preserved on Server • Sign Back In After Install'
+              : 'In-Place Update • Preserves Your Login, Habits & Data'}
+          </span>
         </div>
       </div>
     </div>

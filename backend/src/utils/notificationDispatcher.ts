@@ -17,6 +17,15 @@ export const HABIT_HISTORY_NOTIFICATION_TYPES: NotificationType[] = [
   'proof_approved',
   'proof_rejected',
   'achievement',
+  'level_up',
+  'friend_request',
+  'friend_accepted',
+  'huddle_invite',
+  'social',
+  'like',
+  'comment',
+  'story_reaction',
+  'system',
 ];
 
 export const isHabitHistoryNotification = (
@@ -99,6 +108,10 @@ export const dispatchNotification = async (options: DispatchNotificationOptions)
       'friend_accepted',
       'huddle_invite',
       'community',
+      'social',
+      'like',
+      'comment',
+      'story_reaction',
     ];
     const isMutedMessage = type === 'message' && metadata?.isMuted === true;
     const shouldPush =

@@ -7,6 +7,7 @@ import { MessageCircle, Home, CalendarCheck, User, Compass } from 'lucide-react'
 import { useAuth } from '../context/AuthContext';
 import { messageService } from '../services/messageService';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
+import { getShellBootstrap } from '../utils/shellBootstrap';
 
 interface NavItem {
   id: string;
@@ -71,7 +72,7 @@ export const MobileBottomNav: React.FC = () => {
     if (!isAuthenticated || unreadInFlightRef.current) return;
     if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     const now = Date.now();
-    if (!force && now - lastUnreadFetchRef.current < 3000) return;
+    if (!force && now - lastUnreadFetchRef.current < 15000) return;
 
     unreadInFlightRef.current = true;
     lastUnreadFetchRef.current = now;
@@ -91,13 +92,22 @@ export const MobileBottomNav: React.FC = () => {
       return;
     }
 
-    loadUnreadCount(true);
-    // Lightweight 60s safety-net poll (paused when tab is hidden); realtime + events handle instant updates
+    let isMounted = true;
+    getShellBootstrap().then((boot) => {
+      if (!isMounted) return;
+      if (boot) {
+        lastUnreadFetchRef.current = Date.now();
+        setUnreadCount(boot.unreadMessagesCount);
+      } else {
+        loadUnreadCount(true);
+      }
+    });
+
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         loadUnreadCount(false);
       }
-    }, 60000);
+    }, 120000);
 
     const handleFocusSync = () => loadUnreadCount(false);
     const handleExplicitSync = () => loadUnreadCount(true);
@@ -111,7 +121,6 @@ export const MobileBottomNav: React.FC = () => {
     window.addEventListener('goreflexa_unread_messages_changed', handleExplicitSync);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    // Subscribe to shared realtime bus for instant unread badge refreshes
     const uid = user?.id || (user as any)?._id;
     const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
     const sub = uid && token ? createRealtimeSubscription(uid, token) : null;
@@ -121,6 +130,7 @@ export const MobileBottomNav: React.FC = () => {
     }
 
     return () => {
+      isMounted = false;
       clearInterval(interval);
       window.removeEventListener('focus', handleFocusSync);
       window.removeEventListener('goreflexa_unread_messages_changed', handleExplicitSync);
@@ -129,7 +139,7 @@ export const MobileBottomNav: React.FC = () => {
     };
   }, [isAuthenticated, user?.id, (user as any)?._id]);
 
-  // If user not authenticated, loading, on auth/landing pages, or inside an active individual chat on /messages, do not render
+  // Keep original visibility rules cleanly preserved
   if (
     isLoading ||
     !isAuthenticated ||
@@ -140,6 +150,7 @@ export const MobileBottomNav: React.FC = () => {
     return null;
   }
 
+  // Exact original 5-tab navigation order and names preserved
   const navItems: NavItem[] = [
     {
       id: 'messages',
@@ -178,10 +189,8 @@ export const MobileBottomNav: React.FC = () => {
     if (item.href === '/messages') {
       if (pathname === '/messages') {
         e.preventDefault();
-        // Reset any open conversation to show Inbox list
         window.dispatchEvent(new CustomEvent('goreflexa_reset_messages_view'));
       } else {
-        // Ensure clean navigation to /messages with no query params
         router.push('/messages');
       }
     }
@@ -190,7 +199,8 @@ export const MobileBottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#0B0B0C]/95 backdrop-blur-lg border-t border-[#2C2D31] pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_25px_rgba(0,0,0,0.8)] transition-colors duration-150"
+      data-testid="mobile-bottom-nav"
+      className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#FAF7F0] border-t border-[#E3DDD0] pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-6px_24px_rgba(38,55,70,0.08)] transition-colors duration-150"
     >
       <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
         {navItems.map((item) => {
@@ -204,33 +214,29 @@ export const MobileBottomNav: React.FC = () => {
             <Link
               key={item.id}
               href={item.href}
+              data-testid={`bottom-nav-${item.id}`}
               onClick={(e) => handleItemClick(item, e)}
               className="relative flex flex-col items-center justify-center py-1 transition-all group active:scale-95"
             >
-              {/* Active Indicator Top Pill with Cherry Red Glow */}
-              {isActive && (
-                <span className="absolute top-0 w-8 h-1 rounded-b-full bg-[#A63D46] shadow-sm transition-all" />
-              )}
-
               {/* Icon Container with Badge */}
               <div className="relative flex items-center justify-center">
                 <div
-                  className={`p-1 rounded-xl transition-all ${
+                  className={`px-3.5 py-1 rounded-xl transition-all ${
                     isActive
-                      ? 'text-[#A63D46]'
-                      : 'text-[#8A8D93] group-hover:text-white'
+                      ? 'bg-[#174F4B] text-[#FAF7F0] shadow-xs'
+                      : 'text-[#48565C] group-hover:text-[#263746]'
                   }`}
                 >
                   <Icon
                     className={`h-5 w-5 transition-transform ${
-                      isActive ? 'stroke-[2.5px] scale-105 drop-shadow-sm' : 'stroke-[1.8px]'
+                      isActive ? 'stroke-[2.2px]' : 'stroke-[1.8px]'
                     }`}
                   />
                 </div>
 
                 {/* Unread Messages Badge */}
                 {item.showBadge && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#A63D46] text-white text-[9px] font-extrabold flex items-center justify-center shadow-xs border border-[#0B0B0C] animate-in zoom-in-50 duration-150">
+                  <span className="absolute -top-1 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#174F4B] text-[#FAF7F0] text-[9px] font-extrabold flex items-center justify-center shadow-xs border border-[#FAF7F0] animate-in zoom-in-50 duration-150">
                     {unreadCount > 99 ? '99+' : unreadCount}
                   </span>
                 )}
@@ -238,10 +244,10 @@ export const MobileBottomNav: React.FC = () => {
 
               {/* Label */}
               <span
-                className={`text-[10px] tracking-tight transition-colors ${
+                className={`mt-0.5 text-[11px] leading-tight transition-colors ${
                   isActive
-                    ? 'font-bold text-[#A63D46]'
-                    : 'font-medium text-[#8A8D93]'
+                    ? 'font-bold text-[#174F4B]'
+                    : 'font-semibold text-[#48565C] group-hover:text-[#263746]'
                 }`}
               >
                 {item.name}

@@ -28,6 +28,13 @@ import {
   deleteModeratedPost,
   getModerationCommunities,
 } from '../controllers/adminController';
+import {
+  getContactQueries,
+  getContactQueryById,
+  updateContactQuery,
+  replyToContactQuery,
+  deleteContactQuery,
+} from '../controllers/contactController';
 import { authenticate } from '../middleware/authMiddleware';
 import { requireAdmin } from '../middleware/adminMiddleware';
 import { upload } from '../config/multer';
@@ -84,5 +91,12 @@ router.patch('/moderation/reports/:id/resolve', resolveContentReport);
 router.get('/moderation/posts', getModerationPosts);
 router.delete('/moderation/posts/:id', deleteModeratedPost);
 router.get('/moderation/communities', getModerationCommunities);
+
+// Website Contact Queries Management
+router.get('/contact-queries', getContactQueries);
+router.get('/contact-queries/:id', getContactQueryById);
+router.patch('/contact-queries/:id', updateContactQuery);
+router.post('/contact-queries/:id/reply', replyToContactQuery);
+router.delete('/contact-queries/:id', deleteContactQuery);
 
 export default router;

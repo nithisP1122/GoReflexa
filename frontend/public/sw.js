@@ -1,5 +1,5 @@
 // GoReflexa Service Worker for Cross-Platform Web Push (Windows Chrome/Edge & iOS Safari PWA)
-const CACHE_NAME = 'goreflexa-static-v10';
+const CACHE_NAME = 'goreflexa-static-v13';
 
 const STATIC_ASSETS = [
   '/',
@@ -14,6 +14,7 @@ const STATIC_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
+  const hasActiveWorker = Boolean(self.registration && self.registration.active);
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return cache.addAll(STATIC_ASSETS).catch((err) => {
@@ -21,7 +22,10 @@ self.addEventListener('install', (event) => {
       });
     })
   );
-  self.skipWaiting();
+  // First-time install can activate immediately; updates wait until user confirms or app reloads cleanly
+  if (!hasActiveWorker) {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -49,8 +53,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Strict bypass: API endpoints, WebSocket, Pusher, WebRTC, Media uploads
+  // 2. Strict bypass: version manifest, SW script, API endpoints, WebSocket, Pusher, WebRTC, Media uploads
   if (
+    url.pathname === '/version.json' ||
+    url.pathname === '/sw.js' ||
     url.pathname.startsWith('/api') ||
     url.hostname.includes('api.goreflexa.com') ||
     url.pathname.includes('/socket.io') ||
@@ -101,6 +107,13 @@ self.addEventListener('fetch', (event) => {
         });
       })
     );
+  }
+});
+
+// Handle explicit SKIP_WAITING from WebUpdateNotification
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
   }
 });
 

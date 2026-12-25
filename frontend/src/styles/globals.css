@@ -3,16 +3,16 @@
 @tailwind utilities;
 
 :root {
-  --primary: #A63D46;
-  --primary-hover: #B64B54;
-  --secondary: #8A8D93;
-  --bg-main: #0B0B0C;
-  --card-bg: #141416;
-  --card-secondary: #1A1A1D;
-  --text-primary: #FFFFFF;
-  --text-secondary: #8A8D93;
+  --primary: #174F4B;
+  --primary-hover: #1F635D;
+  --secondary: #48565C;
+  --bg-main: #F5F0E6;
+  --card-bg: #FAF7F0;
+  --card-secondary: #DCE7DF;
+  --text-primary: #263746;
+  --text-secondary: #48565C;
   --text-muted: #5A5D64;
-  --border-color: #2C2D31;
+  --border-color: #E3DDD0;
 }
 
 body {
@@ -28,29 +28,29 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B0B0C;
+  background: #F5F0E6;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2C2D31;
+  background: #E3DDD0;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A63D46;
+  background: #174F4B;
 }
 
 .glass-panel {
   background: rgba(20, 20, 22, 0.85);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid #2C2D31;
+  border: 1px solid #E3DDD0;
 }
 
 .gradient-brand {
-  background: linear-gradient(135deg, #A63D46 0%, #8A3038 50%, #141416 100%);
+  background: linear-gradient(135deg, #174F4B 0%, #1F635D 50%, #FAF7F0 100%);
 }
 
 .gradient-accent {
-  background: linear-gradient(135deg, #A63D46 0%, #B64B54 100%);
+  background: linear-gradient(135deg, #174F4B 0%, #1F635D 100%);
 }

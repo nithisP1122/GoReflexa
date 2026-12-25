@@ -34,12 +34,32 @@ export interface PendingUpdateAttempt {
   targetVersion: string;
   targetVersionCode: number;
   startedAt: number;
-  stage: 'downloading' | 'verifying' | 'permission_required' | 'installing' | 'failed' | 'interrupted';
+  stage:
+    | 'downloading'
+    | 'verifying'
+    | 'permission_required'
+    | 'installing'
+    | 'completed'
+    | 'cancelled'
+    | 'failed'
+    | 'interrupted';
   lastError?: string;
+}
+
+export interface NativeUpdateState {
+  installedVersionCode?: number;
+  installedVersionName?: string;
+  pendingTargetCode?: number;
+  pendingTargetVersion?: string;
+  lastCompletedCode?: number;
+  lastCompletedVersion?: string;
+  isDownloading?: boolean;
+  hasPendingVerifiedApk?: boolean;
 }
 
 export interface UpdateCheckResult {
   updateAvailable: boolean;
+  suppressedByDismissal?: boolean;
   currentVersion: string;
   currentVersionCode: number;
   installedFromPlayStore: boolean;
@@ -48,10 +68,19 @@ export interface UpdateCheckResult {
   isNativeApp: boolean;
   previousAttemptIncomplete: boolean;
   justVerifiedUpdated: boolean;
+  verifiedInstalledVersionCode?: number;
 }
 
 export interface NativeUpdateEventDetail {
-  stage: 'downloading' | 'verifying' | 'permission_required' | 'installing' | 'failed' | 'interrupted';
+  stage:
+    | 'downloading'
+    | 'verifying'
+    | 'permission_required'
+    | 'installing'
+    | 'completed'
+    | 'cancelled'
+    | 'failed'
+    | 'interrupted';
   progress: number;
   message: string;
   targetVersionCode: number;
@@ -60,6 +89,7 @@ export interface NativeUpdateEventDetail {
 
 const PENDING_UPDATE_KEY = 'goreflexa_pending_update_state';
 const VERIFIED_VERSION_CODE_KEY = 'goreflexa_verified_version_code';
+const DISMISSED_OPTIONAL_UPDATE_CODE_KEY = 'goreflexa_dismissed_optional_update_code';
 // Legacy dismissal keys cleared whenever an upgrade completes or a newer release arrives
 const LEGACY_DISMISSED_VERSION_KEY = 'goreflexa_dismissed_update_version';
 const LEGACY_DISMISSED_BUILD_KEY = 'goreflexa_dismissed_update_build';
@@ -100,8 +130,10 @@ export function evaluateAppUpdateDecision(params: {
   installed: Pick<InstalledAppInfo, 'version' | 'versionCode' | 'installedFromPlayStore' | 'isNative' | 'versionResolved'>;
   release: AppReleaseInfo | null;
   pendingAttempt?: PendingUpdateAttempt | null;
+  nativeState?: NativeUpdateState | null;
+  dismissedOptionalVersionCode?: number;
 }): UpdateCheckResult {
-  const { installed, release, pendingAttempt } = params;
+  const { installed, release, pendingAttempt, nativeState, dismissedOptionalVersionCode = 0 } = params;
 
   if (!installed.isNative || !installed.versionResolved || installed.versionCode <= 0 || !release) {
     return {
@@ -134,18 +166,25 @@ export function evaluateAppUpdateDecision(params: {
     };
   }
 
-  // Update is available when latestVersionCode > installedVersionCode,
-  // OR when versionCodes match but semver versionName is strictly newer.
+  // Update is available ONLY when OS-verified latestVersionCode > installedVersionCode,
+  // OR when versionCodes match and semver versionName is strictly newer.
   const semverDelta = compareSemver(release.latestVersion, installed.version);
   const isNewerAvailable =
     latestCode > installed.versionCode ||
     (latestCode === installed.versionCode && semverDelta > 0);
 
   if (!isNewerAvailable) {
-    const justVerifiedUpdated = Boolean(
+    const completedViaPending = Boolean(
       pendingAttempt &&
+        pendingAttempt.stage !== 'cancelled' &&
         (installed.versionCode >= pendingAttempt.targetVersionCode ||
           compareSemver(installed.version, pendingAttempt.targetVersion) >= 0)
+    );
+    const completedViaNativePrefs = Boolean(
+      nativeState &&
+        typeof nativeState.lastCompletedCode === 'number' &&
+        nativeState.lastCompletedCode > 0 &&
+        installed.versionCode >= nativeState.lastCompletedCode
     );
     return {
       updateAvailable: false,
@@ -156,7 +195,8 @@ export function evaluateAppUpdateDecision(params: {
       isMandatory: false,
       isNativeApp: true,
       previousAttemptIncomplete: false,
-      justVerifiedUpdated,
+      justVerifiedUpdated: completedViaPending || completedViaNativePrefs,
+      verifiedInstalledVersionCode: installed.versionCode,
     };
   }
 
@@ -165,14 +205,28 @@ export function evaluateAppUpdateDecision(params: {
     release.updateType === 'immediate' ||
     installed.versionCode < minSupportedCode;
 
+  const effectivePendingCode =
+    pendingAttempt?.targetVersionCode ||
+    (nativeState?.pendingTargetCode && nativeState.pendingTargetCode > 0 ? nativeState.pendingTargetCode : 0);
+
   const previousAttemptIncomplete = Boolean(
-    pendingAttempt &&
-      pendingAttempt.targetVersionCode === latestCode &&
-      installed.versionCode < latestCode
+    effectivePendingCode === latestCode &&
+      installed.versionCode < latestCode &&
+      pendingAttempt?.stage !== 'cancelled' &&
+      pendingAttempt?.stage !== 'failed'
+  );
+
+  // One-time prompt behavior for optional updates: do not nag on every launch after explicit dismissal,
+  // unless an active update failed/was interrupted (and user hasn't dismissed it) or a newer build is released.
+  const suppressedByDismissal = Boolean(
+    !isMandatory &&
+      !previousAttemptIncomplete &&
+      dismissedOptionalVersionCode === latestCode
   );
 
   return {
-    updateAvailable: true,
+    updateAvailable: !suppressedByDismissal,
+    suppressedByDismissal,
     currentVersion: installed.version,
     currentVersionCode: installed.versionCode,
     installedFromPlayStore: installed.installedFromPlayStore,
@@ -201,6 +255,30 @@ export function savePendingUpdateAttempt(attempt: PendingUpdateAttempt): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(PENDING_UPDATE_KEY, JSON.stringify(attempt));
+  } catch {}
+}
+
+export function readDismissedOptionalUpdateCode(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_OPTIONAL_UPDATE_CODE_KEY);
+    const parsed = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {}
+  return 0;
+}
+
+export function saveDismissedOptionalUpdateCode(versionCode: number): void {
+  if (typeof window === 'undefined' || !Number.isFinite(versionCode) || versionCode <= 0) return;
+  try {
+    window.localStorage.setItem(DISMISSED_OPTIONAL_UPDATE_CODE_KEY, String(Math.floor(versionCode)));
+  } catch {}
+}
+
+export function clearDismissedOptionalUpdateCode(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DISMISSED_OPTIONAL_UPDATE_CODE_KEY);
   } catch {}
 }
 
@@ -296,15 +374,29 @@ let lastCheckCompletedAt = 0;
 let lastCheckResult: UpdateCheckResult | null = null;
 const PASSIVE_CHECK_MIN_INTERVAL_MS = 8000;
 
+export function getNativeUpdateState(): NativeUpdateState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const bridge = (window as any).GoReflexaNative;
+    if (bridge && typeof bridge.getNativeUpdateState === 'function') {
+      const raw = bridge.getNativeUpdateState();
+      if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+        return JSON.parse(raw) as NativeUpdateState;
+      }
+    }
+  } catch {}
+  return null;
+}
+
 /**
  * Checks backend release configuration and compares against the real installed build.
- * Deduplicates concurrent requests and automatically clears pending update state once
- * Android completes installation and version verification succeeds.
+ * Deduplicates concurrent requests and automatically clears pending update state ONLY once
+ * OS PackageManager confirms installed version >= latest release.
  */
 export async function checkForUpdates(options?: { force?: boolean }): Promise<UpdateCheckResult> {
   const force = Boolean(options?.force);
 
-  if (inFlightCheck) {
+  if (inFlightCheck && !force) {
     return inFlightCheck;
   }
 
@@ -316,8 +408,10 @@ export async function checkForUpdates(options?: { force?: boolean }): Promise<Up
     return lastCheckResult;
   }
 
-  inFlightCheck = (async () => {
+  let runPromise!: Promise<UpdateCheckResult>;
+  runPromise = (async () => {
     const appInfo = await getInstalledAppInfo();
+    const nativeState = getNativeUpdateState();
 
     if (!appInfo.isNative || !appInfo.versionResolved || appInfo.versionCode <= 0) {
       return {
@@ -357,15 +451,20 @@ export async function checkForUpdates(options?: { force?: boolean }): Promise<Up
 
       const release: AppReleaseInfo = json.data;
       const pendingAttempt = readPendingUpdateAttempt();
+      const dismissedOptionalVersionCode = readDismissedOptionalUpdateCode();
       const decision = evaluateAppUpdateDecision({
         installed: appInfo,
         release,
         pendingAttempt,
+        nativeState,
+        dismissedOptionalVersionCode,
       });
 
-      // Automatically clear pending update state ONLY after verifying installed >= latest
-      if (!decision.updateAvailable) {
+      // Automatically clear pending/dismissed update state ONLY after verifying installed >= latest
+      if (!decision.updateAvailable && !decision.suppressedByDismissal) {
         clearPendingUpdateAttempt();
+        clearDismissedOptionalUpdateCode();
+        activeDownloadTargetCode = null;
         if (typeof window !== 'undefined') {
           try {
             window.localStorage.setItem(VERIFIED_VERSION_CODE_KEY, String(appInfo.versionCode));
@@ -390,12 +489,19 @@ export async function checkForUpdates(options?: { force?: boolean }): Promise<Up
         justVerifiedUpdated: false,
       };
     } finally {
-      inFlightCheck = null;
+      if (inFlightCheck === runPromise) {
+        inFlightCheck = null;
+      }
     }
   })();
 
-  return inFlightCheck;
+  inFlightCheck = runPromise;
+  return runPromise;
 }
+
+// Single active download guard prevents simultaneous duplicate downloads
+let activeDownloadTargetCode: number | null = null;
+let lastBrowserTriggerAt = 0;
 
 export function hasNativeApkUpdater(): boolean {
   if (typeof window === 'undefined') return false;
@@ -413,26 +519,38 @@ export function hasNativeApkUpdater(): boolean {
  * - Google Play Store installs -> Google Play Store update listing
  * - Direct APK installs (v1.0.4+ native bridge) -> Verified in-app HTTPS download,
  *   SHA-256 + package ID verification, and Android FileProvider installer
- * - Legacy APK installs (v1.0.0-v1.0.3) -> System HTTPS download with resume verification
+ * - Legacy APK installs (v1.0.0-v1.0.3) -> Single-shot HTTPS system download (no duplicate triggers)
  */
 export function startAppUpdate(
   release: AppReleaseInfo,
   installedFromPlayStore: boolean
 ): 'play_store' | 'native_apk' | 'browser_apk' {
+  const targetCode = Number(release.latestVersionCode);
   const usePlayStore =
     installedFromPlayStore || release.distributionChannel === 'play_store';
 
+  // Prevent simultaneous duplicate downloads for the same release while already in flight
+  if (activeDownloadTargetCode === targetCode) {
+    const nativeState = getNativeUpdateState();
+    if (nativeState?.isDownloading) {
+      return 'native_apk';
+    }
+  }
+
+  activeDownloadTargetCode = targetCode;
   savePendingUpdateAttempt({
     targetVersion: release.latestVersion,
-    targetVersionCode: Number(release.latestVersionCode),
+    targetVersionCode: targetCode,
     startedAt: Date.now(),
     stage: usePlayStore ? 'installing' : 'downloading',
   });
+  clearDismissedOptionalUpdateCode();
 
   if (typeof window === 'undefined') return 'browser_apk';
   const bridge = (window as any).GoReflexaNative;
 
   if (usePlayStore) {
+    activeDownloadTargetCode = null;
     const storeUrl =
       release.playStoreUrl || 'https://play.google.com/store/apps/details?id=com.goreflexa.app';
     if (bridge && typeof bridge.openPlayStoreUpdate === 'function') {
@@ -448,7 +566,7 @@ export function startAppUpdate(
       JSON.stringify({
         apkUrl: release.apkUrl,
         sha256: release.sha256 || '',
-        targetVersionCode: Number(release.latestVersionCode),
+        targetVersionCode: targetCode,
         targetVersion: release.latestVersion,
       })
     );
@@ -456,8 +574,26 @@ export function startAppUpdate(
   }
 
   // Fallback for older installed APKs without AppUpdateInstaller native bridge
-  triggerApkDownload(release.apkUrl);
+  triggerApkDownload(release.apkUrl, release.latestVersion);
+  activeDownloadTargetCode = null;
   return 'browser_apk';
+}
+
+export function cancelAppUpdate(): void {
+  activeDownloadTargetCode = null;
+  if (typeof window === 'undefined') return;
+  const bridge = (window as any).GoReflexaNative;
+  if (bridge && typeof bridge.cancelNativeApkUpdate === 'function') {
+    bridge.cancelNativeApkUpdate();
+  }
+  const pending = readPendingUpdateAttempt();
+  if (pending) {
+    savePendingUpdateAttempt({
+      ...pending,
+      stage: 'cancelled',
+      lastError: 'Download cancelled by user',
+    });
+  }
 }
 
 export function openAndroidUnknownSourcesSettings(): void {
@@ -478,27 +614,102 @@ export function retryPendingNativeInstall(): boolean {
 }
 
 /**
- * Triggers HTTPS APK download on legacy Android APKs without native FileProvider installer.
+ * Triggers a single HTTPS APK download on legacy Android APKs without native FileProvider installer.
+ * Strictly deduplicated (never triggers window.open + anchor.click simultaneously).
  */
-export function triggerApkDownload(apkUrl: string): void {
-  if (!apkUrl || !apkUrl.startsWith('https://')) return;
-  try {
-    if (typeof window !== 'undefined') {
-      window.open(apkUrl, '_system');
+export function triggerApkDownload(apkUrl: string, targetVersion?: string): void {
+  if (!apkUrl || !apkUrl.startsWith('https://') || typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastBrowserTriggerAt < 2500) {
+    return;
+  }
+  lastBrowserTriggerAt = now;
 
-      const link = document.createElement('a');
-      link.href = apkUrl;
-      link.setAttribute('download', 'GoReflexa-release.apk');
-      link.setAttribute('target', '_blank');
-      link.rel = 'noopener noreferrer';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+  try {
+    const cleanVer = String(targetVersion || '').trim().replace(/[^0-9A-Za-z.-]/g, '');
+    const filename = cleanVer ? `GoReflexa-v${cleanVer}-release.apk` : 'GoReflexa-update.apk';
+    if (Capacitor.isNativePlatform()) {
+      const opened = window.open(apkUrl, '_system');
+      if (opened) return;
     }
+    const link = document.createElement('a');
+    link.href = apkUrl;
+    link.setAttribute('download', filename);
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   } catch (err) {
     console.error('[AppUpdateChecker] Failed to trigger download:', err);
-    if (typeof window !== 'undefined') {
-      window.location.href = apkUrl;
-    }
+    window.location.href = apkUrl;
   }
+}
+
+export interface WebVersionManifest {
+  buildId?: string;
+  version?: string;
+  message?: string;
+}
+
+export interface WebUpdateDecision {
+  updateAvailable: boolean;
+  suppressedByDismissal: boolean;
+  shouldClearDismissal: boolean;
+  latestBuildId: string;
+  latestVersion: string;
+  isUpToDate: boolean;
+}
+
+/**
+ * Pure deterministic evaluator for remote frontend (Web / Capacitor remote WebView) updates.
+ * Completely independent from native Android APK updates: a frontend build update triggers
+ * a safe browser/WebView refresh without prompting for an APK install.
+ */
+export function evaluateWebUpdateDecision(params: {
+  clientBuildId: string;
+  clientVersion?: string;
+  serverManifest: WebVersionManifest | null;
+  dismissedBuildId?: string;
+}): WebUpdateDecision {
+  const clientBuild = String(params.clientBuildId || '').trim();
+  const clientVer = String(params.clientVersion || '').trim();
+  const serverBuild = String(params.serverManifest?.buildId || '').trim();
+  const serverVer = String(params.serverManifest?.version || '').trim();
+  const dismissed = String(params.dismissedBuildId || '').trim();
+
+  if (!serverBuild || !clientBuild || clientBuild === '20261222-dev') {
+    return {
+      updateAvailable: false,
+      suppressedByDismissal: false,
+      shouldClearDismissal: false,
+      latestBuildId: '',
+      latestVersion: serverVer,
+      isUpToDate: true,
+    };
+  }
+
+  const buildChanged = serverBuild !== clientBuild;
+  const versionNewer = Boolean(serverVer && clientVer && compareSemver(serverVer, clientVer) > 0);
+  const hasNewerFrontend = buildChanged || versionNewer;
+
+  if (!hasNewerFrontend) {
+    return {
+      updateAvailable: false,
+      suppressedByDismissal: false,
+      shouldClearDismissal: Boolean(dismissed),
+      latestBuildId: serverBuild,
+      latestVersion: serverVer,
+      isUpToDate: true,
+    };
+  }
+
+  const suppressed = Boolean(dismissed && dismissed === serverBuild);
+  return {
+    updateAvailable: !suppressed,
+    suppressedByDismissal: suppressed,
+    shouldClearDismissal: false,
+    latestBuildId: serverBuild,
+    latestVersion: serverVer,
+    isUpToDate: false,
+  };
 }

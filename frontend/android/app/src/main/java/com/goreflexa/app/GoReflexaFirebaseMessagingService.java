@@ -7,15 +7,27 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.Person;
+import androidx.core.graphics.drawable.IconCompat;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Map;
 
 /**
@@ -31,8 +43,8 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
     private static final String KEY_PENDING_TOKEN = "pending_fcm_token";
     private static final String KEY_LATEST_TOKEN = "latest_fcm_token";
 
-    public static final String CHANNEL_VOICE_CALLS = "goreflexa_voice_calls_v2";
-    public static final String CHANNEL_VIDEO_CALLS = "goreflexa_video_calls_v2";
+    public static final String CHANNEL_VOICE_CALLS = "goreflexa_voice_calls_v3";
+    public static final String CHANNEL_VIDEO_CALLS = "goreflexa_video_calls_v3";
     public static final String CHANNEL_MESSAGES = "goreflexa_messages_v2";
     public static final String CHANNEL_ALARMS = "goreflexa_alarms_v2";
     public static final String CHANNEL_ALARMS_SILENT = "goreflexa_alarms_v3";
@@ -44,12 +56,12 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
-        createChannel(nm, CHANNEL_VOICE_CALLS, "Voice Calls",
-                "High-priority incoming voice call alerts with Accept and Decline controls",
-                NotificationManager.IMPORTANCE_HIGH, null, AudioAttributes.USAGE_NOTIFICATION_RINGTONE);
-        createChannel(nm, CHANNEL_VIDEO_CALLS, "Video Calls",
-                "High-priority incoming video call alerts with Accept and Decline controls",
-                NotificationManager.IMPORTANCE_HIGH, null, AudioAttributes.USAGE_NOTIFICATION_RINGTONE);
+        // Silent call channels (setSound(null, null)) so OS does NOT play a one-shot notification beep
+        // over RingtonePlayerManager's continuous repeating phone-call ringtone.
+        createSilentCallChannel(nm, CHANNEL_VOICE_CALLS, "Voice Calls",
+                "High-priority incoming voice call alerts with Accept and Decline controls");
+        createSilentCallChannel(nm, CHANNEL_VIDEO_CALLS, "Video Calls",
+                "High-priority incoming video call alerts with Accept and Decline controls");
         createChannel(nm, CHANNEL_MESSAGES, "Messages & Friends",
                 "Instant direct message, huddle invitation, and friend request alerts",
                 NotificationManager.IMPORTANCE_HIGH, null, AudioAttributes.USAGE_NOTIFICATION);
@@ -113,7 +125,7 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
         channel.setDescription(description);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         channel.enableLights(true);
-        channel.setLightColor(Color.parseColor("#A63D46"));
+        channel.setLightColor(Color.parseColor("#174F4B"));
         channel.enableVibration(true);
         if (customSound != null) {
             AudioAttributes attrs = new AudioAttributes.Builder()
@@ -122,6 +134,23 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
                     .build();
             channel.setSound(customSound, attrs);
         }
+        nm.createNotificationChannel(channel);
+    }
+
+    private static void createSilentCallChannel(
+            NotificationManager nm,
+            String id,
+            String name,
+            String description
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationChannel channel = new NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(description);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        channel.enableLights(true);
+        channel.setLightColor(Color.parseColor("#174F4B"));
+        channel.enableVibration(true);
+        channel.setSound(null, null);
         nm.createNotificationChannel(channel);
     }
 
@@ -136,7 +165,7 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
         channel.setDescription(description);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         channel.enableLights(true);
-        channel.setLightColor(Color.parseColor("#A63D46"));
+        channel.setLightColor(Color.parseColor("#174F4B"));
         channel.enableVibration(true);
         channel.setSound(null, null);
         channel.setBypassDnd(true);
@@ -151,13 +180,16 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
 
         if ("incoming_call".equals(type) || "voice_call".equals(type) || "video_call".equals(type)) {
             handleIncomingCall(data);
-        } else if ("call_cancelled".equals(type) || "missed_call".equals(type)) {
+        } else if ("call_cancelled".equals(type) || "missed_call".equals(type) || "rejected_call".equals(type)) {
             String callId = data.getOrDefault("callId", data.getOrDefault("roomId", ""));
+            String roomId = data.getOrDefault("roomId", "");
             RingtonePlayerManager.stop();
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null && !callId.isEmpty()) {
-                nm.cancel(Math.abs(callId.hashCode()));
+            if (nm != null) {
+                if (!callId.isEmpty()) nm.cancel(Math.abs(callId.hashCode()));
+                if (!roomId.isEmpty()) nm.cancel(Math.abs(roomId.hashCode()));
             }
+            IncomingCallActivity.broadcastClose(this, !roomId.isEmpty() ? roomId : callId);
             if ("missed_call".equals(type)) {
                 showStandardNotification(
                         CHANNEL_MISSED_CALLS,
@@ -180,6 +212,30 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
                     || "habit_reminder".equals(type)
                     || "proof_reminder".equals(type)
                     || "streak_reminder".equals(type);
+            if (isHabitReminder) {
+                String habitId = data.getOrDefault("habitId", "");
+                String slotIndex = data.getOrDefault("slotIndex", "");
+                if (slotIndex.isEmpty()) {
+                    slotIndex = "1_hour".equals(data.get("reminderType")) ? "0" : "1";
+                }
+                if (!habitId.isEmpty()) {
+                    String slotKey = habitId + "_slot" + slotIndex;
+                    String dedupeRemKey = "rem-" + slotKey;
+                    if (HabitAlarmScheduler.wasRecentlyTriggered(this, dedupeRemKey)) {
+                        return;
+                    }
+                    HabitAlarmScheduler.recordTriggered(this, dedupeRemKey);
+                    int exactNotifId = HabitAlarmScheduler.stableReminderNotifId(slotKey);
+                    showStandardNotification(
+                            data.getOrDefault("channelId", CHANNEL_REMINDERS),
+                            title != null && !title.isEmpty() ? title : "Habit Reminder",
+                            body != null ? body : "",
+                            data.getOrDefault("url", "/habits"),
+                            exactNotifId
+                    );
+                    return;
+                }
+            }
             String defaultChannel = isHabitReminder ? CHANNEL_REMINDERS : CHANNEL_MESSAGES;
             String channel = data.getOrDefault("channelId", defaultChannel);
             String defaultUrl = isHabitReminder
@@ -217,6 +273,7 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
         String callKey = isGroup && !roomId.isEmpty() ? roomId : callId;
         String callType = data.getOrDefault("callType", "voice");
         String callerName = data.getOrDefault("callerName", data.getOrDefault("title", "GoReflexa User"));
+        String callerAvatar = data.getOrDefault("callerAvatar", "");
         String title = data.getOrDefault("title",
                 isGroup ? "Incoming Group " + ("video".equals(callType) ? "Video" : "Voice") + " Call"
                         : "Incoming " + ("video".equals(callType) ? "Video" : "Voice") + " Call");
@@ -261,25 +318,38 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
         fullScreenIntent.putExtra("roomId", roomId);
         fullScreenIntent.putExtra("isGroup", isGroup);
         fullScreenIntent.putExtra("callerName", callerName);
+        fullScreenIntent.putExtra("callerAvatar", callerAvatar);
         fullScreenIntent.putExtra("callType", callType);
         fullScreenIntent.putExtra("notifId", notifId);
         PendingIntent fullScreenPi = PendingIntent.getActivity(
                 this, notifId + 3, fullScreenIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
+        Person.Builder personBuilder = new Person.Builder()
+                .setName(callerName != null && !callerName.trim().isEmpty() ? callerName.trim() : "GoReflexa User")
+                .setImportant(true);
+        Bitmap avatarBitmap = loadCircularAvatarBitmap(callerAvatar);
+        if (avatarBitmap != null) {
+            personBuilder.setIcon(IconCompat.createWithBitmap(avatarBitmap));
+        }
+        Person callerPerson = personBuilder.build();
+
+        NotificationCompat.CallStyle callStyle = isGroup
+                ? NotificationCompat.CallStyle.forIncomingCall(callerPerson, declinePi, acceptPi)
+                : NotificationCompat.CallStyle.forIncomingCall(callerPerson, declinePi, acceptPi);
+
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.sym_call_incoming)
-                .setColor(Color.parseColor("#A63D46"))
+                .setColor(Color.parseColor("#174F4B"))
                 .setContentTitle(title)
                 .setContentText(body)
+                .setStyle(callStyle)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setTimeoutAfter(45_000)
-                .setContentIntent(acceptPi)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", declinePi)
-                .addAction(android.R.drawable.sym_action_call, isGroup ? "Join" : "Accept", acceptPi);
+                .setContentIntent(acceptPi);
 
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
@@ -290,6 +360,39 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
                 builder.setFullScreenIntent(fullScreenPi, true);
             }
             nm.notify(notifId, builder.build());
+        }
+    }
+
+    private static Bitmap loadCircularAvatarBitmap(String avatarUrl) {
+        if (avatarUrl == null || avatarUrl.trim().isEmpty() || !avatarUrl.startsWith("http")) {
+            return null;
+        }
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(avatarUrl.trim());
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(1500);
+            conn.setReadTimeout(1500);
+            conn.setDoInput(true);
+            conn.connect();
+            try (InputStream is = conn.getInputStream()) {
+                Bitmap raw = BitmapFactory.decodeStream(is);
+                if (raw == null) return null;
+                int size = 192;
+                Bitmap scaled = Bitmap.createScaledBitmap(raw, size, size, true);
+                Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(out);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                float r = size / 2f;
+                canvas.drawCircle(r, r, r, paint);
+                paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+                canvas.drawBitmap(scaled, new Rect(0, 0, size, size), new Rect(0, 0, size, size), paint);
+                return out;
+            }
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -352,7 +455,7 @@ public class GoReflexaFirebaseMessagingService extends FirebaseMessagingService 
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
                 .setSmallIcon(iconRes)
-                .setColor(Color.parseColor("#A63D46"))
+                .setColor(Color.parseColor("#174F4B"))
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))

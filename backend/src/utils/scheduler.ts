@@ -23,6 +23,7 @@ import {
   processDueHabitReminders,
   generateAllUpcomingHabitReminders,
 } from './habitReminderService';
+import { reconcileAllExpiredHabits } from '../services/habitLifecycleService';
 
 let schedulerInterval: NodeJS.Timeout | null = null;
 let lastExecutedSlot: string = '';
@@ -288,6 +289,14 @@ export async function executeSchedulerTick(forcedTimezone?: string): Promise<{
   let expiriesProcessed = 0;
   let habitRemindersProcessed = 0;
 
+  // Reconcile overdue one-day / finite habits across users (catches missed midnight runs too)
+  try {
+    const expiryRes = await reconcileAllExpiredHabits(forcedTimezone);
+    expiriesProcessed += expiryRes.expiredCount + expiryRes.completedCount;
+  } catch (err: any) {
+    console.error('[Scheduler] Error reconciling expired one-day habits:', err.message);
+  }
+
   // Process due user alarms & exact 2-reminder smart habit notifications (1 hour & 10 minutes before)
   try {
     await processDueAlarms();
@@ -344,10 +353,14 @@ export function startScheduler(): void {
 
   console.log('⏰ [GoReflexa Scheduler] In-process fallback initialized for local development.');
 
-  // Pre-generate pending reminders on startup
-  generateAllUpcomingHabitReminders().catch((e) =>
-    console.warn('[Scheduler] Startup habit reminders generation error:', e.message)
-  );
+  // Catch up any missed one-day habit expiries & pre-generate pending reminders on startup
+  reconcileAllExpiredHabits()
+    .catch((e) => console.warn('[Scheduler] Startup habit expiry reconcile error:', e.message))
+    .finally(() => {
+      generateAllUpcomingHabitReminders().catch((e) =>
+        console.warn('[Scheduler] Startup habit reminders generation error:', e.message)
+      );
+    });
 
   // Check every 15 seconds for local development (alarms + exact 1h/10m habit reminders)
   schedulerInterval = setInterval(async () => {
@@ -365,9 +378,10 @@ export function startScheduler(): void {
 
     if (currentSlotKey === lastExecutedSlot) return;
 
-    // Refresh upcoming reminders once per hour
+    // Refresh upcoming reminders once per hour & catch up any expired one-day habits
     if (minute === 0) {
       lastExecutedSlot = currentSlotKey;
+      await reconcileAllExpiredHabits().catch(() => {});
       generateAllUpcomingHabitReminders().catch((e) =>
         console.warn('[Scheduler] Hourly habit reminders generation error:', e.message)
       );
@@ -375,6 +389,7 @@ export function startScheduler(): void {
 
     if (hour === 0 && minute === 0) {
       lastExecutedSlot = currentSlotKey;
+      await reconcileAllExpiredHabits().catch(() => {});
       await dispatchMidnightExpiryNotifications(yesterdayStr);
     }
   }, 15000);

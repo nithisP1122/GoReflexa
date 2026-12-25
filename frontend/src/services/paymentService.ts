@@ -45,6 +45,8 @@ export interface PaymentOrderResponse {
   amountInRupees: number;
   currency: string;
   keyId: string;
+  gatewayMode?: 'sandbox' | 'live';
+  platform?: 'web' | 'android';
   planName: string;
   isIntroductory: boolean;
   billingPeriod: string;
@@ -72,7 +74,12 @@ export interface PaymentHistoryItem {
   amount: number;
   currency: string;
   plan: string;
-  status: 'created' | 'paid' | 'failed' | 'pending' | 'cancelled' | 'expired';
+  paymentMethod?: string | null;
+  status: 'created' | 'paid' | 'failed' | 'pending' | 'cancelled' | 'expired' | 'refunded';
+  refundStatus?: 'none' | 'initiated' | 'processed' | 'failed';
+  refundId?: string | null;
+  refundAmount?: number;
+  refundedAt?: string | null;
   isIntroductory: boolean;
   isRenewal: boolean;
   billingPeriod: string;
@@ -96,9 +103,12 @@ export const paymentService = {
     return res.data;
   },
 
-  // Create Razorpay Order for Web subscriptions only (₹99 intro 2-months, or ₹199 monthly renewal)
-  createPaymentOrder: async (isRenewal = false): Promise<{ success: boolean; data: PaymentOrderResponse }> => {
-    const res = await api.post('/payment/create-order', { isRenewal, platform: 'web' });
+  // Create Razorpay Order on backend for Web or Native Android app (₹99 intro 2-months, or ₹199 monthly renewal)
+  createPaymentOrder: async (
+    isRenewal = false,
+    platform: 'web' | 'android' = 'web'
+  ): Promise<{ success: boolean; data: PaymentOrderResponse }> => {
+    const res = await api.post('/payment/create-order', { isRenewal, platform });
     return res.data;
   },
 

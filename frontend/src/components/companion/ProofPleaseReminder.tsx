@@ -32,16 +32,16 @@ export const ProofPleaseReminder: React.FC<ProofPleaseReminderProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-3xl border-2 border-[#A63D46] dark:border-[#A63D46] bg-gradient-to-r from-[#F8FAFD] via-[#F7FAFE] to-[#F8FAFD] dark:from-[#111C38] dark:via-[#152244] dark:to-[#111C38] p-5 sm:p-6 shadow-md transition-all duration-300 ${className}`}
+      className={`relative overflow-hidden rounded-3xl border-2 border-[#174F4B] dark:border-[#174F4B] bg-gradient-to-r from-[#F8FAFD] via-[#F7FAFE] to-[#F8FAFD] dark:from-[#111C38] dark:via-[#152244] dark:to-[#111C38] p-5 sm:p-6 shadow-md transition-all duration-300 ${className}`}
     >
       {/* Decorative ambient background accents */}
-      <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-[#A63D46]/20 blur-xl pointer-events-none" />
+      <div className="absolute -right-8 -top-8 h-28 w-28 rounded-full bg-[#174F4B]/20 blur-xl pointer-events-none" />
 
       {onDismiss && (
         <button
           onClick={onDismiss}
           aria-label="Dismiss 6 PM reminder"
-          className="absolute top-3 right-3 rounded-full p-1.5 text-[#8A8D93] dark:text-[#8A8D93] hover:bg-white/80 dark:hover:bg-[#141416] hover:text-white transition z-10"
+          className="absolute top-3 right-3 rounded-full p-1.5 text-[#48565C] dark:text-[#48565C] hover:bg-white/80 dark:hover:bg-[#FAF7F0] hover:text-[#263746] transition z-10"
         >
           <X className="h-4 w-4" />
         </button>
@@ -57,10 +57,10 @@ export const ProofPleaseReminder: React.FC<ProofPleaseReminderProps> = ({
             showParticles={true}
           />
           <div className="mt-1 text-center">
-            <span className="text-xs font-serif font-extrabold text-[#A63D46] dark:text-[#A63D46] block">
+            <span className="text-xs font-serif font-extrabold text-[#174F4B] dark:text-[#174F4B] block">
               {companion.name}
             </span>
-            <span className="text-[10px] text-[#8A8D93] dark:text-[#8A8D93] font-medium flex items-center justify-center gap-1">
+            <span className="text-[10px] text-[#48565C] dark:text-[#48565C] font-medium flex items-center justify-center gap-1">
               <Sparkles className="h-2.5 w-2.5 text-[#D4AF37]" />
               Proof Upload Open
             </span>

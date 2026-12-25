@@ -172,25 +172,25 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-lg bg-[#141416] border border-[#2C2D31] rounded-3xl p-4 sm:p-6 shadow-2xl transition-colors max-h-[90dvh] flex flex-col my-auto">
+      <div className="w-full max-w-lg bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl p-4 sm:p-6 shadow-2xl transition-colors max-h-[90dvh] flex flex-col my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#2C2D31] shrink-0">
+        <div className="flex items-center justify-between pb-3 border-b border-[#E3DDD0] shrink-0">
           <div className="flex items-center space-x-2">
-            <div className="h-8 w-8 rounded-full bg-[#141416] dark:bg-[#141416] text-[#A63D46] flex items-center justify-center font-bold">
+            <div className="h-8 w-8 rounded-full bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] flex items-center justify-center font-bold">
               <Users className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-white">
+              <h3 className="text-base font-extrabold text-[#263746]">
                 Huddle Members
               </h3>
-              <p className="text-[11px] text-[#8A8D93]">
+              <p className="text-[11px] text-[#48565C]">
                 {members.length} {members.length === 1 ? 'member' : 'members'} in this Huddle
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-[#141416]"
+            className="p-1 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-[#FAF7F0]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -198,14 +198,14 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
 
         {/* Tab switch for requests if admin/owner */}
         {isAdmin && requests.length > 0 && (
-          <div className="flex items-center bg-[#F1F5F9] dark:bg-[#141416] p-1 rounded-xl mt-3 shrink-0">
+          <div className="flex items-center bg-[#F1F5F9] dark:bg-[#FAF7F0] p-1 rounded-xl mt-3 shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('members')}
               className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
                 activeTab === 'members'
-                  ? 'bg-white dark:bg-[#1E293B] text-[#A63D46] shadow-xs'
-                  : 'text-[#8A8D93]'
+                  ? 'bg-white dark:bg-[#1E293B] text-[#174F4B] shadow-xs'
+                  : 'text-[#48565C]'
               }`}
             >
               Active Members ({members.length})
@@ -216,7 +216,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
               className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
                 activeTab === 'requests'
                   ? 'bg-white dark:bg-[#1E293B] text-amber-600 dark:text-amber-400 shadow-xs'
-                  : 'text-[#8A8D93]'
+                  : 'text-[#48565C]'
               }`}
             >
               Huddle Requests ({requests.length})
@@ -227,13 +227,13 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
         {/* Search */}
         {activeTab === 'members' && (
           <div className="mt-3 relative shrink-0">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#8A8D93]" />
+            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#48565C]" />
             <input
               type="text"
               placeholder="Filter members..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#2C2D31] bg-[#141416] text-white"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746]"
             />
           </div>
         )}
@@ -241,10 +241,10 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
         {/* List Content */}
         <div className="mt-3 flex-1 overflow-y-auto space-y-2 pr-1">
           {loading ? (
-            <div className="py-10 text-center text-xs text-[#8A8D93]">Loading members...</div>
+            <div className="py-10 text-center text-xs text-[#48565C]">Loading members...</div>
           ) : activeTab === 'members' ? (
             filteredMembers.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#8A8D93]">No members found.</div>
+              <div className="py-10 text-center text-xs text-[#48565C]">No members found.</div>
             ) : (
               filteredMembers.map((m) => {
                 const isOwner = m.role === 'creator' || m.user._id === community.creator._id;
@@ -255,7 +255,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                 return (
                   <div
                     key={m._id || m.user._id}
-                    className="flex items-center justify-between p-2.5 rounded-2xl bg-[#141416] border border-[#2C2D31] relative"
+                    className="flex items-center justify-between p-2.5 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] relative"
                   >
                     <div className="flex items-center space-x-3 overflow-hidden">
                       <img
@@ -265,11 +265,11 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                             : getDefaultAvatar(m.user?.name || m.user?.username)
                         }
                         alt={m.user?.name || m.user?.username}
-                        className="h-10 w-10 rounded-full object-cover shrink-0 border border-[#2C2D31]"
+                        className="h-10 w-10 rounded-full object-cover shrink-0 border border-[#E3DDD0]"
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-bold text-white truncate">
+                          <span className="text-xs font-bold text-[#263746] truncate">
                             {m.user?.name || m.user?.username}
                           </span>
 
@@ -291,18 +291,18 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                           {m.canPostAnnouncements && !isOwner && (
                             <span
                               title="Authorized for Huddle Board announcements"
-                              className="p-0.5 rounded-full bg-[#A63D46]/15 text-[#A63D46] border border-[#A63D46]/30"
+                              className="p-0.5 rounded-full bg-[#174F4B]/15 text-[#174F4B] border border-[#174F4B]/30"
                             >
                               <Megaphone className="h-3 w-3" />
                             </span>
                           )}
                         </div>
 
-                        <p className="text-[11px] text-[#8A8D93] truncate">
+                        <p className="text-[11px] text-[#48565C] truncate">
                           @{m.user?.username}
                         </p>
                         {m.joinedAt && (
-                          <p className="text-[10px] text-[#8A8D93] flex items-center gap-1 mt-0.5">
+                          <p className="text-[10px] text-[#48565C] flex items-center gap-1 mt-0.5">
                             <Calendar className="h-2.5 w-2.5" />
                             Joined {new Date(m.joinedAt).toLocaleDateString()}
                           </p>
@@ -316,20 +316,20 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setMenuOpenUserId(isMenuOpen ? null : m.user._id)}
-                          className="p-1.5 rounded-xl hover:bg-gray-200 dark:hover:bg-[#1E293B] text-[#8A8D93] transition cursor-pointer"
+                          className="p-1.5 rounded-xl hover:bg-gray-200 dark:hover:bg-[#1E293B] text-[#48565C] transition cursor-pointer"
                         >
                           <MoreVertical className="h-4 w-4" />
                         </button>
 
                         {isMenuOpen && (
-                          <div className="absolute right-0 top-8 z-30 w-52 bg-white dark:bg-[#1A2649] rounded-2xl shadow-xl border border-[#2C2D31] py-1.5 text-xs text-white">
+                          <div className="absolute right-0 top-8 z-30 w-52 bg-white dark:bg-[#1A2649] rounded-2xl shadow-xl border border-[#E3DDD0] py-1.5 text-xs text-[#263746]">
                             {/* Role switch */}
                             {isGuardian ? (
                               <button
                                 type="button"
                                 disabled={isActionLoading}
                                 onClick={() => handleUpdateRole(m.user._id, 'member')}
-                                className="w-full text-left px-3.5 py-2 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                                className="w-full text-left px-3.5 py-2 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                               >
                                 <Shield className="h-3.5 w-3.5 text-gray-500" /> Demote to Member
                               </button>
@@ -338,7 +338,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                                 type="button"
                                 disabled={isActionLoading}
                                 onClick={() => handleUpdateRole(m.user._id, 'moderator')}
-                                className="w-full text-left px-3.5 py-2 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                                className="w-full text-left px-3.5 py-2 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                               >
                                 <ShieldCheck className="h-3.5 w-3.5 text-amber-500" /> Promote to Huddle Guardian
                               </button>
@@ -354,7 +354,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                                   Boolean(m.canPostAnnouncements)
                                 )
                               }
-                              className="w-full text-left px-3.5 py-2 hover:bg-[#141416] dark:hover:bg-[#141416] flex items-center gap-2"
+                              className="w-full text-left px-3.5 py-2 hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] flex items-center gap-2"
                             >
                               <Megaphone className="h-3.5 w-3.5 text-blue-500" />
                               {m.canPostAnnouncements
@@ -362,7 +362,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                                 : 'Grant Huddle Board Rights'}
                             </button>
 
-                            <div className="my-1 border-t border-[#2C2D31]" />
+                            <div className="my-1 border-t border-[#E3DDD0]" />
 
                             {/* Remove member */}
                             <button
@@ -389,14 +389,14 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
           ) : (
             /* Huddle Requests */
             requests.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#8A8D93]">No pending Huddle requests.</div>
+              <div className="py-10 text-center text-xs text-[#48565C]">No pending Huddle requests.</div>
             ) : (
               requests.map((r) => {
                 const isLoadingReq = actionLoadingMap[r._id];
                 return (
                   <div
                     key={r._id}
-                    className="flex items-center justify-between p-3 rounded-2xl bg-[#141416] border border-[#2C2D31]"
+                    className="flex items-center justify-between p-3 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0]"
                   >
                     <div className="flex items-center space-x-3 overflow-hidden">
                       <img
@@ -409,10 +409,10 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                         className="h-10 w-10 rounded-full object-cover shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
+                        <p className="text-xs font-bold text-[#263746] truncate">
                           {r.user?.name || r.user?.username}
                         </p>
-                        <p className="text-[11px] text-[#8A8D93] truncate">
+                        <p className="text-[11px] text-[#48565C] truncate">
                           @{r.user?.username}
                         </p>
                       </div>
@@ -423,7 +423,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                         type="button"
                         disabled={isLoadingReq}
                         onClick={() => handleApproveRequest(r._id)}
-                        className="px-3 py-1.5 bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow text-xs font-bold rounded-xl transition cursor-pointer"
+                        className="px-3 py-1.5 bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 text-white shadow-glow text-xs font-bold rounded-xl transition cursor-pointer"
                       >
                         Approve
                       </button>
@@ -431,7 +431,7 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
                         type="button"
                         disabled={isLoadingReq}
                         onClick={() => handleRejectRequest(r._id)}
-                        className="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-[#8A8D93] text-xs font-bold rounded-xl transition cursor-pointer"
+                        className="px-3 py-1.5 bg-gray-200 hover:bg-gray-300 dark:bg-gray-800 dark:hover:bg-gray-700 text-[#48565C] text-xs font-bold rounded-xl transition cursor-pointer"
                       >
                         Reject
                       </button>
@@ -444,11 +444,11 @@ export const MemberManagementModal: React.FC<MemberManagementModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="mt-4 pt-3 border-t border-[#2C2D31] flex justify-end shrink-0">
+        <div className="mt-4 pt-3 border-t border-[#E3DDD0] flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-bold text-[#8A8D93] hover:text-white dark:hover:text-white"
+            className="px-4 py-2 text-xs font-bold text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
           >
             Done
           </button>

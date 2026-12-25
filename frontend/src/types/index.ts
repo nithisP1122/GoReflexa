@@ -36,7 +36,8 @@ export interface User {
   createdAt?: string;
 }
 
-export type FrequencyType = 'daily' | 'weekly' | 'monthly';
+export type FrequencyType = 'daily' | 'weekly' | 'monthly' | 'one_day';
+export type HabitLifecycleStatus = 'active' | 'completed' | 'expired';
 export type ProofType = 'photo' | 'note' | 'video';
 export type ReviewStatus = 'pending' | 'approved' | 'rejected';
 export type HabitOccurrenceStatus =
@@ -56,6 +57,7 @@ export interface HabitSchedule {
   endTime: string;
   startDate?: string | Date;
   endDate?: string | Date | null;
+  scheduledDate?: string | null;
 }
 
 export interface ProofSubmission {
@@ -89,6 +91,9 @@ export interface Habit {
   currentStreak: number;
   longestStreak: number;
   totalCompletions: number;
+  lifecycleStatus?: HabitLifecycleStatus;
+  expiredAt?: string | null;
+  completedAt?: string | null;
   isActive?: boolean;
   status?: string;
   isCompletedToday?: boolean;
@@ -282,12 +287,53 @@ export interface SocialStats {
   totalHabitsCount: number;
 }
 
+export interface StreakSummary {
+  currentStreak: number;
+  longestStreak: number;
+  todayCompletedCount: number;
+  todayScheduledCount: number;
+  isTodayComplete: boolean;
+  isTodayRestDay: boolean;
+  weeklyCompletionPercent: number;
+  weeklyCompletedCount: number;
+  weeklyScheduledCount: number;
+  nextMilestone: number;
+  todayDateStr: string;
+  yesterdayDateStr?: string;
+  timezone: string;
+  lastCompletedStreakDate: string;
+  streakBrokenYesterday?: boolean;
+}
+
+export type ActivityCategory =
+  | 'habit'
+  | 'streak'
+  | 'honor_score'
+  | 'social'
+  | 'account'
+  | 'platform';
+
+export interface ActivityTimelineItem {
+  _id: string;
+  category: ActivityCategory;
+  actionType: string;
+  title: string;
+  description: string;
+  badgeText?: string;
+  url?: string;
+  localDate?: string;
+  occurredAt: string;
+  metadata?: Record<string, any>;
+}
+
 export interface ProfileUser {
   _id: string;
   displayId?: string;
   name: string;
   username: string;
   email?: string;
+  isEmailVerified?: boolean;
+  timezone?: string;
   avatar?: string;
   coverImage?: string;
   headline?: string;
@@ -311,6 +357,8 @@ export interface ProfileUser {
   level: number;
   honorPoints: number;
   hpPoints?: number;
+  currentDayStreak?: number;
+  longestDayStreak?: number;
   accountStatus?: 'activated' | 'deactivated';
   isActivated?: boolean;
   isSubscriptionActive?: boolean;

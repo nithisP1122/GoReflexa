@@ -15,6 +15,9 @@ import { EditPostModal } from '../../components/social/EditPostModal';
 import { CommentDrawer } from '../../components/social/CommentDrawer';
 import { ShareModal } from '../../components/social/ShareModal';
 import { ImageCropperModal } from '../../components/common/ImageCropperModal';
+import { CameraCaptureModal, CameraCaptureResult } from '../../components/camera/CameraCaptureModal';
+import { ActivityTimeline } from '../../components/profile/ActivityTimeline';
+import { ProfileQrModal } from '../../components/profile/ProfileQrModal';
 import { getMediaUrl, getDefaultAvatar, getDefaultCover } from '../../utils/media';
 import { EducationItem } from '../../types';
 import {
@@ -43,6 +46,14 @@ import {
   List,
   MessageCircle,
   ExternalLink,
+  UploadCloud,
+  Activity,
+  BadgeCheck,
+  QrCode,
+  ChevronRight,
+  Flame,
+  Target,
+  BarChart2,
 } from 'lucide-react';
 
 function ProfileContent() {
@@ -54,8 +65,19 @@ function ProfileContent() {
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState<string | null>(null);
 
-  // EXACT TWO INSTAGRAM-STYLE TABS: ONLY 'overview' | 'posts' (Overview is default)
-  const [activeTab, setActiveTab] = useState<'overview' | 'posts'>('overview');
+  // Two exact Profile tabs matching Reference Image 1: Posts (default) & Activity Timeline
+  const initialProfileTab = searchParams.get('tab') === 'activity' ? 'activity' : 'posts';
+  const [activeTab, setActiveTab] = useState<'posts' | 'activity'>(initialProfileTab);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isHonorModalOpen, setIsHonorModalOpen] = useState(false);
+  const [isStreakModalOpen, setIsStreakModalOpen] = useState(false);
+  const [uploadingCoverDirect, setUploadingCoverDirect] = useState(false);
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'activity') setActiveTab('activity');
+    else if (t === 'posts') setActiveTab('posts');
+  }, [searchParams]);
 
   // Posts state & View mode (Grid default on mobile vs Feed)
   const [userPosts, setUserPosts] = useState<Post[]>([]);
@@ -66,6 +88,9 @@ function ProfileContent() {
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
   const [selectedPostForEdit, setSelectedPostForEdit] = useState<Post | null>(null);
   const [avatarCropSource, setAvatarCropSource] = useState<{ src: string; name: string } | null>(null);
+  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
+  const [isAvatarCameraOpen, setIsAvatarCameraOpen] = useState(false);
+  const [uploadingAvatarDirect, setUploadingAvatarDirect] = useState(false);
   const tabsSectionRef = useRef<HTMLDivElement>(null);
 
   // Feedback states
@@ -291,11 +316,15 @@ function ProfileContent() {
     }
   };
 
+  const profileBootKeyRef = useRef<string>('');
+
   useEffect(() => {
-    if (isAuthenticated || authUser) {
-      loadProfile();
-      loadUserActivity();
-    }
+    const uid = authUser?.id || (authUser as any)?._id || (isAuthenticated ? 'auth' : '');
+    if (!uid) return;
+    if (profileBootKeyRef.current === uid) return;
+    profileBootKeyRef.current = uid;
+    loadProfile();
+    loadUserActivity();
   }, [isAuthenticated, authUser]);
 
   // Load followers modal data
@@ -339,8 +368,23 @@ function ProfileContent() {
     }
   };
 
-  const handleShareProfile = () => {
-    const url = `${window.location.origin}/profile/${profileData?.user?.username || ''}`;
+  const handleShareProfile = async () => {
+    const username = profileData?.user?.username || '';
+    const url = `${window.location.origin}/profile/${username}`;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${profileData?.user?.name || 'GoReflexa User'} (@${username})`,
+          text: `Check out my GoReflexa profile`,
+          url,
+        });
+        setShareSuccess(true);
+        setTimeout(() => setShareSuccess(false), 2500);
+        return;
+      } catch {
+        // User cancelled or unsupported — fall back to clipboard copy
+      }
+    }
     navigator.clipboard.writeText(url);
     setShareSuccess(true);
     setTimeout(() => setShareSuccess(false), 2500);
@@ -363,28 +407,79 @@ function ProfileContent() {
     }
   };
 
-  const handleAvatarCropComplete = (croppedFile: File, previewUrl: string) => {
+  const handleAvatarCropComplete = async (croppedFile: File, previewUrl: string) => {
     if (avatarCropSource?.src.startsWith('blob:')) {
       URL.revokeObjectURL(avatarCropSource.src);
     }
     if (avatarPreview?.startsWith('blob:')) {
       URL.revokeObjectURL(avatarPreview);
     }
-    setAvatarFile(croppedFile);
-    setAvatarPreview(previewUrl);
     setAvatarCropSource(null);
+
+    // If user is already in inline edit mode, stage avatar until Save Changes;
+    // otherwise upload immediately via the existing profile avatar API.
+    if (isEditing) {
+      setAvatarFile(croppedFile);
+      setAvatarPreview(previewUrl);
+      return;
+    }
+
+    try {
+      setUploadingAvatarDirect(true);
+      setAvatarPreview(previewUrl);
+      await profileService.uploadAvatar(croppedFile);
+      await refreshUser();
+      await loadProfile();
+      setAvatarFile(null);
+      setAvatarPreview(null);
+      setActionMessage('Profile photo updated! ✨');
+      setTimeout(() => setActionMessage(null), 3500);
+    } catch (err: any) {
+      setAvatarPreview(null);
+      setActionMessage(err?.response?.data?.message || 'Failed to update profile photo.');
+      setTimeout(() => setActionMessage(null), 3500);
+    } finally {
+      setUploadingAvatarDirect(false);
+    }
   };
 
-  // Cover file selection
-  const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarCameraCapture = (result: CameraCaptureResult) => {
+    setIsAvatarCameraOpen(false);
+    setAvatarCropSource({ src: result.previewUrl, name: result.file.name });
+  };
+
+  // Cover file selection — immediate upload outside edit mode, staged inside edit mode
+  const handleCoverChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
+    if (!file) return;
+    e.target.value = '';
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setCoverPreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+
+    if (isEditing) {
       setCoverFile(file);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setCoverPreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+      return;
+    }
+
+    try {
+      setUploadingCoverDirect(true);
+      await profileService.uploadCover(file);
+      await refreshUser();
+      await loadProfile();
+      setCoverFile(null);
+      setCoverPreview(null);
+      setActionMessage('Cover photo updated!');
+      setTimeout(() => setActionMessage(null), 3500);
+    } catch (err: any) {
+      setCoverPreview(null);
+      setActionMessage(err?.response?.data?.message || 'Failed to update cover photo.');
+      setTimeout(() => setActionMessage(null), 3500);
+    } finally {
+      setUploadingCoverDirect(false);
     }
   };
 
@@ -641,7 +736,7 @@ function ProfileContent() {
     return (
       <UserLayout>
         <div className="flex h-96 items-center justify-center">
-          <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#A63D46] border-t-transparent" />
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#174F4B] border-t-transparent" />
         </div>
       </UserLayout>
     );
@@ -651,12 +746,12 @@ function ProfileContent() {
     return (
       <UserLayout>
         <div className="flex min-h-[50vh] flex-col items-center justify-center p-6 text-center">
-          <div className="rounded-2xl border border-[#2C2D31] bg-[#141416] p-8 max-w-md shadow-card">
-            <div className="h-12 w-12 rounded-full bg-[#A63D46]/15 text-[#A63D46] border border-[#A63D46]/30 flex items-center justify-center mx-auto mb-4">
+          <div className="rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] p-8 max-w-md shadow-card">
+            <div className="h-12 w-12 rounded-full bg-[#174F4B]/15 text-[#174F4B] border border-[#174F4B]/30 flex items-center justify-center mx-auto mb-4">
               <UserIcon className="h-6 w-6" />
             </div>
-            <h3 className="text-base font-bold text-white mb-2">Profile Unavailable</h3>
-            <p className="text-xs text-[#8A8D93] mb-5 leading-relaxed">
+            <h3 className="text-base font-bold text-[#263746] mb-2">Profile Unavailable</h3>
+            <p className="text-xs text-[#48565C] mb-5 leading-relaxed">
               {profileError || 'Unable to load profile information at this time.'}
             </p>
             <button
@@ -664,7 +759,7 @@ function ProfileContent() {
                 loadProfile();
                 loadUserActivity();
               }}
-              className="px-5 py-2.5 rounded-xl bg-[#A63D46] text-white text-xs font-bold hover:bg-[#B64B54] transition cursor-pointer shadow-glow"
+              className="px-5 py-2.5 rounded-xl bg-[#174F4B] text-white text-xs font-bold hover:bg-[#1F635D] transition cursor-pointer shadow-glow"
             >
               Retry Loading Profile
             </button>
@@ -674,16 +769,32 @@ function ProfileContent() {
     );
   }
 
-  const { user, stats } = profileData;
+  const { user, stats, streakSummary } = profileData;
   const currentHpPoints = user.hpPoints ?? user.honorPoints ?? 0;
+  const currentStreak = streakSummary?.currentStreak ?? user.currentDayStreak ?? 0;
+  const longestStreak = streakSummary?.longestStreak ?? user.longestDayStreak ?? 0;
+  const weeklyPercent = streakSummary?.weeklyCompletionPercent ?? 0;
+  const todayDone = streakSummary?.todayCompletedCount ?? 0;
+  const todayScheduled = streakSummary?.todayScheduledCount ?? 0;
+  const nextMilestone = streakSummary?.nextMilestone ?? (currentStreak < 3 ? 3 : currentStreak < 7 ? 7 : 14);
   const joinedYear = user.createdAt
     ? new Date(user.createdAt).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
     : 'Recent';
 
-  // Instagram-style counts from real backend stats
+  // Counts from real backend stats
   const postsCount = stats?.postsCount ?? userPosts.length ?? 0;
   const followersCount = stats?.followersCount ?? stats?.friendsCount ?? 0;
   const followingCount = stats?.followingCount ?? stats?.squadmatesCount ?? 0;
+
+  const isActivated =
+    (user as any).accountStatus === 'activated' ||
+    Boolean(
+      (user as any).isActivated ??
+        (user as any).isSubscriptionActive ??
+        (user.subscriptionStatus === 'active' &&
+          (!(user as any).subscriptionEndDate ||
+            new Date((user as any).subscriptionEndDate).getTime() > Date.now()))
+    );
 
   return (
     <UserLayout maxWidth="max-w-5xl">
@@ -705,24 +816,24 @@ function ProfileContent() {
 
       {/* Action Notification Toast */}
       {actionMessage && (
-        <div className="mb-4 rounded-2xl border border-[#A63D46]/40 bg-[#141416] dark:bg-[#141416] p-3.5 text-xs sm:text-sm font-semibold text-[#A63D46] flex items-center justify-between shadow-xs animate-in fade-in">
+        <div className="mb-4 rounded-2xl border border-[#174F4B]/40 bg-[#FAF7F0] dark:bg-[#FAF7F0] p-3.5 text-xs sm:text-sm font-semibold text-[#174F4B] flex items-center justify-between shadow-xs animate-in fade-in">
           <div className="flex items-center space-x-2">
-            <Sparkles className="h-4 w-4 shrink-0 text-[#A63D46]" />
+            <Sparkles className="h-4 w-4 shrink-0 text-[#174F4B]" />
             <span>{actionMessage}</span>
           </div>
           <button
             onClick={() => setActionMessage(null)}
-            className="text-[#8A8D93] hover:text-white dark:hover:text-white"
+            className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* 1. INSTAGRAM-STYLE PROFILE HEADER CARD */}
-      <div className="bg-[#141416] rounded-3xl border border-[#2C2D31] shadow-xs overflow-hidden mb-6 transition-colors">
+      {/* 1. PROFILE HEADER CARD — Matches Reference Image 1 */}
+      <div className="bg-[#FAF7F0] rounded-3xl border border-[#E3DDD0] shadow-xs overflow-hidden mb-4 transition-colors">
         {/* Cover Banner */}
-        <div className="relative h-32 sm:h-44 md:h-48 w-full bg-[#1A1A1D] overflow-hidden group">
+        <div className="relative h-36 sm:h-44 md:h-48 w-full bg-[#DCE7DF]/65 overflow-hidden group">
           <img
             src={coverPreview || (user.coverImage ? getMediaUrl(user.coverImage) : getDefaultCover())}
             alt="Cover banner"
@@ -731,69 +842,52 @@ function ProfileContent() {
               (e.currentTarget as HTMLImageElement).src = getDefaultCover();
             }}
           />
-          <div className="absolute inset-0 bg-black/25" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#174F4B]/10 via-transparent to-[#FAF7F0]/25" />
 
-          {/* Account Activation Status Badge (Top-Right Corner — Strictly Backend-Verified Activated / Deactivated) */}
-          {!isEditing && (() => {
-            const isActivated =
-              (user as any).accountStatus === 'activated' ||
-              Boolean(
-                (user as any).isActivated ??
-                  (user as any).isSubscriptionActive ??
-                  (user.subscriptionStatus === 'active' &&
-                    (!(user as any).subscriptionEndDate ||
-                      new Date((user as any).subscriptionEndDate).getTime() > Date.now()))
-              );
-            return (
-              <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-2">
-                <div
-                  data-testid="profile-subscription-status"
-                  data-account-status={isActivated ? 'activated' : 'deactivated'}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wide border shadow-xs backdrop-blur-sm ${
-                    isActivated
-                      ? 'bg-[#0B0B0C]/85 border-[#32D296]/50 text-[#32D296]'
-                      : 'bg-[#141416]/90 border-[#A63D46]/50 text-[#E5A3A9]'
-                  }`}
-                  title={isActivated ? 'Account Activated' : 'Account Deactivated — Subscription required'}
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      isActivated ? 'bg-[#32D296]' : 'bg-[#A63D46]'
-                    }`}
-                  />
-                  <span>{isActivated ? 'Activated' : 'Deactivated'}</span>
-                </div>
-                <Link
-                  href={isActivated ? '/payment?reason=manage' : '/payment?reason=activate&next=/profile'}
-                  data-testid="profile-subscription-action"
-                  className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#A63D46] hover:bg-[#B64B54] text-white border border-[#A63D46] shadow-xs transition"
-                >
-                  {isActivated ? 'Manage Plan' : 'Activate'}
-                </Link>
+          {/* Account Activation Status Badge (Top-Left) */}
+          {!isEditing && (
+            <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex items-center gap-1.5">
+              <div
+                data-testid="profile-subscription-status"
+                data-account-status={isActivated ? 'activated' : 'deactivated'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-[#FAF7F0]/90 border border-[#E3DDD0] text-[#174F4B] shadow-xs backdrop-blur-sm"
+                title={isActivated ? 'Account Activated' : 'Account Deactivated — Subscription required'}
+              >
+                <span className="h-2 w-2 rounded-full bg-[#174F4B]" />
+                <span>{isActivated ? 'Activated' : 'Deactivated'}</span>
               </div>
-            );
-          })()}
-
-          {/* Change Cover Button in edit mode */}
-          {isEditing && (
-            <button
-              type="button"
-              onClick={() => coverInputRef.current?.click()}
-              className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 text-white text-xs font-semibold shadow-md transition"
-              title="Change cover banner"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>Change Cover</span>
-            </button>
+              {!isActivated && (
+                <Link
+                  href="/payment?reason=activate&next=/profile"
+                  data-testid="profile-subscription-action"
+                  className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#174F4B] hover:bg-[#1F635D] text-[#FAF7F0] shadow-xs transition"
+                >
+                  Activate
+                </Link>
+              )}
+            </div>
           )}
+
+          {/* Edit Cover Button (Top-Right, matching Reference Image 1) */}
+          <button
+            type="button"
+            data-testid="profile-edit-cover-btn"
+            disabled={uploadingCoverDirect}
+            onClick={() => coverInputRef.current?.click()}
+            className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#174F4B]/90 hover:bg-[#1F635D] text-[#FAF7F0] text-xs font-bold shadow-md backdrop-blur-xs transition cursor-pointer disabled:opacity-60"
+            title="Edit cover photo"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            <span>{uploadingCoverDirect ? 'Updating...' : 'Edit Cover'}</span>
+          </button>
         </div>
 
-        {/* Profile Info Container — Avatar overlaps cover edge; username & actions sit cleanly below cover on solid surface */}
-        <div className="px-4 sm:px-8 pb-5 sm:pb-7 pt-3 sm:pt-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-7 mb-4">
-            {/* Left: Profile Picture with Camera Overlay (ONLY avatar shifts up over cover edge) */}
-            <div className="relative shrink-0 -mt-12 sm:-mt-16 md:-mt-20 z-10">
-              <div className="h-20 w-20 sm:h-28 sm:w-28 md:h-32 md:w-32 rounded-full overflow-hidden border-4 border-[#141416] bg-[#141416] shadow-md flex items-center justify-center">
+        {/* Profile Info Container */}
+        <div className="px-4 sm:px-7 pb-5 pt-2">
+          <div className="flex items-start gap-4 sm:gap-5 mb-4">
+            {/* Overlapping Circular Profile Picture + Camera Icon */}
+            <div className="relative shrink-0 -mt-14 sm:-mt-16 z-10">
+              <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full overflow-hidden border-4 border-[#FAF7F0] bg-[#FAF7F0] shadow-md flex items-center justify-center">
                 <img
                   src={avatarPreview || (user.avatar ? getMediaUrl(user.avatar) : getDefaultAvatar(user.name))}
                   alt={user.name || 'User'}
@@ -804,203 +898,232 @@ function ProfileContent() {
                 />
               </div>
 
-              {/* Camera Update Button (in edit mode only; no green online dot) */}
-              {isEditing && (
-                <button
-                  type="button"
-                  onClick={() => avatarInputRef.current?.click()}
-                  className="absolute inset-0 rounded-full bg-black/75 flex flex-col items-center justify-center text-white text-[11px] font-bold transition border-4 border-[#141416]"
-                  title="Upload profile picture"
+              <button
+                type="button"
+                data-testid="profile-avatar-photo-btn"
+                onClick={() => setIsAvatarMenuOpen((prev) => !prev)}
+                disabled={uploadingAvatarDirect}
+                className="absolute bottom-0 right-0 h-8 w-8 sm:h-9 sm:w-9 rounded-full bg-[#174F4B] hover:bg-[#1F635D] border-2 border-[#FAF7F0] text-[#FAF7F0] flex items-center justify-center shadow-lg transition active:scale-95 cursor-pointer"
+                title="Update profile photo (Camera or Upload)"
+                aria-label="Update profile photo"
+              >
+                {uploadingAvatarDirect ? (
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#FAF7F0] border-t-transparent" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
+              </button>
+
+              {isAvatarMenuOpen && (
+                <div
+                  data-testid="profile-avatar-menu"
+                  className="absolute left-0 top-full mt-2 z-30 w-48 rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] p-1.5 shadow-2xl animate-in fade-in"
                 >
-                  <Camera className="h-4 w-4 mb-0.5" />
-                  <span>Update</span>
-                </button>
+                  <button
+                    type="button"
+                    data-testid="profile-take-photo-btn"
+                    onClick={() => {
+                      setIsAvatarMenuOpen(false);
+                      setIsAvatarCameraOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#263746] hover:bg-[#DCE7DF]/60 transition cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-[#174F4B]" />
+                    <span>Take Photo (Camera)</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="profile-upload-photo-btn"
+                    onClick={() => {
+                      setIsAvatarMenuOpen(false);
+                      avatarInputRef.current?.click();
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#48565C] hover:bg-[#DCE7DF]/55 hover:text-[#263746] transition cursor-pointer"
+                  >
+                    <UploadCloud className="h-3.5 w-3.5 text-[#174F4B]" />
+                    <span>Upload Photo</span>
+                  </button>
+                </div>
               )}
             </div>
 
-            {/* Right: Username, Three Statistics (Posts | Followers | Following) & Actions */}
-            <div className="flex-1 w-full min-w-0 space-y-3 pt-0.5 sm:pt-1">
-              {/* Top row: Username & Edit Profile / Share Profile Buttons */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h1 className="text-lg sm:text-2xl font-bold font-serif text-white truncate">
-                    @{user.username}
-                  </h1>
-                </div>
-
-                {/* Header Action Buttons — Always clearly visible on desktop, laptop, tablet, and mobile */}
-                <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  {!isEditing ? (
-                    <>
-                      <button
-                        type="button"
-                        data-testid="profile-edit-btn"
-                        onClick={() => {
-                          setIsEditing(true);
-                          setEditSection('basic');
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2 rounded-xl border border-[#2C2D31] bg-[#A63D46] hover:bg-[#8F333B] text-white font-bold text-xs sm:text-sm transition active:scale-95 cursor-pointer"
-                      >
-                        <Edit3 className="h-3.5 w-3.5 shrink-0" />
-                        <span>Edit Profile</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        data-testid="profile-share-btn"
-                        onClick={handleShareProfile}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] text-white font-semibold text-xs sm:text-sm transition cursor-pointer"
-                        title="Share profile link"
-                      >
-                        <Share2 className="h-3.5 w-3.5 shrink-0" />
-                        <span>{shareSuccess ? 'Copied!' : 'Share Profile'}</span>
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleCancelInline}
-                        disabled={savingInline}
-                        className="px-3.5 py-2 sm:px-4 sm:py-2 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] text-xs sm:text-sm font-semibold text-[#A5A8AE] hover:text-white transition cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveInline}
-                        disabled={savingInline}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 sm:px-5 sm:py-2 rounded-xl bg-[#A63D46] hover:bg-[#8F333B] text-white font-bold text-xs sm:text-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Save className="h-3.5 w-3.5" />
-                        <span>{savingInline ? 'Saving...' : 'Save Changes'}</span>
-                      </button>
-                    </>
-                  )}
-                </div>
+            {/* Right: Real Display Name, Verified Badge (only if verified), @username, Bio & Location */}
+            <div className="flex-1 min-w-0 pt-0.5 space-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h1 className="text-lg sm:text-xl font-extrabold text-[#263746] truncate leading-tight">
+                  {user.name}
+                </h1>
+                {user.isEmailVerified && (
+                  <span
+                    data-testid="profile-verified-badge"
+                    title="Verified GoReflexa Account"
+                    className="inline-flex items-center text-[#174F4B] shrink-0"
+                  >
+                    <BadgeCheck className="h-4.5 w-4.5 fill-[#174F4B] text-[#FAF7F0]" />
+                  </span>
+                )}
               </div>
 
-              {/* Three Statistics: Posts | Followers | Following */}
-              <div className="flex items-center justify-around sm:justify-start gap-3 sm:gap-8 py-2 border-y border-[#2C2D31] sm:border-y-0 sm:py-0 w-full">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('posts');
-                    scrollToTabs();
-                  }}
-                  className="text-center sm:text-left group cursor-pointer"
-                >
-                  <span className="font-extrabold text-sm sm:text-base text-white group-hover:text-[#A63D46] dark:group-hover:text-[#A63D46]">
-                    {postsCount}
-                  </span>
-                  <span className="text-xs sm:text-sm text-[#8A8D93] ml-1 sm:ml-1.5">
-                    posts
-                  </span>
-                </button>
+              <p className="text-xs sm:text-sm font-semibold text-[#48565C] truncate">
+                @{user.username}
+              </p>
 
-                <button
-                  type="button"
-                  onClick={handleOpenFollowersModal}
-                  className="text-center sm:text-left group cursor-pointer"
-                >
-                  <span className="font-extrabold text-sm sm:text-base text-white group-hover:text-[#A63D46] dark:group-hover:text-[#A63D46]">
-                    {followersCount}
-                  </span>
-                  <span className="text-xs sm:text-sm text-[#8A8D93] ml-1 sm:ml-1.5">
-                    followers
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleOpenFollowingModal}
-                  className="text-center sm:text-left group cursor-pointer"
-                >
-                  <span className="font-extrabold text-sm sm:text-base text-white group-hover:text-[#A63D46] dark:group-hover:text-[#A63D46]">
-                    {followingCount}
-                  </span>
-                  <span className="text-xs sm:text-sm text-[#8A8D93] ml-1 sm:ml-1.5">
-                    following
-                  </span>
-                </button>
-              </div>
-
-              {/* Below statistics: Name, Bio, Location, Details */}
-              {!isEditing && (
-                <div className="space-y-1.5 pt-1">
-                  <h2 className="text-sm sm:text-base font-bold text-white break-words">
-                    {user.name}
-                  </h2>
-
-                  {user.headline?.trim() && (
-                    <p className="text-xs sm:text-sm font-semibold text-[#A63D46] break-words">
-                      {user.headline.trim()}
-                    </p>
-                  )}
-
-                  {user.bio?.trim() && (
-                    <p className="text-xs sm:text-sm text-white/90 leading-relaxed max-w-2xl whitespace-pre-line break-words">
-                      {user.bio.trim()}
-                    </p>
-                  )}
-
-                  {/* Metadata: Location, Joined, User ID, Website */}
-                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs text-[#8A8D93] pt-1">
-                    {user.location?.trim() && (
-                      <span className="flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 text-[#A63D46]" />
-                        <span>{user.location.trim()}</span>
-                      </span>
-                    )}
-
-                    {(user as any).website?.trim() && (
-                      <a
-                        href={(user as any).website.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-[#A63D46] hover:underline"
-                      >
-                        <Globe className="h-3.5 w-3.5" />
-                        <span className="truncate max-w-[180px]">
-                          {(user as any).website.trim().replace(/^https?:\/\//, '')}
-                        </span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-
-                    <span className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" />
-                      <span>Joined {joinedYear}</span>
-                    </span>
-
-                    {user.displayId && (
-                      <button
-                        type="button"
-                        onClick={handleCopyUserId}
-                        data-testid="own-profile-user-id"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#1A1A1D] border border-[#2C2D31] hover:border-[#A63D46] text-xs font-semibold text-white transition cursor-pointer"
-                        title="Copy your 8-digit User ID (only visible to you)"
-                      >
-                        <span className="text-[#8A8D93]">User ID:</span>
-                        <span className="font-mono tracking-wide">{user.displayId}</span>
-                        {copiedId ? (
-                          <Check className="h-3 w-3 text-[#E5A3A9]" />
-                        ) : (
-                          <Copy className="h-3 w-3 text-[#8A8D93]" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
+              {user.bio?.trim() && (
+                <p className="text-xs sm:text-sm text-[#263746] leading-snug line-clamp-3 break-words pt-0.5">
+                  {user.bio.trim()}
+                </p>
               )}
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#48565C] pt-1">
+                {user.location?.trim() && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-[#174F4B]" />
+                    <span>{user.location.trim()}</span>
+                  </span>
+                )}
+                {user.displayId && (
+                  <button
+                    type="button"
+                    onClick={handleCopyUserId}
+                    data-testid="own-profile-user-id"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#174F4B] hover:underline cursor-pointer"
+                    title="Copy 8-digit User ID"
+                  >
+                    <span>ID: {user.displayId}</span>
+                    {copiedId ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* INLINE EDIT PROFILE INTERFACE (RESPONSIVE 2X2 GRID, VERTICAL FLOW) */}
+          {/* Action Buttons Row: Edit Profile | Share Profile | QR Profile */}
+          <div className="flex items-center gap-2.5 mb-4">
+            {!isEditing ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="profile-edit-btn"
+                  onClick={() => {
+                    setIsEditing(true);
+                    setEditSection('basic');
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#174F4B] hover:bg-[#1F635D] text-[#FAF7F0] font-bold text-xs sm:text-sm transition active:scale-95 cursor-pointer shadow-xs"
+                >
+                  <Edit3 className="h-3.5 w-3.5 shrink-0" />
+                  <span>Edit Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="profile-share-btn"
+                  onClick={handleShareProfile}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] text-[#263746] font-bold text-xs sm:text-sm transition cursor-pointer"
+                >
+                  <Share2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{shareSuccess ? 'Copied!' : 'Share Profile'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="profile-qr-btn"
+                  onClick={() => setIsQrModalOpen(true)}
+                  aria-label="Open QR Profile"
+                  title="QR Profile"
+                  className="h-10 w-10 sm:h-11 sm:w-11 rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] hover:border-[#174F4B] text-[#263746] flex items-center justify-center shrink-0 transition cursor-pointer"
+                >
+                  <QrCode className="h-4.5 w-4.5" />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCancelInline}
+                  disabled={savingInline}
+                  className="flex-1 px-4 py-2.5 rounded-full border border-[#E3DDD0] bg-[#F5F0E6] text-xs sm:text-sm font-bold text-[#48565C] hover:text-[#263746] transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveInline}
+                  disabled={savingInline}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#174F4B] hover:bg-[#1F635D] text-[#FAF7F0] font-bold text-xs sm:text-sm transition active:scale-95 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingInline ? 'Saving...' : 'Save Changes'}</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Stats Card (Posts | Followers | Following) + Deep Teal Honor Score Card */}
+          <div className="grid grid-cols-12 gap-2.5 items-stretch">
+            <div className="col-span-7 sm:col-span-8 rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6]/75 px-2 sm:px-4 py-2.5 grid grid-cols-3 divide-x divide-[#E3DDD0]">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('posts');
+                  scrollToTabs();
+                }}
+                className="flex flex-col items-center justify-center text-center group cursor-pointer px-1"
+              >
+                <span className="text-sm sm:text-base font-extrabold text-[#263746] group-hover:text-[#174F4B]">
+                  {postsCount}
+                </span>
+                <span className="text-[11px] font-semibold text-[#48565C]">Posts</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenFollowersModal}
+                className="flex flex-col items-center justify-center text-center group cursor-pointer px-1"
+              >
+                <span className="text-sm sm:text-base font-extrabold text-[#263746] group-hover:text-[#174F4B]">
+                  {followersCount}
+                </span>
+                <span className="text-[11px] font-semibold text-[#48565C]">Followers</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenFollowingModal}
+                className="flex flex-col items-center justify-center text-center group cursor-pointer px-1"
+              >
+                <span className="text-sm sm:text-base font-extrabold text-[#263746] group-hover:text-[#174F4B]">
+                  {followingCount}
+                </span>
+                <span className="text-[11px] font-semibold text-[#48565C]">Following</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              data-testid="profile-honor-score-card"
+              onClick={() => setIsHonorModalOpen(true)}
+              className="col-span-5 sm:col-span-4 rounded-2xl bg-gradient-to-br from-[#174F4B] to-[#1F635D] hover:brightness-105 text-[#FAF7F0] px-3 py-2.5 flex items-center justify-between gap-2 shadow-xs transition cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="h-8 w-8 rounded-full bg-[#FAF7F0]/15 border border-[#FAF7F0]/25 flex items-center justify-center shrink-0">
+                  <Award className="h-4 w-4 text-[#FAF7F0]" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-base sm:text-lg font-extrabold leading-none">{currentHpPoints}</p>
+                  <p className="text-[10.5px] font-semibold text-[#DCE7DF] mt-0.5 truncate">
+                    Honor Score
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-[#DCE7DF] shrink-0" />
+            </button>
+          </div>
+
+          {/* INLINE EDIT PROFILE INTERFACE (when Edit Profile clicked) */}
           {isEditing && (
-            <div className="mt-4 pt-4 border-t border-[#2C2D31] space-y-4 animate-in fade-in">
+            <div className="mt-4 pt-4 border-t border-[#E3DDD0] space-y-4 animate-in fade-in">
               {inlineError && (
-                <div className="rounded-xl border border-[#A63D46]/50 bg-[#0B0B0C] p-3 text-xs font-medium text-[#E5A3A9]">
+                <div className="rounded-xl border border-[#174F4B]/50 bg-[#F5F0E6] p-3 text-xs font-medium text-[#174F4B]">
                   {inlineError}
                 </div>
               )}
@@ -1012,8 +1135,8 @@ function ProfileContent() {
                   onClick={() => setEditSection('basic')}
                   className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition text-center select-none cursor-pointer ${
                     editSection === 'basic'
-                      ? 'bg-[#A63D46] text-white'
-                      : 'bg-[#141416] text-[#8A8D93] border border-[#2C2D31] hover:text-white'
+                      ? 'bg-[#174F4B] text-white'
+                      : 'bg-[#FAF7F0] text-[#48565C] border border-[#E3DDD0] hover:text-[#174F4B]'
                   }`}
                 >
                   <UserIcon className="h-4 w-4 shrink-0" />
@@ -1025,8 +1148,8 @@ function ProfileContent() {
                   onClick={() => setEditSection('about')}
                   className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition text-center select-none cursor-pointer ${
                     editSection === 'about'
-                      ? 'bg-[#A63D46] text-white'
-                      : 'bg-[#141416] text-[#8A8D93] border border-[#2C2D31] hover:text-white'
+                      ? 'bg-[#174F4B] text-white'
+                      : 'bg-[#FAF7F0] text-[#48565C] border border-[#E3DDD0] hover:text-[#174F4B]'
                   }`}
                 >
                   <Sparkles className="h-4 w-4 shrink-0" />
@@ -1038,8 +1161,8 @@ function ProfileContent() {
                   onClick={() => setEditSection('education')}
                   className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition text-center select-none cursor-pointer ${
                     editSection === 'education'
-                      ? 'bg-[#A63D46] text-white'
-                      : 'bg-[#141416] text-[#8A8D93] border border-[#2C2D31] hover:text-white'
+                      ? 'bg-[#174F4B] text-white'
+                      : 'bg-[#FAF7F0] text-[#48565C] border border-[#E3DDD0] hover:text-[#174F4B]'
                   }`}
                 >
                   <GraduationCap className="h-4 w-4 shrink-0" />
@@ -1051,8 +1174,8 @@ function ProfileContent() {
                   onClick={() => setEditSection('interests')}
                   className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition text-center select-none cursor-pointer ${
                     editSection === 'interests'
-                      ? 'bg-[#A63D46] text-white'
-                      : 'bg-[#141416] text-[#8A8D93] border border-[#2C2D31] hover:text-white'
+                      ? 'bg-[#174F4B] text-white'
+                      : 'bg-[#FAF7F0] text-[#48565C] border border-[#E3DDD0] hover:text-[#174F4B]'
                   }`}
                 >
                   <Heart className="h-4 w-4 shrink-0" />
@@ -1062,10 +1185,10 @@ function ProfileContent() {
 
               {/* SECTION 1: BASIC INFO */}
               {editSection === 'basic' && (
-                <div className="space-y-3.5 bg-[#141416] dark:bg-[#141416] p-4 rounded-2xl border border-[#2C2D31]">
+                <div className="space-y-3.5 bg-[#FAF7F0] dark:bg-[#FAF7F0] p-4 rounded-2xl border border-[#E3DDD0]">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Full Name
                       </label>
                       <input
@@ -1073,12 +1196,12 @@ function ProfileContent() {
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
                         placeholder="Your full name"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Username
                       </label>
                       <input
@@ -1088,7 +1211,7 @@ function ProfileContent() {
                           setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
                         }
                         placeholder="username"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#0B0B0C] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                       {usernameCheckMessage && (
                         <p
@@ -1096,8 +1219,8 @@ function ProfileContent() {
                             usernameCheckStatus === 'available'
                               ? 'text-[#E1E2E5]'
                               : usernameCheckStatus === 'checking'
-                              ? 'text-[#8A8D93]'
-                              : 'text-[#E5A3A9]'
+                              ? 'text-[#48565C]'
+                              : 'text-[#174F4B]'
                           }`}
                         >
                           {usernameCheckMessage}
@@ -1106,7 +1229,7 @@ function ProfileContent() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Headline / Tagline
                       </label>
                       <input
@@ -1114,12 +1237,12 @@ function ProfileContent() {
                         value={editHeadline}
                         onChange={(e) => setEditHeadline(e.target.value)}
                         placeholder="e.g. Creative Thinker & Community Builder"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Location
                       </label>
                       <input
@@ -1127,12 +1250,12 @@ function ProfileContent() {
                         value={editLocation}
                         onChange={(e) => setEditLocation(e.target.value)}
                         placeholder="City, Country"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Personal Website / Portfolio
                       </label>
                       <input
@@ -1140,12 +1263,12 @@ function ProfileContent() {
                         value={editWebsite}
                         onChange={(e) => setEditWebsite(e.target.value)}
                         placeholder="https://example.com"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Bio
                       </label>
                       <textarea
@@ -1154,14 +1277,14 @@ function ProfileContent() {
                         onChange={(e) => setEditBio(e.target.value)}
                         maxLength={500}
                         placeholder="Introduce yourself to the community..."
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] p-3 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] p-3 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     {/* Privacy Notice (Friends-Only — Public profile option removed) */}
-                    <div className="sm:col-span-2 rounded-xl border border-[#2C2D31] bg-[#0B0B0C] p-3.5 flex items-center gap-3">
-                      <Lock className="h-4 w-4 text-[#A63D46] shrink-0" />
-                      <p className="text-[11px] text-[#8A8D93]">
+                    <div className="sm:col-span-2 rounded-xl border border-[#E3DDD0] bg-[#F5F0E6] p-3.5 flex items-center gap-3">
+                      <Lock className="h-4 w-4 text-[#174F4B] shrink-0" />
+                      <p className="text-[11px] text-[#48565C]">
                         Your profile is private by default. Only you and your accepted friends can view your full profile details and friends-only posts.
                       </p>
                     </div>
@@ -1171,9 +1294,9 @@ function ProfileContent() {
 
               {/* SECTION 2: ABOUT ME */}
               {editSection === 'about' && (
-                <div className="space-y-3.5 bg-[#141416] dark:bg-[#141416] p-4 rounded-2xl border border-[#2C2D31]">
+                <div className="space-y-3.5 bg-[#FAF7F0] dark:bg-[#FAF7F0] p-4 rounded-2xl border border-[#E3DDD0]">
                   <div>
-                    <label className="block text-xs font-bold text-white mb-1">
+                    <label className="block text-xs font-bold text-[#263746] mb-1">
                       Who I Am
                     </label>
                     <textarea
@@ -1181,13 +1304,13 @@ function ProfileContent() {
                       value={aboutForm.whoIAm}
                       onChange={(e) => setAboutForm({ ...aboutForm, whoIAm: e.target.value })}
                       placeholder="Share your story and mindset..."
-                      className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] p-3 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                      className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] p-3 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Personality &amp; Vibe
                       </label>
                       <input
@@ -1195,12 +1318,12 @@ function ProfileContent() {
                         value={aboutForm.personality}
                         onChange={(e) => setAboutForm({ ...aboutForm, personality: e.target.value })}
                         placeholder="e.g. Curious, Calm &amp; Ambitious"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Core Strengths
                       </label>
                       <input
@@ -1208,12 +1331,12 @@ function ProfileContent() {
                         value={aboutForm.strengths}
                         onChange={(e) => setAboutForm({ ...aboutForm, strengths: e.target.value })}
                         placeholder="e.g. Consistency, Creative Solutions"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Core Values
                       </label>
                       <input
@@ -1221,12 +1344,12 @@ function ProfileContent() {
                         value={aboutForm.values}
                         onChange={(e) => setAboutForm({ ...aboutForm, values: e.target.value })}
                         placeholder="e.g. Integrity, Continuous Growth"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Primary Goals
                       </label>
                       <input
@@ -1234,7 +1357,7 @@ function ProfileContent() {
                         value={aboutForm.goals}
                         onChange={(e) => setAboutForm({ ...aboutForm, goals: e.target.value })}
                         placeholder="e.g. Master modern web development"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1243,15 +1366,15 @@ function ProfileContent() {
 
               {/* SECTION 3: EDUCATION */}
               {editSection === 'education' && (
-                <div className="space-y-3.5 bg-[#141416] dark:bg-[#141416] p-4 rounded-2xl border border-[#2C2D31]">
-                  <div className="flex items-center justify-between pb-2 border-b border-[#2C2D31]">
-                    <span className="text-xs font-bold text-white">
+                <div className="space-y-3.5 bg-[#FAF7F0] dark:bg-[#FAF7F0] p-4 rounded-2xl border border-[#E3DDD0]">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#E3DDD0]">
+                    <span className="text-xs font-bold text-[#263746]">
                       Qualifications &amp; Degrees ({user.education?.length || 0})
                     </span>
                     <button
                       type="button"
                       onClick={handleOpenAddEdu}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow text-xs font-bold shadow-xs hover:bg-[#8A3038]"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow text-xs font-bold shadow-xs hover:bg-[#1F635D]"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add Qualification</span>
@@ -1263,13 +1386,13 @@ function ProfileContent() {
                       {user.education.map((edu, idx) => (
                         <div
                           key={edu._id || idx}
-                          className="p-3 rounded-xl bg-[#141416] border border-[#2C2D31] flex items-center justify-between gap-3"
+                          className="p-3 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0] flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0 flex-1">
-                            <h4 className="text-xs sm:text-sm font-bold text-white truncate">
+                            <h4 className="text-xs sm:text-sm font-bold text-[#263746] truncate">
                               {edu.institutionName || edu.college || edu.school}
                             </h4>
-                            <p className="text-[11px] text-[#8A8D93] truncate">
+                            <p className="text-[11px] text-[#48565C] truncate">
                               {edu.degree} {edu.major ? `• ${edu.major}` : ''}
                             </p>
                           </div>
@@ -1277,7 +1400,7 @@ function ProfileContent() {
                             <button
                               type="button"
                               onClick={() => handleOpenEditEdu(edu)}
-                              className="p-1.5 rounded-lg text-[#8A8D93] hover:text-[#A63D46] hover:bg-[#141416]"
+                              className="p-1.5 rounded-lg text-[#48565C] hover:text-[#174F4B] hover:bg-[#FAF7F0]"
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
@@ -1293,7 +1416,7 @@ function ProfileContent() {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-[#8A8D93] text-center py-4">
+                    <p className="text-xs text-[#48565C] text-center py-4">
                       No education qualifications listed yet. Click &quot;Add Qualification&quot; to add one.
                     </p>
                   )}
@@ -1302,10 +1425,10 @@ function ProfileContent() {
 
               {/* SECTION 4: INTERESTS */}
               {editSection === 'interests' && (
-                <div className="space-y-3.5 bg-[#141416] dark:bg-[#141416] p-4 rounded-2xl border border-[#2C2D31]">
+                <div className="space-y-3.5 bg-[#FAF7F0] dark:bg-[#FAF7F0] p-4 rounded-2xl border border-[#E3DDD0]">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Favourite Food
                       </label>
                       <input
@@ -1313,12 +1436,12 @@ function ProfileContent() {
                         value={interestsForm.food}
                         onChange={(e) => setInterestsForm({ ...interestsForm, food: e.target.value })}
                         placeholder="e.g. Sushi, Pasta"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Favourite Colour
                       </label>
                       <input
@@ -1326,12 +1449,12 @@ function ProfileContent() {
                         value={interestsForm.colour}
                         onChange={(e) => setInterestsForm({ ...interestsForm, colour: e.target.value })}
                         placeholder="e.g. Reflexa Blue"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Favourite Book
                       </label>
                       <input
@@ -1339,12 +1462,12 @@ function ProfileContent() {
                         value={interestsForm.book}
                         onChange={(e) => setInterestsForm({ ...interestsForm, book: e.target.value })}
                         placeholder="e.g. Sapiens, The Alchemist"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Music &amp; Artists
                       </label>
                       <input
@@ -1352,12 +1475,12 @@ function ProfileContent() {
                         value={interestsForm.music}
                         onChange={(e) => setInterestsForm({ ...interestsForm, music: e.target.value })}
                         placeholder="e.g. Classical, Lo-Fi, Indie"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Movies &amp; Series
                       </label>
                       <input
@@ -1365,12 +1488,12 @@ function ProfileContent() {
                         value={interestsForm.movie}
                         onChange={(e) => setInterestsForm({ ...interestsForm, movie: e.target.value })}
                         placeholder="e.g. Inception, Interstellar"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-white mb-1">
+                      <label className="block text-xs font-bold text-[#263746] mb-1">
                         Travel Destination
                       </label>
                       <input
@@ -1380,14 +1503,14 @@ function ProfileContent() {
                           setInterestsForm({ ...interestsForm, destination: e.target.value })
                         }
                         placeholder="e.g. Kyoto, Switzerland"
-                        className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                       />
                     </div>
                   </div>
 
                   {/* Custom Tags */}
                   <div className="pt-2">
-                    <label className="block text-xs font-bold text-white mb-1.5">
+                    <label className="block text-xs font-bold text-[#263746] mb-1.5">
                       Custom Interest Tags
                     </label>
                     <div className="flex gap-2 mb-2">
@@ -1396,7 +1519,7 @@ function ProfileContent() {
                         value={customInterestInput}
                         onChange={(e) => setCustomInterestInput(e.target.value)}
                         placeholder="e.g. coding, mindfulness"
-                        className="flex-1 rounded-xl border border-[#2C2D31] bg-[#141416] px-3 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                        className="flex-1 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] px-3 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             e.preventDefault();
@@ -1407,7 +1530,7 @@ function ProfileContent() {
                       <button
                         type="button"
                         onClick={addCustomInterest}
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow text-xs font-bold"
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow text-xs font-bold"
                       >
                         Add
                       </button>
@@ -1416,7 +1539,7 @@ function ProfileContent() {
                       {interestsForm.customInterests.map((tag) => (
                         <span
                           key={tag}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141416] dark:bg-[#1A1A1D] text-[#A63D46] text-xs font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FAF7F0] dark:bg-[#DCE7DF]/55 text-[#174F4B] text-xs font-semibold"
                         >
                           #{tag}
                           <button
@@ -1439,7 +1562,7 @@ function ProfileContent() {
                   type="button"
                   onClick={handleCancelInline}
                   disabled={savingInline}
-                  className="px-4 py-2 rounded-xl border border-[#2C2D31] bg-[#141416] text-xs sm:text-sm font-semibold text-[#8A8D93] hover:text-white"
+                  className="px-4 py-2 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-xs sm:text-sm font-semibold text-[#48565C] hover:text-[#263746]"
                 >
                   Cancel
                 </button>
@@ -1447,7 +1570,7 @@ function ProfileContent() {
                   type="button"
                   onClick={handleSaveInline}
                   disabled={savingInline}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 text-white shadow-glow text-xs sm:text-sm font-bold shadow-card transition active:scale-95 disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 text-white shadow-glow text-xs sm:text-sm font-bold shadow-card transition active:scale-95 disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
                   <span>{savingInline ? 'Saving...' : 'Save Profile Changes'}</span>
@@ -1458,315 +1581,180 @@ function ProfileContent() {
         </div>
       </div>
 
-      {/* 2. EXACT INSTAGRAM-STYLE PROFILE TABS (ONLY OVERVIEW AND POSTS) */}
-      <div
-        id="profile-tabs-section"
-        ref={tabsSectionRef}
-        className="bg-[#141416] rounded-2xl border border-[#2C2D31] mb-6 shadow-xs overflow-hidden transition-colors"
-      >
-        <div className="flex items-center justify-around">
-          <button
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            className={`flex-1 py-3.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition border-b-2 cursor-pointer select-none ${
-              activeTab === 'overview'
-                ? 'border-[#A63D46] text-[#A63D46] bg-[#1A1A1D]'
-                : 'border-transparent text-[#8A8D93] hover:text-white dark:hover:text-white'
-            }`}
+      {/* MY GROWTH JOURNEY CARD — Deep Teal Card Matching Reference Image 1 */}
+      {!isEditing && (
+        <div
+          data-testid="profile-growth-journey-card"
+          onClick={() => setIsStreakModalOpen(true)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') setIsStreakModalOpen(true);
+          }}
+          className="relative rounded-3xl bg-gradient-to-br from-[#174F4B] via-[#1B5853] to-[#1F635D] text-[#FAF7F0] p-4 sm:p-5 shadow-card mb-4 overflow-hidden cursor-pointer hover:brightness-[1.03] transition"
+        >
+          {/* Subtle Mountain Silhouette Accent */}
+          <svg
+            viewBox="0 0 360 120"
+            preserveAspectRatio="none"
+            className="absolute right-0 bottom-0 h-28 w-64 opacity-20 pointer-events-none"
+            aria-hidden="true"
           >
-            <Sparkles className="h-4 w-4" />
-            <span className="uppercase tracking-wider text-xs">Overview</span>
-          </button>
+            <path d="M 0 120 L 90 36 L 175 82 L 260 22 L 360 120 Z" fill="#DCE7DF" />
+          </svg>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('posts')}
-            className={`flex-1 py-3.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition border-b-2 cursor-pointer select-none ${
-              activeTab === 'posts'
-                ? 'border-[#A63D46] text-[#A63D46] bg-[#1A1A1D]'
-                : 'border-transparent text-[#8A8D93] hover:text-white dark:hover:text-white'
-            }`}
-          >
-            <LayoutGrid className="h-4 w-4" />
-            <span className="uppercase tracking-wider text-xs">Posts ({postsCount})</span>
-          </button>
-        </div>
-      </div>
+          <div className="relative z-10 flex items-center justify-between gap-3 mb-3.5">
+            <div className="flex items-start gap-2.5">
+              <div className="h-8 w-8 rounded-xl bg-[#FAF7F0]/15 flex items-center justify-center shrink-0 mt-0.5">
+                <BarChart2 className="h-4.5 w-4.5 text-[#FAF7F0]" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+                  My Growth Journey
+                </h2>
+                <p className="text-xs font-medium text-[#DCE7DF]">
+                  Track your habits and stay on course.
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4.5 w-4.5 text-[#DCE7DF] shrink-0" />
+          </div>
 
-      {/* 3. TAB 1: OVERVIEW CONTENT (DISPLAYS ABOUT, EDUCATION, INTERESTS, AND HONOR POINTS) */}
-      {activeTab === 'overview' && (() => {
-        const hasAboutMe = !!(
-          user.aboutMe?.whoIAm?.trim() ||
-          user.aboutMe?.personality?.trim() ||
-          user.aboutMe?.strengths?.trim() ||
-          user.aboutMe?.values?.trim() ||
-          user.aboutMe?.goals?.trim() ||
-          user.bio?.trim()
-        );
-
-        const hasEducation = Array.isArray(user.education) && user.education.length > 0;
-
-        const validInterests = [
-          { label: 'Favourite Food', value: user.personalInterests?.food?.trim(), icon: '🍔' },
-          { label: 'Favourite Colour', value: user.personalInterests?.colour?.trim(), icon: '🎨' },
-          { label: 'Music & Artists', value: user.personalInterests?.music?.trim(), icon: '🎧' },
-          { label: 'Movies & Series', value: user.personalInterests?.movie?.trim(), icon: '🎬' },
-          { label: 'Books', value: user.personalInterests?.book?.trim(), icon: '📚' },
-          { label: 'Sports & Fitness', value: user.personalInterests?.sport?.trim(), icon: '⚽' },
-          {
-            label: 'Travel Destination',
-            value: (user.personalInterests?.destination || user.personalInterests?.travel)?.trim(),
-            icon: '✈️',
-          },
-          { label: 'Hobbies', value: user.personalInterests?.hobby?.trim(), icon: '🧩' },
-          { label: 'Favorite Game', value: user.personalInterests?.game?.trim(), icon: '🎮' },
-        ].filter((item) => !!item.value);
-
-        const hasCustomInterests =
-          Array.isArray(user.personalInterests?.customInterests) &&
-          user.personalInterests.customInterests.length > 0;
-        const hasInterests = validInterests.length > 0 || hasCustomInterests;
-
-        return (
-          <div className="space-y-6 mb-8 animate-in fade-in">
-            {/* Top Row: About & Verified Honor Points */}
-            <div className={`grid grid-cols-1 ${hasAboutMe ? 'md:grid-cols-3' : 'md:grid-cols-1'} gap-6`}>
-              {/* About Card - Only shown if hasAboutMe */}
-              {hasAboutMe && (
-                <div className="md:col-span-2 bg-[#141416] rounded-3xl border border-[#2C2D31] p-5 sm:p-7 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
-                    <h3 className="text-base sm:text-lg font-bold font-serif text-white flex items-center gap-2">
-                      <UserIcon className="h-4 w-4 text-[#A63D46]" />
-                      <span>About Me &amp; Philosophy</span>
-                    </h3>
-                  </div>
-
-                  <div className="space-y-4">
-                    {(user.aboutMe?.whoIAm?.trim() || user.bio?.trim()) && (
-                      <div>
-                        <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block mb-1">
-                          Who I Am
-                        </span>
-                        <p className="text-xs sm:text-sm text-white leading-relaxed break-words">
-                          {user.aboutMe?.whoIAm || user.bio}
-                        </p>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-[#2C2D31]">
-                      {user.aboutMe?.personality?.trim() && (
-                        <div>
-                          <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block mb-0.5">
-                            Personality &amp; Vibe
-                          </span>
-                          <p className="text-xs sm:text-sm font-semibold text-white break-words">
-                            {user.aboutMe.personality}
-                          </p>
-                        </div>
-                      )}
-
-                      {user.aboutMe?.strengths?.trim() && (
-                        <div>
-                          <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block mb-0.5">
-                            Core Strengths
-                          </span>
-                          <p className="text-xs sm:text-sm font-semibold text-white break-words">
-                            {user.aboutMe.strengths}
-                          </p>
-                        </div>
-                      )}
-
-                      {user.aboutMe?.values?.trim() && (
-                        <div>
-                          <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block mb-0.5">
-                            Core Values
-                          </span>
-                          <p className="text-xs sm:text-sm font-semibold text-white break-words">
-                            {user.aboutMe.values}
-                          </p>
-                        </div>
-                      )}
-
-                      {user.aboutMe?.goals?.trim() && (
-                        <div>
-                          <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block mb-0.5">
-                            Primary Goals
-                          </span>
-                          <p className="text-xs sm:text-sm font-semibold text-white break-words">
-                            {user.aboutMe.goals}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Verified Honor Points Card */}
-              <div className="bg-[#141416] rounded-3xl border border-[#2C2D31] p-5 sm:p-7 shadow-xs space-y-3 flex flex-col justify-between">
-                <div>
-                  <h3 className="text-base font-bold font-serif text-white flex items-center gap-2 mb-3">
-                    <Award className="h-5 w-5 text-[#A63D46]" />
-                    <span>Verified Honor Points</span>
-                  </h3>
-                  <div className="flex items-baseline gap-2 mb-2">
-                    <span className="text-3xl sm:text-4xl font-black text-[#A63D46]">
-                      {currentHpPoints}
-                    </span>
-                    <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider">
-                      Honor Points
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#8A8D93] leading-relaxed pt-2 border-t border-[#2C2D31]">
-                    Earned through verified community milestones, achievements, and contributions.
-                  </p>
+          <div className="relative z-10 grid grid-cols-12 gap-2.5 items-center">
+            {/* Circular Weekly Progress Ring */}
+            <div className="col-span-4 flex items-center justify-center py-1">
+              <div className="relative h-20 w-20 sm:h-22 sm:w-22 flex items-center justify-center">
+                <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90">
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="33"
+                    fill="none"
+                    stroke="rgba(220,231,223,0.22)"
+                    strokeWidth="6.5"
+                  />
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="33"
+                    fill="none"
+                    stroke="#DCE7DF"
+                    strokeWidth="6.5"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 33}
+                    strokeDashoffset={
+                      2 * Math.PI * 33 * (1 - Math.min(100, Math.max(0, weeklyPercent)) / 100)
+                    }
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-base sm:text-lg font-extrabold leading-none">
+                    {weeklyPercent}%
+                  </span>
+                  <span className="text-[10px] font-semibold text-[#DCE7DF] mt-0.5">
+                    This Week
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Education Timeline Card - Only shown if user has education records */}
-            {hasEducation && (
-              <div className="bg-[#141416] rounded-3xl border border-[#2C2D31] p-5 sm:p-7 shadow-xs space-y-5">
-                <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold font-serif text-white flex items-center gap-2">
-                      <GraduationCap className="h-5 w-5 text-[#A63D46]" />
-                      <span>Education Timeline</span>
-                    </h3>
-                    <p className="text-xs text-[#8A8D93] mt-0.5">
-                      Academic qualifications, schools, colleges, and university degrees.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-3.5">
-                  {user.education!.map((edu, idx) => (
-                    <div
-                      key={edu._id || idx}
-                      className="p-4 sm:p-5 rounded-2xl bg-[#141416] border border-[#2C2D31] flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 transition hover:border-[#A63D46]"
-                    >
-                      <div className="flex items-start gap-3.5 min-w-0">
-                        <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-2xl bg-[#141416] flex items-center justify-center text-[#A63D46] shrink-0 mt-0.5 border border-[#2C2D31]">
-                          <GraduationCap className="h-5 w-5" />
-                        </div>
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="text-sm sm:text-base font-bold text-white break-words">
-                              {edu.institutionName || edu.college || edu.school}
-                            </h4>
-                            {edu.institutionType && (
-                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#141416] text-[#A63D46] border border-[#2C2D31]">
-                                {edu.institutionType}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs sm:text-sm font-semibold text-[#8A8D93]">
-                            {edu.degree} {edu.major ? `• ${edu.major}` : ''}
-                          </p>
-                          <span className="text-xs font-mono text-[#8A8D93] block">
-                            {edu.startYear || ''} –{' '}
-                            {edu.isCurrentlyStudying
-                              ? 'Present'
-                              : edu.endYear || edu.graduationYear || ''}
-                          </span>
-                          {edu.description && (
-                            <p className="text-xs text-white pt-1 leading-relaxed max-w-2xl break-words">
-                              {edu.description}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            {/* Day Streak Mini Card */}
+            <div className="col-span-4 rounded-2xl bg-[#FAF7F0] text-[#263746] px-2.5 py-3 flex flex-col items-center justify-center text-center shadow-xs">
+              <div className="h-7 w-7 rounded-full bg-[#DCE7DF] text-[#174F4B] flex items-center justify-center mb-1">
+                <Flame className="h-4 w-4" />
               </div>
-            )}
+              <span className="text-base sm:text-lg font-extrabold leading-none">
+                {currentStreak}
+              </span>
+              <span className="text-[11px] font-semibold text-[#48565C] mt-0.5">
+                Day Streak
+              </span>
+            </div>
 
-            {/* Interests & Passions Card - Only shown if user has interests */}
-            {hasInterests && (
-              <div className="bg-[#141416] rounded-3xl border border-[#2C2D31] p-5 sm:p-7 shadow-xs space-y-5">
-                <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold font-serif text-white flex items-center gap-2">
-                      <Heart className="h-5 w-5 text-[#A63D46]" />
-                      <span>Interests &amp; Passions</span>
-                    </h3>
-                    <p className="text-xs text-[#8A8D93] mt-0.5">
-                      Favourite food, colours, books, music, travel destinations, and custom hobbies.
-                    </p>
-                  </div>
-                </div>
-
-                {validInterests.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-4">
-                    {validInterests.map((item, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3.5 sm:p-4 rounded-2xl bg-[#141416] border border-[#2C2D31] flex items-start gap-3"
-                      >
-                        <span className="text-2xl select-none">{item.icon}</span>
-                        <div className="min-w-0 flex-1">
-                          <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block">
-                            {item.label}
-                          </span>
-                          <p className="text-xs sm:text-sm font-semibold text-white mt-0.5 truncate">
-                            {item.value}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {hasCustomInterests && (
-                  <div className="pt-2">
-                    <span className="text-xs font-bold text-[#8A8D93] uppercase tracking-wider block mb-2">
-                      Custom Interests &amp; Tags
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {user.personalInterests!.customInterests!.map((interest, idx) => (
-                        <span
-                          key={idx}
-                          className="px-3 py-1 rounded-full bg-[#141416] border border-[#2C2D31] text-[#A63D46] text-xs font-semibold"
-                        >
-                          #{interest}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
+            {/* Habits Today Mini Card */}
+            <div className="col-span-4 rounded-2xl bg-[#FAF7F0] text-[#263746] px-2.5 py-3 flex flex-col items-center justify-center text-center shadow-xs">
+              <div className="h-7 w-7 rounded-full bg-[#DCE7DF] text-[#174F4B] flex items-center justify-center mb-1">
+                <Target className="h-4 w-4" />
               </div>
-            )}
+              <span className="text-base sm:text-lg font-extrabold leading-none">
+                {todayDone}/{todayScheduled}
+              </span>
+              <span className="text-[11px] font-semibold text-[#48565C] mt-0.5">
+                Habits Today
+              </span>
+            </div>
           </div>
-        );
-      })()}
+        </div>
+      )}
+
+      {/* 2. SEGMENTED PILL TABS: POSTS | ACTIVITY (Matches Reference Image 1) */}
+      <div
+        id="profile-tabs-section"
+        ref={tabsSectionRef}
+        className="bg-[#FAF7F0] rounded-full border border-[#E3DDD0] shadow-xs p-1 mb-4 transition-colors"
+      >
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            data-testid="profile-tab-posts"
+            onClick={() => setActiveTab('posts')}
+            className={`py-2.5 rounded-full flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition cursor-pointer select-none ${
+              activeTab === 'posts'
+                ? 'bg-[#174F4B] text-[#FAF7F0] shadow-xs'
+                : 'text-[#263746] hover:text-[#174F4B]'
+            }`}
+          >
+            <LayoutGrid className="h-4 w-4" />
+            <span>Posts ({postsCount})</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="profile-tab-activity"
+            onClick={() => setActiveTab('activity')}
+            className={`py-2.5 rounded-full flex items-center justify-center gap-2 text-xs sm:text-sm font-bold transition cursor-pointer select-none ${
+              activeTab === 'activity'
+                ? 'bg-[#174F4B] text-[#FAF7F0] shadow-xs'
+                : 'text-[#263746] hover:text-[#174F4B]'
+            }`}
+          >
+            <Activity className="h-4 w-4" />
+            <span>Activity</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3. ACTIVITY TIMELINE TAB (Matches Reference Image 2) */}
+      {activeTab === 'activity' && (
+        <ActivityTimeline timezone={user.timezone || 'Asia/Kolkata'} />
+      )}
 
       {/* 4. TAB 2: POSTS CONTENT (CLEAN RESPONSIVE GRID, THUMBNAILS, CLICK TO OPEN FULL DETAILS) */}
       {activeTab === 'posts' && (
-        <div className="bg-[#141416] rounded-3xl border border-[#2C2D31] p-5 sm:p-7 shadow-xs space-y-5 transition-colors mb-8 animate-in fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#2C2D31] pb-4">
+        <div className="bg-[#FAF7F0] rounded-3xl border border-[#E3DDD0] p-5 sm:p-7 shadow-xs space-y-5 transition-colors mb-8 animate-in fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E3DDD0] pb-4">
             <div>
               <div className="flex items-center gap-2">
-                <LayoutGrid className="h-5 w-5 text-[#A63D46]" />
-                <h3 className="text-lg sm:text-xl font-bold font-serif text-white">
+                <LayoutGrid className="h-5 w-5 text-[#174F4B]" />
+                <h3 className="text-lg sm:text-xl font-bold font-serif text-[#263746]">
                   My Posts ({userPosts.length})
                 </h3>
               </div>
-              <p className="text-xs text-[#8A8D93] mt-0.5">
+              <p className="text-xs text-[#48565C] mt-0.5">
                 Updates, photo moments, and inspirations shared with the community.
               </p>
             </div>
 
             <div className="flex items-center justify-between sm:justify-end gap-2">
               {/* Grid vs Feed toggle */}
-              <div className="flex items-center bg-[#141416] dark:bg-[#141416] rounded-xl p-1 border border-[#2C2D31]">
+              <div className="flex items-center bg-[#FAF7F0] dark:bg-[#FAF7F0] rounded-xl p-1 border border-[#E3DDD0]">
                 <button
                   type="button"
                   onClick={() => setPostsViewMode('grid')}
                   className={`p-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
                     postsViewMode === 'grid'
-                      ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow shadow-xs'
-                      : 'text-[#8A8D93] hover:text-white'
+                      ? 'bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow shadow-xs'
+                      : 'text-[#48565C] hover:text-[#174F4B]'
                   }`}
                   title="Grid view"
                 >
@@ -1778,8 +1766,8 @@ function ProfileContent() {
                   onClick={() => setPostsViewMode('feed')}
                   className={`p-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
                     postsViewMode === 'feed'
-                      ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow shadow-xs'
-                      : 'text-[#8A8D93] hover:text-white'
+                      ? 'bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow shadow-xs'
+                      : 'text-[#48565C] hover:text-[#174F4B]'
                   }`}
                   title="Feed list view"
                 >
@@ -1790,9 +1778,9 @@ function ProfileContent() {
 
               <Link
                 href="/feed"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:border-[#A63D46] text-white text-xs font-bold transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[#E3DDD0] bg-[#DCE7DF]/55 hover:border-[#174F4B] text-[#263746] text-xs font-bold transition"
               >
-                <ExternalLink className="h-3.5 w-3.5 text-[#A63D46]" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#174F4B]" />
                 <span>Social Feed</span>
               </Link>
             </div>
@@ -1800,7 +1788,7 @@ function ProfileContent() {
 
           {loadingPosts ? (
             <div className="py-12 text-center">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#A63D46] border-t-transparent mx-auto" />
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#174F4B] border-t-transparent mx-auto" />
             </div>
           ) : userPosts.length > 0 ? (
             postsViewMode === 'grid' ? (
@@ -1814,7 +1802,7 @@ function ProfileContent() {
                     <div
                       key={post._id}
                       onClick={() => setSelectedPostForComments(post)}
-                      className="group relative rounded-2xl overflow-hidden border border-[#2C2D31] bg-[#141416] aspect-square flex flex-col justify-between cursor-pointer hover:shadow-md transition duration-200"
+                      className="group relative rounded-2xl overflow-hidden border border-[#E3DDD0] bg-[#FAF7F0] aspect-square flex flex-col justify-between cursor-pointer hover:shadow-md transition duration-200"
                     >
                       {hasMedia && mediaUrl ? (
                         <div className="absolute inset-0">
@@ -1836,10 +1824,10 @@ function ProfileContent() {
                         </div>
                       ) : (
                         <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between z-10">
-                          <p className="text-xs sm:text-sm font-medium text-white line-clamp-4 leading-relaxed">
+                          <p className="text-xs sm:text-sm font-medium text-[#263746] line-clamp-4 leading-relaxed">
                             {post.caption || 'Update'}
                           </p>
-                          <span className="text-[10px] text-[#8A8D93] font-mono">
+                          <span className="text-[10px] text-[#48565C] font-mono">
                             {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : ''}
                           </span>
                         </div>
@@ -1849,7 +1837,7 @@ function ProfileContent() {
                       <div className="relative z-10 p-2 sm:p-3 flex items-center justify-between mt-auto">
                         <div
                           className={`flex items-center gap-2.5 text-xs font-bold ${
-                            hasMedia ? 'text-white' : 'text-[#8A8D93]'
+                            hasMedia ? 'text-white' : 'text-[#48565C]'
                           }`}
                         >
                           <span className="flex items-center gap-1">
@@ -1871,7 +1859,7 @@ function ProfileContent() {
                           className={`p-1.5 rounded-lg backdrop-blur-xs transition ${
                             hasMedia
                               ? 'text-white/80 hover:text-white bg-black/30'
-                              : 'text-[#8A8D93] hover:text-[#A63D46]'
+                              : 'text-[#48565C] hover:text-[#174F4B]'
                           }`}
                           title="Share Post"
                         >
@@ -1899,13 +1887,13 @@ function ProfileContent() {
             )
           ) : (
             <div className="py-10 text-center space-y-3">
-              <p className="text-xs sm:text-sm text-[#8A8D93]">
+              <p className="text-xs sm:text-sm text-[#48565C]">
                 No posts shared yet. Upload your first photo or milestone directly from your profile!
               </p>
               <button
                 type="button"
                 onClick={() => setIsCreatePostOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] text-white text-xs font-bold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-white text-xs font-bold transition cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Create First Post</span>
@@ -1918,18 +1906,18 @@ function ProfileContent() {
       {/* FOLLOWERS LIST MODAL */}
       {isFollowersModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-md rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-xl space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3 shrink-0">
+          <div className="w-full max-w-md rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 shadow-xl space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3 shrink-0">
               <div className="flex items-center space-x-2">
-                <Users className="h-5 w-5 text-[#A63D46]" />
-                <h3 className="text-base font-bold font-serif text-white">
+                <Users className="h-5 w-5 text-[#174F4B]" />
+                <h3 className="text-base font-bold font-serif text-[#263746]">
                   Followers ({followersList.length})
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsFollowersModalOpen(false)}
-                className="text-[#8A8D93] hover:text-white dark:hover:text-white"
+                className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1938,7 +1926,7 @@ function ProfileContent() {
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
               {loadingFollowList ? (
                 <div className="py-8 text-center">
-                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#A63D46] border-t-transparent mx-auto" />
+                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#174F4B] border-t-transparent mx-auto" />
                 </div>
               ) : followersList.length > 0 ? (
                 followersList.map((f) => (
@@ -1946,10 +1934,10 @@ function ProfileContent() {
                     key={f._id}
                     href={`/profile/${f.username}`}
                     onClick={() => setIsFollowersModalOpen(false)}
-                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-[#141416] dark:hover:bg-[#141416] border border-[#2C2D31] transition"
+                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] border border-[#E3DDD0] transition"
                   >
                     <div className="flex items-center space-x-3 min-w-0">
-                      <div className="h-10 w-10 rounded-full overflow-hidden bg-[#141416] shrink-0 border border-[#DCE7F7]">
+                      <div className="h-10 w-10 rounded-full overflow-hidden bg-[#FAF7F0] shrink-0 border border-[#DCE7F7]">
                         <img
                           src={f.avatar ? getMediaUrl(f.avatar) : getDefaultAvatar(f.name)}
                           alt={f.name}
@@ -1957,23 +1945,23 @@ function ProfileContent() {
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-bold text-white truncate">
+                        <p className="text-xs sm:text-sm font-bold text-[#263746] truncate">
                           {f.name}
                         </p>
-                        <p className="text-[11px] text-[#8A8D93] truncate">
+                        <p className="text-[11px] text-[#48565C] truncate">
                           @{f.username}
                         </p>
                       </div>
                     </div>
                     {f.honorPoints > 0 && (
-                      <span className="text-[10px] font-bold text-[#A63D46] px-2 py-0.5 rounded-full bg-[#141416] dark:bg-[#1A1A1D] shrink-0">
+                      <span className="text-[10px] font-bold text-[#174F4B] px-2 py-0.5 rounded-full bg-[#FAF7F0] dark:bg-[#DCE7DF]/55 shrink-0">
                         {f.honorPoints} HP
                       </span>
                     )}
                   </Link>
                 ))
               ) : (
-                <p className="py-8 text-center text-xs text-[#8A8D93]">
+                <p className="py-8 text-center text-xs text-[#48565C]">
                   No followers yet.
                 </p>
               )}
@@ -1985,18 +1973,18 @@ function ProfileContent() {
       {/* FOLLOWING LIST MODAL */}
       {isFollowingModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-md rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-xl space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3 shrink-0">
+          <div className="w-full max-w-md rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 shadow-xl space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3 shrink-0">
               <div className="flex items-center space-x-2">
-                <Users className="h-5 w-5 text-[#A63D46]" />
-                <h3 className="text-base font-bold font-serif text-white">
+                <Users className="h-5 w-5 text-[#174F4B]" />
+                <h3 className="text-base font-bold font-serif text-[#263746]">
                   Following ({followingList.length})
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsFollowingModalOpen(false)}
-                className="text-[#8A8D93] hover:text-white dark:hover:text-white"
+                className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2005,7 +1993,7 @@ function ProfileContent() {
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
               {loadingFollowList ? (
                 <div className="py-8 text-center">
-                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#A63D46] border-t-transparent mx-auto" />
+                  <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#174F4B] border-t-transparent mx-auto" />
                 </div>
               ) : followingList.length > 0 ? (
                 followingList.map((f) => (
@@ -2013,10 +2001,10 @@ function ProfileContent() {
                     key={f._id}
                     href={`/profile/${f.username}`}
                     onClick={() => setIsFollowingModalOpen(false)}
-                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-[#141416] dark:hover:bg-[#141416] border border-[#2C2D31] transition"
+                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-[#FAF7F0] dark:hover:bg-[#FAF7F0] border border-[#E3DDD0] transition"
                   >
                     <div className="flex items-center space-x-3 min-w-0">
-                      <div className="h-10 w-10 rounded-full overflow-hidden bg-[#141416] shrink-0 border border-[#DCE7F7]">
+                      <div className="h-10 w-10 rounded-full overflow-hidden bg-[#FAF7F0] shrink-0 border border-[#DCE7F7]">
                         <img
                           src={f.avatar ? getMediaUrl(f.avatar) : getDefaultAvatar(f.name)}
                           alt={f.name}
@@ -2024,10 +2012,10 @@ function ProfileContent() {
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-bold text-white truncate">
+                        <p className="text-xs sm:text-sm font-bold text-[#263746] truncate">
                           {f.name}
                         </p>
-                        <p className="text-[11px] text-[#8A8D93] truncate">
+                        <p className="text-[11px] text-[#48565C] truncate">
                           @{f.username}
                         </p>
                       </div>
@@ -2035,7 +2023,7 @@ function ProfileContent() {
                   </Link>
                 ))
               ) : (
-                <p className="py-8 text-center text-xs text-[#8A8D93]">
+                <p className="py-8 text-center text-xs text-[#48565C]">
                   Not following anyone yet.
                 </p>
               )}
@@ -2047,15 +2035,15 @@ function ProfileContent() {
       {/* EDUCATION MODAL */}
       {isEduModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
-              <h3 className="text-base font-bold font-serif text-white">
+          <div className="w-full max-w-lg rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3">
+              <h3 className="text-base font-bold font-serif text-[#263746]">
                 {editingEdu ? 'Edit Qualification' : 'Add Education Record'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsEduModalOpen(false)}
-                className="text-[#8A8D93] hover:text-white dark:hover:text-white"
+                className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2063,8 +2051,8 @@ function ProfileContent() {
 
             <form onSubmit={handleSaveEducation} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">
-                  School / College / University <span className="text-[#A63D46]">*</span>
+                <label className="block text-xs font-semibold text-[#263746] mb-1">
+                  School / College / University <span className="text-[#174F4B]">*</span>
                 </label>
                 <input
                   type="text"
@@ -2072,13 +2060,13 @@ function ProfileContent() {
                   value={eduForm.institutionName}
                   onChange={(e) => setEduForm({ ...eduForm, institutionName: e.target.value })}
                   placeholder="e.g. Stanford University"
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Degree
                   </label>
                   <input
@@ -2086,11 +2074,11 @@ function ProfileContent() {
                     value={eduForm.degree}
                     onChange={(e) => setEduForm({ ...eduForm, degree: e.target.value })}
                     placeholder="e.g. Bachelor of Science"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Major / Field of Study
                   </label>
                   <input
@@ -2098,25 +2086,25 @@ function ProfileContent() {
                     value={eduForm.major}
                     onChange={(e) => setEduForm({ ...eduForm, major: e.target.value })}
                     placeholder="e.g. Computer Science"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Start Year
                   </label>
                   <input
                     type="number"
                     value={eduForm.startYear}
                     onChange={(e) => setEduForm({ ...eduForm, startYear: e.target.value })}
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     End Year
                   </label>
                   <input
@@ -2124,7 +2112,7 @@ function ProfileContent() {
                     disabled={eduForm.isCurrentlyStudying}
                     value={eduForm.endYear}
                     onChange={(e) => setEduForm({ ...eduForm, endYear: e.target.value })}
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none disabled:opacity-50"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none disabled:opacity-50"
                   />
                 </div>
               </div>
@@ -2136,25 +2124,25 @@ function ProfileContent() {
                   onChange={(e) =>
                     setEduForm({ ...eduForm, isCurrentlyStudying: e.target.checked })
                   }
-                  className="accent-[#A63D46] h-4 w-4"
+                  className="accent-[#174F4B] h-4 w-4"
                 />
-                <span className="text-xs font-semibold text-white">
+                <span className="text-xs font-semibold text-[#263746]">
                   I am currently studying here
                 </span>
               </label>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2C2D31]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3DDD0]">
                 <button
                   type="button"
                   onClick={() => setIsEduModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#8A8D93] hover:text-white"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#48565C] hover:text-[#263746]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingEdu}
-                  className="px-5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] text-xs font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-xs font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50"
                 >
                   {isSavingEdu ? 'Saving...' : 'Save Record'}
                 </button>
@@ -2167,15 +2155,15 @@ function ProfileContent() {
       {/* INTERESTS MODAL */}
       {isInterestsModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-xl rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
-              <h3 className="text-base font-bold font-serif text-white">
+          <div className="w-full max-w-xl rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3">
+              <h3 className="text-base font-bold font-serif text-[#263746]">
                 Edit Interests &amp; Passions
               </h3>
               <button
                 type="button"
                 onClick={() => setIsInterestsModalOpen(false)}
-                className="text-[#8A8D93] hover:text-white dark:hover:text-white"
+                className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2184,7 +2172,7 @@ function ProfileContent() {
             <form onSubmit={handleSaveInterests} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Favourite Food
                   </label>
                   <input
@@ -2192,11 +2180,11 @@ function ProfileContent() {
                     value={interestsForm.food}
                     onChange={(e) => setInterestsForm({ ...interestsForm, food: e.target.value })}
                     placeholder="e.g. Sushi, Pasta"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Favourite Colour
                   </label>
                   <input
@@ -2204,11 +2192,11 @@ function ProfileContent() {
                     value={interestsForm.colour}
                     onChange={(e) => setInterestsForm({ ...interestsForm, colour: e.target.value })}
                     placeholder="e.g. Royal Blue"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Favourite Book
                   </label>
                   <input
@@ -2216,11 +2204,11 @@ function ProfileContent() {
                     value={interestsForm.book}
                     onChange={(e) => setInterestsForm({ ...interestsForm, book: e.target.value })}
                     placeholder="e.g. Sapiens, The Alchemist"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Travel Destination
                   </label>
                   <input
@@ -2230,11 +2218,11 @@ function ProfileContent() {
                       setInterestsForm({ ...interestsForm, destination: e.target.value })
                     }
                     placeholder="e.g. Kyoto, Japan"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Hobbies
                   </label>
                   <input
@@ -2242,11 +2230,11 @@ function ProfileContent() {
                     value={interestsForm.hobby}
                     onChange={(e) => setInterestsForm({ ...interestsForm, hobby: e.target.value })}
                     placeholder="e.g. Photography, Hiking"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Sports &amp; Fitness
                   </label>
                   <input
@@ -2254,14 +2242,14 @@ function ProfileContent() {
                     value={interestsForm.sport}
                     onChange={(e) => setInterestsForm({ ...interestsForm, sport: e.target.value })}
                     placeholder="e.g. Badminton, Yoga"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Custom Tags */}
               <div>
-                <label className="block text-xs font-semibold text-white mb-1.5">
+                <label className="block text-xs font-semibold text-[#263746] mb-1.5">
                   Custom Interest Tags
                 </label>
                 <div className="flex gap-2 mb-2">
@@ -2270,7 +2258,7 @@ function ProfileContent() {
                     value={customInterestInput}
                     onChange={(e) => setCustomInterestInput(e.target.value)}
                     placeholder="e.g. mindfulness, coding"
-                    className="flex-1 rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="flex-1 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -2281,7 +2269,7 @@ function ProfileContent() {
                   <button
                     type="button"
                     onClick={addCustomInterest}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow text-xs font-bold"
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow text-xs font-bold"
                   >
                     Add
                   </button>
@@ -2290,7 +2278,7 @@ function ProfileContent() {
                   {interestsForm.customInterests.map((tag) => (
                     <span
                       key={tag}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#141416] dark:bg-[#1A1A1D] text-[#A63D46] text-xs font-semibold"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FAF7F0] dark:bg-[#DCE7DF]/55 text-[#174F4B] text-xs font-semibold"
                     >
                       #{tag}
                       <button
@@ -2305,18 +2293,18 @@ function ProfileContent() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2C2D31]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3DDD0]">
                 <button
                   type="button"
                   onClick={() => setIsInterestsModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#8A8D93] hover:text-white"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#48565C] hover:text-[#263746]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingInterests}
-                  className="px-5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] text-xs font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-xs font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50"
                 >
                   {isSavingInterests ? 'Saving...' : 'Save Interests'}
                 </button>
@@ -2329,15 +2317,15 @@ function ProfileContent() {
       {/* ABOUT MODAL */}
       {isEditAboutOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="w-full max-w-lg rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#2C2D31] pb-3">
-              <h3 className="text-base font-bold font-serif text-white">
+          <div className="w-full max-w-lg rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3">
+              <h3 className="text-base font-bold font-serif text-[#263746]">
                 Edit About Me &amp; Philosophy
               </h3>
               <button
                 type="button"
                 onClick={() => setIsEditAboutOpen(false)}
-                className="text-[#8A8D93] hover:text-white dark:hover:text-white"
+                className="text-[#48565C] hover:text-[#263746] dark:hover:text-[#263746]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2345,7 +2333,7 @@ function ProfileContent() {
 
             <form onSubmit={handleSaveAbout} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-white mb-1">
+                <label className="block text-xs font-semibold text-[#263746] mb-1">
                   Who I Am
                 </label>
                 <textarea
@@ -2353,13 +2341,13 @@ function ProfileContent() {
                   value={aboutForm.whoIAm}
                   onChange={(e) => setAboutForm({ ...aboutForm, whoIAm: e.target.value })}
                   placeholder="Tell your story..."
-                  className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] p-3 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] p-3 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Personality
                   </label>
                   <input
@@ -2367,11 +2355,11 @@ function ProfileContent() {
                     value={aboutForm.personality}
                     onChange={(e) => setAboutForm({ ...aboutForm, personality: e.target.value })}
                     placeholder="e.g. Calm, Inquisitive"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Core Strengths
                   </label>
                   <input
@@ -2379,11 +2367,11 @@ function ProfileContent() {
                     value={aboutForm.strengths}
                     onChange={(e) => setAboutForm({ ...aboutForm, strengths: e.target.value })}
                     placeholder="e.g. Focus, Empathy"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Core Values
                   </label>
                   <input
@@ -2391,11 +2379,11 @@ function ProfileContent() {
                     value={aboutForm.values}
                     onChange={(e) => setAboutForm({ ...aboutForm, values: e.target.value })}
                     placeholder="e.g. Honesty, Resilience"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-white mb-1">
+                  <label className="block text-xs font-semibold text-[#263746] mb-1">
                     Primary Goals
                   </label>
                   <input
@@ -2403,23 +2391,23 @@ function ProfileContent() {
                     value={aboutForm.goals}
                     onChange={(e) => setAboutForm({ ...aboutForm, goals: e.target.value })}
                     placeholder="e.g. Build impactful tools"
-                    className="w-full rounded-xl border border-[#2C2D31] bg-[#141416] dark:bg-[#141416] px-3.5 py-2 text-xs sm:text-sm text-white focus:border-[#A63D46] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] dark:bg-[#FAF7F0] px-3.5 py-2 text-xs sm:text-sm text-[#263746] focus:border-[#174F4B] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2C2D31]">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E3DDD0]">
                 <button
                   type="button"
                   onClick={() => setIsEditAboutOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#8A8D93] hover:text-white"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-[#48565C] hover:text-[#263746]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingAbout}
-                  className="px-5 py-2 rounded-xl bg-[#A63D46] hover:bg-[#8A3038] text-xs font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] text-xs font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50"
                 >
                   {isSavingAbout ? 'Saving...' : 'Save About'}
                 </button>
@@ -2491,16 +2479,134 @@ function ProfileContent() {
         }}
       />
 
-      {/* INTERACTIVE AVATAR CROPPER MODAL */}
+      {/* PROFILE CAMERA CAPTURE MODAL WITH REAL-TIME FILTERS */}
+      <CameraCaptureModal
+        isOpen={isAvatarCameraOpen}
+        onClose={() => setIsAvatarCameraOpen(false)}
+        onCaptureConfirm={handleAvatarCameraCapture}
+        title="Take Profile Photo"
+        subtitle="Full-screen camera · Filters & crop"
+        confirmLabel="Continue to Crop"
+        allowVideo={false}
+        defaultFacingMode="user"
+        testId="profile-camera-modal"
+      />
+
+      {/* QR PROFILE MODAL */}
+      <ProfileQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        name={user.name}
+        username={user.username}
+        avatar={user.avatar}
+      />
+
+      {/* HONOR SCORE DETAILS MODAL */}
+      {isHonorModalOpen && (
+        <div
+          data-testid="honor-score-details-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 animate-in fade-in"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3">
+              <div className="flex items-center gap-2">
+                <Award className="h-5 w-5 text-[#174F4B]" />
+                <h3 className="text-base font-extrabold text-[#263746]">Honor Score Details</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsHonorModalOpen(false)}
+                className="h-8 w-8 rounded-full bg-[#F5F0E6] border border-[#E3DDD0] flex items-center justify-center text-[#48565C] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-br from-[#174F4B] to-[#1F635D] text-[#FAF7F0] p-4 flex items-center justify-between">
+              <div>
+                <p className="text-3xl font-black leading-none">{currentHpPoints}</p>
+                <p className="text-xs font-semibold text-[#DCE7DF] mt-1">Verified Honor Points</p>
+              </div>
+              <div className="text-right">
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#FAF7F0]/15 text-xs font-bold">
+                  Level {user.level || 1}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs sm:text-sm text-[#48565C] leading-relaxed">
+              Your Honor Score reflects verified habit proof approvals, achievements, and authentic community contributions. Honor Score is calculated separately from your consecutive Day Streak.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* STREAK DETAILS MODAL */}
+      {isStreakModalOpen && (
+        <div
+          data-testid="streak-details-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4 animate-in fade-in"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E3DDD0] pb-3">
+              <div className="flex items-center gap-2">
+                <Flame className="h-5 w-5 text-[#174F4B]" />
+                <h3 className="text-base font-extrabold text-[#263746]">Day Streak &amp; Consistency</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsStreakModalOpen(false)}
+                className="h-8 w-8 rounded-full bg-[#F5F0E6] border border-[#E3DDD0] flex items-center justify-center text-[#48565C] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-[#DCE7DF]/65 border border-[#C8D7CD] p-3.5 text-center">
+                <p className="text-2xl font-black text-[#174F4B]">{currentStreak}</p>
+                <p className="text-xs font-bold text-[#263746] mt-0.5">Current Day Streak</p>
+              </div>
+              <div className="rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] p-3.5 text-center">
+                <p className="text-2xl font-black text-[#263746]">{longestStreak}</p>
+                <p className="text-xs font-bold text-[#48565C] mt-0.5">Longest Streak</p>
+              </div>
+              <div className="rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] p-3.5 text-center">
+                <p className="text-xl font-black text-[#263746]">
+                  {todayDone}/{todayScheduled}
+                </p>
+                <p className="text-xs font-bold text-[#48565C] mt-0.5">
+                  {streakSummary?.isTodayRestDay
+                    ? 'No Habits Scheduled'
+                    : streakSummary?.isTodayComplete
+                    ? 'Today Complete'
+                    : 'Today Pending'}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] p-3.5 text-center">
+                <p className="text-xl font-black text-[#174F4B]">{nextMilestone} Days</p>
+                <p className="text-xs font-bold text-[#48565C] mt-0.5">Next Milestone</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#48565C] leading-relaxed">
+              A Day Streak increments ONLY after completing every habit scheduled for your local calendar day ({streakSummary?.timezone || user.timezone || 'Asia/Kolkata'}). Weekly completion: <strong className="text-[#263746]">{weeklyPercent}%</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* INTERACTIVE AVATAR CROPPER & FILTER MODAL */}
       <ImageCropperModal
         isOpen={!!avatarCropSource}
         imageSrc={avatarCropSource?.src || ''}
         fileName={avatarCropSource?.name || 'avatar.jpg'}
-        title="Crop Profile Picture"
+        title="Crop & Filter Profile Picture"
         circular={true}
         aspectOptions={[{ label: '1:1', value: 1 }]}
         defaultAspect={1}
         outputWidth={512}
+        enableFilters
         onCancel={() => {
           if (avatarCropSource?.src.startsWith('blob:')) {
             URL.revokeObjectURL(avatarCropSource.src);
@@ -2517,8 +2623,8 @@ export default function ProfilePage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0B0B0C] dark:bg-slate-900 flex items-center justify-center">
-          <div className="w-8 h-8 border-4 border-[#A63D46] border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen bg-[#F5F0E6] dark:bg-slate-900 flex items-center justify-center">
+          <div className="w-8 h-8 border-4 border-[#174F4B] border-t-transparent rounded-full animate-spin" />
         </div>
       }
     >

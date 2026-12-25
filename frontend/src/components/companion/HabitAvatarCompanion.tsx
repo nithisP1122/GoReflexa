@@ -69,18 +69,18 @@ export const HabitAvatarCompanion: React.FC<HabitAvatarCompanionProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-3xl border border-[#2C2D31] dark:border-[#2C2D31] bg-gradient-to-r from-[#F8FAFD] via-[#FFFFFF] to-[#F7FAFE] dark:from-[#111C38] dark:via-[#152244] dark:to-[#111C38] p-4 sm:p-6 shadow-sm transition-all duration-300 ${className}`}
+      className={`relative overflow-hidden rounded-3xl border border-[#E3DDD0] dark:border-[#E3DDD0] bg-gradient-to-r from-[#F8FAFD] via-[#FFFFFF] to-[#F7FAFE] dark:from-[#111C38] dark:via-[#152244] dark:to-[#111C38] p-4 sm:p-6 shadow-sm transition-all duration-300 ${className}`}
     >
       {/* Decorative subtle background sparkles & glow */}
-      <div className="absolute top-0 right-0 -mr-8 -mt-8 h-32 w-32 rounded-full bg-[#A63D46]/15 dark:bg-[#A63D46]/10 blur-2xl pointer-events-none" />
-      <div className="absolute bottom-0 left-12 -mb-6 h-24 w-24 rounded-full bg-[#141416]/50 dark:bg-[#A63D46]/20 blur-xl pointer-events-none" />
+      <div className="absolute top-0 right-0 -mr-8 -mt-8 h-32 w-32 rounded-full bg-[#174F4B]/15 dark:bg-[#174F4B]/10 blur-2xl pointer-events-none" />
+      <div className="absolute bottom-0 left-12 -mb-6 h-24 w-24 rounded-full bg-[#FAF7F0]/50 dark:bg-[#174F4B]/20 blur-xl pointer-events-none" />
 
       <div className="relative flex flex-col md:flex-row items-center md:items-start gap-4 md:gap-6">
         {/* Companion Character Presentation on Left */}
         <div className="flex flex-col items-center flex-shrink-0 group">
           <div className="relative w-28 h-36 sm:w-32 sm:h-40 md:w-36 md:h-44 flex items-center justify-center">
             {/* Soft backdrop glow behind character */}
-            <div className="absolute inset-2 rounded-2xl bg-gradient-to-t from-[#A63D46]/10 to-transparent dark:from-[#A63D46]/10 -z-10" />
+            <div className="absolute inset-2 rounded-2xl bg-gradient-to-t from-[#174F4B]/10 to-transparent dark:from-[#174F4B]/10 -z-10" />
 
             {/* Float & Wave animated container */}
             <div className="w-full h-full animate-companion-float">
@@ -90,24 +90,24 @@ export const HabitAvatarCompanion: React.FC<HabitAvatarCompanionProps> = ({
                   alt={`${companion.name} Avatar Companion`}
                   className="max-h-full max-w-full object-contain drop-shadow-md select-none pointer-events-none"
                   style={{
-                    filter: 'drop-shadow(0 6px 12px rgba(166, 61, 70, 0.15))',
+                    filter: 'drop-shadow(0 6px 12px rgba(23, 79, 75, 0.15))',
                   }}
                 />
               </div>
             </div>
 
             {/* Sparkle badge floating nearby */}
-            <div className="absolute -top-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#A63D46] text-[#A63D46] shadow-sm animate-sparkle-twinkle border border-white dark:border-[#A63D46]">
+            <div className="absolute -top-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#174F4B] text-[#174F4B] shadow-sm animate-sparkle-twinkle border border-white dark:border-[#174F4B]">
               <Sparkles className="h-3.5 w-3.5" />
             </div>
           </div>
 
           <div className="text-center mt-1">
-            <span className="font-serif font-extrabold text-xs text-[#A63D46] dark:text-[#A63D46] block">
+            <span className="font-serif font-extrabold text-xs text-[#174F4B] dark:text-[#174F4B] block">
               {companion.name}
             </span>
-            <span className="text-[10px] text-[#8A8D93] dark:text-[#8A8D93] font-medium flex items-center justify-center gap-1">
-              <ShieldCheck className="h-2.5 w-2.5 text-[#A63D46] dark:text-[#A63D46]" />
+            <span className="text-[10px] text-[#48565C] dark:text-[#48565C] font-medium flex items-center justify-center gap-1">
+              <ShieldCheck className="h-2.5 w-2.5 text-[#174F4B] dark:text-[#174F4B]" />
               GoReflexa Companion
             </span>
           </div>

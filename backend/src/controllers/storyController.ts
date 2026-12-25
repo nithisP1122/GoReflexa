@@ -46,6 +46,30 @@ export const createStory = async (req: AuthenticatedRequest, res: Response): Pro
 
     const populated = await Story.findById(story._id).populate('user', 'name username avatar');
 
+    // Notify accepted non-blocked friends that a new Moment/Story was uploaded
+    const [friendIds, blockedIds] = await Promise.all([
+      getAcceptedFriendIds(userId),
+      getBlockedUserIds(userId),
+    ]);
+    const blockedSet = new Set(blockedIds.map((b) => b.toString()));
+    const eligibleFriends = friendIds.filter(
+      (fid) => !fid.equals(userId) && !blockedSet.has(fid.toString())
+    );
+    await Promise.allSettled(
+      eligibleFriends.slice(0, 50).map((fid) =>
+        dispatchNotification({
+          userId: fid,
+          senderId: userId,
+          title: 'New Moment',
+          message: `${req.user?.name || req.user?.username || 'A friend'} uploaded a new Moment`,
+          type: 'social',
+          metadata: { storyId: story._id, sender: userId },
+          url: '/feed',
+          dedupeKey: `new-story-${story._id}-${fid}`,
+        })
+      )
+    );
+
     sendSuccess(res, 'Story published successfully (active for 24 hours)', { story: populated }, 201);
   } catch (error: any) {
     sendError(res, error.message || 'Failed to create story', 500);
@@ -75,16 +99,19 @@ export const getActiveStories = async (req: AuthenticatedRequest, res: Response)
       expiresAt: { $gt: now },
       isDeleted: false,
     })
+      .select('user mediaUrl mediaType caption expiresAt viewers.user createdAt')
       .sort({ createdAt: 1 })
       .populate('user', 'name username avatar')
       .lean();
 
-    // Group stories by user
+    // Group stories by user without transmitting raw viewers arrays over the wire
     const userStoryMap = new Map<string, { user: any; stories: any[]; hasUnviewed: boolean }>();
+    const viewerIdStr = userId.toString();
 
     for (const story of stories) {
       const storyUserId = (story.user as any)._id.toString();
-      const hasViewed = story.viewers.some((v: any) => v.user.toString() === userId.toString());
+      const viewersList = Array.isArray(story.viewers) ? story.viewers : [];
+      const hasViewed = viewersList.some((v: any) => v.user?.toString() === viewerIdStr);
 
       if (!userStoryMap.has(storyUserId)) {
         userStoryMap.set(storyUserId, {
@@ -96,11 +123,18 @@ export const getActiveStories = async (req: AuthenticatedRequest, res: Response)
 
       const group = userStoryMap.get(storyUserId)!;
       group.stories.push({
-        ...story,
+        _id: story._id,
+        user: story.user,
+        mediaUrl: story.mediaUrl,
+        mediaType: story.mediaType,
+        caption: story.caption,
+        expiresAt: story.expiresAt,
+        createdAt: story.createdAt,
+        viewersCount: viewersList.length,
         hasViewed,
       });
 
-      if (!hasViewed && storyUserId !== userId.toString()) {
+      if (!hasViewed && storyUserId !== viewerIdStr) {
         group.hasUnviewed = true;
       }
     }
@@ -118,6 +152,37 @@ export const getActiveStories = async (req: AuthenticatedRequest, res: Response)
     sendSuccess(res, 'Active stories retrieved', { storyGroups: sorted });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to retrieve active stories', 500);
+  }
+};
+
+/**
+ * GET /api/stories/mine
+ * Retrieve all captured non-deleted Moments belonging to the authenticated user in chronological order.
+ */
+export const getMyStories = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!._id;
+    const now = new Date();
+
+    const stories = await Story.find({
+      user: userId,
+      isDeleted: false,
+    })
+      .sort({ createdAt: 1 })
+      .populate('user', 'name username avatar')
+      .lean();
+
+    const formatted = stories.map((story) => ({
+      ...story,
+      hasViewed: true,
+      isExpired: new Date(story.expiresAt).getTime() <= now.getTime(),
+      viewersCount: Array.isArray(story.viewers) ? story.viewers.length : 0,
+      reactionsCount: Array.isArray(story.reactions) ? story.reactions.length : 0,
+    }));
+
+    sendSuccess(res, 'Captured moments retrieved', { stories: formatted });
+  } catch (error: any) {
+    sendError(res, error.message || 'Failed to retrieve captured moments', 500);
   }
 };
 

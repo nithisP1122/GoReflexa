@@ -193,7 +193,7 @@ export default function RingtoneSettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-white flex flex-col font-sans">
+    <div className="min-h-screen bg-[#F5F0E6] text-[#263746] flex flex-col font-sans">
       <Navbar onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} isSidebarOpen={isSidebarOpen} />
 
       <div className="flex flex-1">
@@ -201,20 +201,20 @@ export default function RingtoneSettingsPage() {
 
         <main className="flex-1 p-4 md:p-8 pb-24 md:pb-10 max-w-4xl mx-auto w-full space-y-6">
           {/* Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#2C2D31] pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E3DDD0] pb-4">
             <div className="space-y-1">
               <Link
                 href="/settings"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8A8D93] hover:text-white transition"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#48565C] hover:text-[#263746] transition"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Back to Settings</span>
               </Link>
-              <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-white flex items-center gap-2.5">
-                <Music2 className="h-6 w-6 text-[#A63D46]" />
+              <h1 className="text-2xl md:text-3xl font-extrabold font-serif text-[#263746] flex items-center gap-2.5">
+                <Music2 className="h-6 w-6 text-[#174F4B]" />
                 <span>Call Ringtones &amp; Alarm Sounds</span>
               </h1>
-              <p className="text-xs md:text-sm text-[#8A8D93]">
+              <p className="text-xs md:text-sm text-[#48565C]">
                 Choose from 10 original GoReflexa ringtones for incoming calls and loud habit alarms. Saved to your account across devices.
               </p>
             </div>
@@ -224,7 +224,7 @@ export default function RingtoneSettingsPage() {
               onClick={handleSavePreferences}
               disabled={saving || loadingRemote}
               data-testid="save-ringtones-btn"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] px-5 py-2.5 text-xs sm:text-sm font-bold text-white shadow-card transition active:scale-95 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
             >
               <Save className="h-4 w-4" />
               <span>{saving ? 'Saving...' : 'Save Preferences'}</span>
@@ -242,7 +242,7 @@ export default function RingtoneSettingsPage() {
           )}
 
           {errorMsg && (
-            <div className="rounded-2xl border border-[#A63D46]/40 bg-[#A63D46]/15 p-3.5 text-xs font-bold text-[#E5A3A9]">
+            <div className="rounded-2xl border border-[#174F4B]/40 bg-[#174F4B]/15 p-3.5 text-xs font-bold text-[#174F4B]">
               {errorMsg}
             </div>
           )}
@@ -258,15 +258,15 @@ export default function RingtoneSettingsPage() {
               data-testid="ringtone-tab-audio"
               className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 text-left transition cursor-pointer ${
                 activeTab === 'audio'
-                  ? 'border-[#A63D46] bg-[#A63D46]/15 text-white'
-                  : 'border-[#2C2D31] bg-[#141416] text-[#8A8D93] hover:text-white'
+                  ? 'border-[#174F4B] bg-[#174F4B]/15 text-white'
+                  : 'border-[#E3DDD0] bg-[#FAF7F0] text-[#48565C] hover:text-[#174F4B]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Phone className="h-4 w-4 text-[#A63D46] shrink-0" />
+                <Phone className="h-4 w-4 text-[#174F4B] shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white">Audio Call Ringtone</div>
-                  <div className="text-[11px] text-[#8A8D93] truncate">
+                  <div className="text-xs font-bold text-[#263746]">Audio Call Ringtone</div>
+                  <div className="text-[11px] text-[#48565C] truncate">
                     {SOUND_TONE_LIBRARY.find((t) => t.id === prefs.audioCallRingtone)?.name}
                   </div>
                 </div>
@@ -282,15 +282,15 @@ export default function RingtoneSettingsPage() {
               data-testid="ringtone-tab-video"
               className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 text-left transition cursor-pointer ${
                 activeTab === 'video'
-                  ? 'border-[#A63D46] bg-[#A63D46]/15 text-white'
-                  : 'border-[#2C2D31] bg-[#141416] text-[#8A8D93] hover:text-white'
+                  ? 'border-[#174F4B] bg-[#174F4B]/15 text-white'
+                  : 'border-[#E3DDD0] bg-[#FAF7F0] text-[#48565C] hover:text-[#174F4B]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Video className="h-4 w-4 text-[#A63D46] shrink-0" />
+                <Video className="h-4 w-4 text-[#174F4B] shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white">Video Call Ringtone</div>
-                  <div className="text-[11px] text-[#8A8D93] truncate">
+                  <div className="text-xs font-bold text-[#263746]">Video Call Ringtone</div>
+                  <div className="text-[11px] text-[#48565C] truncate">
                     {SOUND_TONE_LIBRARY.find((t) => t.id === prefs.videoCallRingtone)?.name}
                   </div>
                 </div>
@@ -306,15 +306,15 @@ export default function RingtoneSettingsPage() {
               data-testid="ringtone-tab-alarm"
               className={`flex items-center justify-between gap-2 rounded-2xl border p-3.5 text-left transition cursor-pointer ${
                 activeTab === 'alarm'
-                  ? 'border-[#A63D46] bg-[#A63D46]/15 text-white'
-                  : 'border-[#2C2D31] bg-[#141416] text-[#8A8D93] hover:text-white'
+                  ? 'border-[#174F4B] bg-[#174F4B]/15 text-white'
+                  : 'border-[#E3DDD0] bg-[#FAF7F0] text-[#48565C] hover:text-[#174F4B]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <AlarmClock className="h-4 w-4 text-[#A63D46] shrink-0" />
+                <AlarmClock className="h-4 w-4 text-[#174F4B] shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-white">Default Habit Alarm</div>
-                  <div className="text-[11px] text-[#8A8D93] truncate">
+                  <div className="text-xs font-bold text-[#263746]">Default Habit Alarm</div>
+                  <div className="text-[11px] text-[#48565C] truncate">
                     {SOUND_TONE_LIBRARY.find((t) => t.id === prefs.alarmSound)?.name}
                   </div>
                 </div>
@@ -323,16 +323,16 @@ export default function RingtoneSettingsPage() {
           </div>
 
           {/* Volume & Vibration Controls */}
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 space-y-4">
+          <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Volume Slider */}
-              <div className="rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 space-y-2.5">
+              <div className="rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-white flex items-center gap-2">
-                    <Volume2 className="h-4 w-4 text-[#A63D46]" />
+                  <span className="font-bold text-[#263746] flex items-center gap-2">
+                    <Volume2 className="h-4 w-4 text-[#174F4B]" />
                     {activeTab === 'alarm' ? 'Habit Alarm Volume' : 'Call Ringtone Volume'}
                   </span>
-                  <span className="font-mono font-bold text-[#E5A3A9]">
+                  <span className="font-mono font-bold text-[#174F4B]">
                     {Math.round((activeTab === 'alarm' ? prefs.alarmVolume : prefs.ringtoneVolume) * 100)}%
                   </span>
                 </div>
@@ -351,18 +351,18 @@ export default function RingtoneSettingsPage() {
                         : { ...prev, ringtoneVolume: val }
                     );
                   }}
-                  className="w-full accent-[#A63D46] cursor-pointer"
+                  className="w-full accent-[#174F4B] cursor-pointer"
                 />
               </div>
 
               {/* Vibration Toggle */}
-              <div className="rounded-2xl border border-[#2C2D31] bg-[#0B0B0C] p-4 flex items-center justify-between gap-3">
+              <div className="rounded-2xl border border-[#E3DDD0] bg-[#F5F0E6] p-4 flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-white flex items-center gap-2">
-                    <Vibrate className="h-4 w-4 text-[#A63D46]" />
+                  <div className="text-xs font-bold text-[#263746] flex items-center gap-2">
+                    <Vibrate className="h-4 w-4 text-[#174F4B]" />
                     <span>{activeTab === 'alarm' ? 'Alarm Vibration' : 'Ringtone Vibration'}</span>
                   </div>
-                  <p className="text-[11px] text-[#8A8D93]">
+                  <p className="text-[11px] text-[#48565C]">
                     Vibrate supported mobile devices while ringing.
                   </p>
                 </div>
@@ -378,8 +378,8 @@ export default function RingtoneSettingsPage() {
                   }
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition cursor-pointer shrink-0 ${
                     (activeTab === 'alarm' ? prefs.alarmVibrate : prefs.ringtoneVibrate)
-                      ? 'bg-[#A63D46]'
-                      : 'bg-[#2C2D31]'
+                      ? 'bg-[#174F4B]'
+                      : 'bg-[#E3DDD0]'
                   }`}
                   aria-label="Toggle vibration"
                 >
@@ -396,21 +396,21 @@ export default function RingtoneSettingsPage() {
           </div>
 
           {/* 10 Original Ringtone List */}
-          <div className="rounded-3xl border border-[#2C2D31] bg-[#141416] p-5 sm:p-6 space-y-4">
+          <div className="rounded-3xl border border-[#E3DDD0] bg-[#FAF7F0] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div>
-                <h2 className="text-base font-bold font-serif text-white flex items-center gap-2">
-                  <BellRing className="h-4 w-4 text-[#A63D46]" />
+                <h2 className="text-base font-bold font-serif text-[#263746] flex items-center gap-2">
+                  <BellRing className="h-4 w-4 text-[#174F4B]" />
                   <span>10 Original GoReflexa Sounds</span>
                 </h2>
-                <p className="text-xs text-[#8A8D93]">
+                <p className="text-xs text-[#48565C]">
                   Tap Preview to listen, select your preferred tone, and click Save Preferences.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleResetDefaults}
-                className="text-xs font-semibold text-[#8A8D93] hover:text-white underline cursor-pointer"
+                className="text-xs font-semibold text-[#48565C] hover:text-[#263746] underline cursor-pointer"
               >
                 Reset Defaults
               </button>
@@ -428,30 +428,30 @@ export default function RingtoneSettingsPage() {
                     onClick={() => handleSelectTone(tone.id)}
                     className={`rounded-2xl border p-4 transition cursor-pointer flex items-center justify-between gap-3 ${
                       isSelected
-                        ? 'border-[#A63D46] bg-[#A63D46]/12 shadow-sm'
-                        : 'border-[#2C2D31] bg-[#0B0B0C] hover:border-[#A63D46]/40'
+                        ? 'border-[#174F4B] bg-[#174F4B]/12 shadow-sm'
+                        : 'border-[#E3DDD0] bg-[#F5F0E6] hover:border-[#174F4B]/40'
                     }`}
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <div
                         className={`mt-0.5 h-6 w-6 rounded-full border flex items-center justify-center shrink-0 text-[11px] font-bold ${
                           isSelected
-                            ? 'border-[#A63D46] bg-[#A63D46] text-white'
-                            : 'border-[#2C2D31] bg-[#141416] text-[#8A8D93]'
+                            ? 'border-[#174F4B] bg-[#174F4B] text-white'
+                            : 'border-[#E3DDD0] bg-[#FAF7F0] text-[#48565C]'
                         }`}
                       >
                         {isSelected ? <Check className="h-3.5 w-3.5" /> : idx + 1}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-sm font-bold text-white truncate">{tone.name}</span>
+                          <span className="text-sm font-bold text-[#263746] truncate">{tone.name}</span>
                           {tone.category === 'loud' && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#A63D46]/20 text-[#E5A3A9] font-semibold">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#174F4B]/20 text-[#174F4B] font-semibold">
                               Loud
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[#8A8D93] leading-snug mt-0.5">{tone.tagline}</p>
+                        <p className="text-[11px] text-[#48565C] leading-snug mt-0.5">{tone.tagline}</p>
                       </div>
                     </div>
 
@@ -464,8 +464,8 @@ export default function RingtoneSettingsPage() {
                       }}
                       className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
                         isPlaying
-                          ? 'border-[#A63D46] bg-[#A63D46] text-white'
-                          : 'border-[#2C2D31] bg-[#141416] text-zinc-200 hover:border-[#A63D46]/50'
+                          ? 'border-[#174F4B] bg-[#174F4B] text-white'
+                          : 'border-[#E3DDD0] bg-[#FAF7F0] text-[#263746] hover:border-[#174F4B]/50'
                       }`}
                       title={isPlaying ? 'Stop preview' : `Preview ${tone.name}`}
                     >
@@ -479,10 +479,10 @@ export default function RingtoneSettingsPage() {
           </div>
 
           {/* Transparent Platform Sound Note */}
-          <div className="rounded-2xl border border-[#2C2D31] bg-[#141416] p-4 flex items-start gap-3 text-xs text-[#8A8D93] leading-relaxed">
-            <Info className="h-4 w-4 text-[#A63D46] shrink-0 mt-0.5" />
+          <div className="rounded-2xl border border-[#E3DDD0] bg-[#FAF7F0] p-4 flex items-start gap-3 text-xs text-[#48565C] leading-relaxed">
+            <Info className="h-4 w-4 text-[#174F4B] shrink-0 mt-0.5" />
             <div>
-              <span className="font-bold text-white">Device Sound &amp; Android Restrictions: </span>
+              <span className="font-bold text-[#263746]">Device Sound &amp; Android Restrictions: </span>
               Call ringtones and habit alarms play through your device&apos;s media/notification channels and respect Android Silent Mode, Do Not Disturb, system volume, and OS notification channel settings. On Android 13+, grant Notification permission; on Android 14+, allow Full-Screen Incoming Call alerts and Exact Alarms in Android App Settings for lock-screen delivery.
             </div>
           </div>

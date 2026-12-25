@@ -72,7 +72,7 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
           particleCount: 65,
           spread: 75,
           origin: { y: 0.6 },
-          colors: ['#A63D46', '#C77D84', '#8A8D93', '#EDF4FE', '#D4AF37'],
+          colors: ['#174F4B', '#174F4B', '#48565C', '#EDF4FE', '#D4AF37'],
         });
       } catch {
         // Fallback
@@ -113,16 +113,16 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
       case 'welcome':
         return {
           badge: 'Welcome Back!',
-          badgeColor: 'bg-[#A63D46] text-[#A63D46]',
+          badgeColor: 'bg-[#174F4B] text-[#174F4B]',
           title: 'Heyyy! Welcome back!',
           message: 'Missed you! Ready to make today amazing?',
           subtext: 'Your daily disciplines and streaks are ready for today.',
-          accentIcon: <Heart className="h-5 w-5 text-[#A63D46] fill-current" />,
+          accentIcon: <Heart className="h-5 w-5 text-[#174F4B] fill-current" />,
         };
       case 'habit_created':
         return {
           badge: 'Habit Ready 🎉',
-          badgeColor: 'bg-[#A63D46] text-[#D4AF37]',
+          badgeColor: 'bg-[#174F4B] text-[#D4AF37]',
           title: 'Yayyy! Your new habit is ready! 🎉',
           message: `One more step towards your goals! I'm proud of you! "${habitName}" is now active in your daily routines.`,
           subtext: 'Upload proof between 6:00 PM and midnight to maintain your consistency.',
@@ -135,12 +135,12 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
           title: 'Wow! You did it! 🥰',
           message: `Your proof for "${habitName}" has been submitted! Let's wait for the admin review. I'm proud of you! 💚`,
           subtext: 'Pending admin review. +10 HP Points will be awarded upon approval.',
-          accentIcon: <CheckCircle2 className="h-5 w-5 text-[#A63D46]" />,
+          accentIcon: <CheckCircle2 className="h-5 w-5 text-[#174F4B]" />,
         };
       case 'approval':
         return {
           badge: `+${points} HP Points Earned! 🌟`,
-          badgeColor: 'bg-[#A63D46] text-[#D4AF37]',
+          badgeColor: 'bg-[#174F4B] text-[#D4AF37]',
           title: 'You did it! 🎉 Your habit is approved!',
           message: `You earned +${points} HP Points! 💚 Consistency is your superpower!`,
           subtext: `"${habitName}" has been verified by admin and recorded to your streak.`,
@@ -165,19 +165,19 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
   // Keep welcome greeting subtle and non-intrusive
   if (type === 'welcome') {
     return (
-      <div className="fixed bottom-5 right-5 z-40 max-w-xs rounded-2xl bg-[#141416] border border-[#2C2D31] px-4 py-3 shadow-xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
+      <div className="fixed bottom-5 right-5 z-40 max-w-xs rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] px-4 py-3 shadow-xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200">
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold text-white truncate">
+          <p className="text-xs font-semibold text-[#263746] truncate">
             Welcome back, {user?.name || 'friend'}
           </p>
-          <p className="text-[11px] text-[#8A8D93] truncate">
+          <p className="text-[11px] text-[#48565C] truncate">
             Your habits and schedule are ready.
           </p>
         </div>
         <button
           onClick={onClose}
           aria-label="Close welcome notice"
-          className="rounded-lg p-1 text-[#8A8D93] hover:bg-[#1A1A1D] hover:text-white transition shrink-0"
+          className="rounded-lg p-1 text-[#48565C] hover:bg-[#DCE7DF]/55 hover:text-[#263746] transition shrink-0"
         >
           <X className="h-4 w-4" />
         </button>
@@ -187,15 +187,15 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14213D]/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg rounded-3xl bg-white dark:bg-[#141416] p-6 sm:p-8 shadow-2xl border border-[#2C2D31] dark:border-[#2C2D31] text-center overflow-hidden">
+      <div className="relative w-full max-w-lg rounded-3xl bg-white dark:bg-[#FAF7F0] p-6 sm:p-8 shadow-2xl border border-[#E3DDD0] dark:border-[#E3DDD0] text-center overflow-hidden">
         {/* Ambient Top Glow */}
-        <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-[#A63D46]/25 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-[#174F4B]/25 rounded-full blur-3xl pointer-events-none" />
 
         {/* Close Button */}
         <button
           onClick={onClose}
           aria-label="Close celebration"
-          className="absolute top-4 right-4 rounded-xl p-2 text-[#8A8D93] hover:bg-[#141416] dark:hover:bg-[#1A1A1D] hover:text-white dark:hover:text-white transition"
+          className="absolute top-4 right-4 rounded-xl p-2 text-[#48565C] hover:bg-[#FAF7F0] dark:hover:bg-[#DCE7DF]/55 hover:text-[#263746] dark:hover:text-[#263746] transition"
         >
           <X className="h-5 w-5" />
         </button>
@@ -218,21 +218,21 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
         </div>
 
         {/* Title */}
-        <h3 className="text-xl sm:text-2xl font-extrabold font-serif text-white dark:text-white">
+        <h3 className="text-xl sm:text-2xl font-extrabold font-serif text-[#263746] dark:text-[#263746]">
           {content.title}
         </h3>
 
         {/* Speech Card */}
-        <div className="mt-4 rounded-2xl bg-[#141416] dark:bg-[#0B0B0C] border border-[#2C2D31] dark:border-[#2C2D31] p-4 text-left shadow-xs">
-          <div className="flex items-center space-x-1.5 mb-1 text-xs font-bold text-[#A63D46] dark:text-[#A63D46]">
-            <Heart className="h-3.5 w-3.5 fill-current text-[#A63D46] dark:text-[#A63D46]" />
+        <div className="mt-4 rounded-2xl bg-[#FAF7F0] dark:bg-[#F5F0E6] border border-[#E3DDD0] dark:border-[#E3DDD0] p-4 text-left shadow-xs">
+          <div className="flex items-center space-x-1.5 mb-1 text-xs font-bold text-[#174F4B] dark:text-[#174F4B]">
+            <Heart className="h-3.5 w-3.5 fill-current text-[#174F4B] dark:text-[#174F4B]" />
             <span>{companion.name} says:</span>
           </div>
-          <p className="text-sm font-semibold text-white dark:text-[#E7EDF5] leading-relaxed">
+          <p className="text-sm font-semibold text-[#263746] dark:text-[#E7EDF5] leading-relaxed">
             {content.message}
           </p>
           {content.subtext && (
-            <p className="text-xs text-[#8A8D93] dark:text-[#8A8D93] mt-2 pt-2 border-t border-[#2C2D31] dark:border-[#2C2D31]">
+            <p className="text-xs text-[#48565C] dark:text-[#48565C] mt-2 pt-2 border-t border-[#E3DDD0] dark:border-[#E3DDD0]">
               {content.subtext}
             </p>
           )}
@@ -241,7 +241,7 @@ export const CompanionCelebration: React.FC<CompanionCelebrationProps> = ({
         {/* Action Button */}
         <button
           onClick={onClose}
-          className="mt-6 w-full rounded-2xl bg-[#A63D46] hover:bg-[#8A3038] py-3 text-sm font-bold text-white shadow-card transition transform active:scale-98"
+          className="mt-6 w-full rounded-2xl bg-[#174F4B] hover:bg-[#1F635D] py-3 text-sm font-bold text-white shadow-card transition transform active:scale-98"
         >
           Thank You, {companion.name}! 💚
         </button>

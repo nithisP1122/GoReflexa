@@ -14,8 +14,8 @@ function CommunitiesRedirectContent() {
   }, [router, searchParams]);
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] flex items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#A63D46] border-t-transparent" />
+    <div className="min-h-screen bg-[#F5F0E6] flex items-center justify-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#174F4B] border-t-transparent" />
     </div>
   );
 }
@@ -24,8 +24,8 @@ export default function CommunitiesPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#0B0B0C] flex items-center justify-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#A63D46] border-t-transparent" />
+        <div className="min-h-screen bg-[#F5F0E6] flex items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#174F4B] border-t-transparent" />
         </div>
       }
     >

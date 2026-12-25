@@ -108,7 +108,7 @@ const runCommunityPrivacyTests = async () => {
         throw new Error('Community A did not have isPublic=false and isPrivate=true');
       }
 
-      // Community B: Public ON (everyone can discover)
+      // Community B: Public ON must be strictly rejected under current friends-only Huddle policy
       const resCommB = await fetch(`http://127.0.0.1:${PORT}/api/communities`, {
         method: 'POST',
         headers: {
@@ -123,13 +123,9 @@ const runCommunityPrivacyTests = async () => {
         }),
       });
       const dataCommB = await resCommB.json();
-      if (!resCommB.ok || !dataCommB.data) {
-        throw new Error(`Failed to create Community B: ${JSON.stringify(dataCommB)}`);
-      }
-      const commB = dataCommB.data?.community || dataCommB.data;
-      console.log(`  ✅ Community B created: "${commB.name}" (slug: ${commB.slug}, isPublic: ${commB.isPublic}, isPrivate: ${commB.isPrivate})`);
-      if (commB.isPublic !== true || commB.isPrivate !== false) {
-        throw new Error('Community B did not have isPublic=true and isPrivate=false');
+      console.log(`  Public Huddle creation status: ${resCommB.status} (expected 400 Bad Request)`);
+      if (resCommB.status !== 400) {
+        throw new Error(`Expected 400 rejecting Public Huddle creation, got ${resCommB.status}: ${JSON.stringify(dataCommB)}`);
       }
 
       // 3. Test Discovery via GET /api/communities (tab=other)
@@ -144,11 +140,9 @@ const runCommunityPrivacyTests = async () => {
       console.log(`  Friend sees ${friendCommunityIds.length} communities in other tab.`);
       
       const friendSeesA = friendCommunityIds.includes(commA._id);
-      const friendSeesB = friendCommunityIds.includes(commB._id);
-      console.log(`  Friend sees Community A (Public OFF, friend-owned): ${friendSeesA ? '✅ YES' : '❌ NO'}`);
-      console.log(`  Friend sees Community B (Public ON): ${friendSeesB ? '✅ YES' : '❌ NO'}`);
-      if (!friendSeesA || !friendSeesB) {
-        throw new Error('FriendUser should be able to discover both Community A (friends-only) and Community B (public)');
+      console.log(`  Friend sees Community A (friends-only, friend-owned): ${friendSeesA ? '✅ YES' : '❌ NO'}`);
+      if (!friendSeesA) {
+        throw new Error('FriendUser should be able to discover Community A (friends-only)');
       }
 
       // Stranger User discovery (tab=other)
@@ -160,14 +154,9 @@ const runCommunityPrivacyTests = async () => {
       console.log(`  Stranger sees ${strangerCommunityIds.length} communities in other tab.`);
 
       const strangerSeesA = strangerCommunityIds.includes(commA._id);
-      const strangerSeesB = strangerCommunityIds.includes(commB._id);
-      console.log(`  Stranger sees Community A (Public OFF, stranger-owned): ${strangerSeesA ? '❌ YES (FAILURE!)' : '✅ NO (BLOCKED AS EXPECTED)'}`);
-      console.log(`  Stranger sees Community B (Public ON): ${strangerSeesB ? '✅ YES' : '❌ NO'}`);
+      console.log(`  Stranger sees Community A (friends-only, stranger-owned): ${strangerSeesA ? '❌ YES (FAILURE!)' : '✅ NO (BLOCKED AS EXPECTED)'}`);
       if (strangerSeesA) {
         throw new Error('StrangerUser must NOT see Community A in discovery listings!');
-      }
-      if (!strangerSeesB) {
-        throw new Error('StrangerUser should see Community B (Public ON)');
       }
 
       // 4. Test Direct Slug Access via GET /api/communities/:slug
@@ -189,15 +178,6 @@ const runCommunityPrivacyTests = async () => {
       console.log(`  Stranger accesses Community A slug: status ${resStrangerSlugA.status} (expected 403 Forbidden)`);
       if (resStrangerSlugA.status !== 403) {
         throw new Error(`Stranger should receive 403 Forbidden on Community A slug, received status ${resStrangerSlugA.status}`);
-      }
-
-      // Stranger queries Community B slug
-      const resStrangerSlugB = await fetch(`http://127.0.0.1:${PORT}/api/communities/${commB.slug}`, {
-        headers: { Authorization: `Bearer ${strangerToken}` },
-      });
-      console.log(`  Stranger accesses Community B slug: status ${resStrangerSlugB.status} (expected 200)`);
-      if (resStrangerSlugB.status !== 200) {
-        throw new Error(`Stranger should have access to Community B slug, received status ${resStrangerSlugB.status}`);
       }
 
       // 5. Test Join Attempt Protection via POST /api/communities/:id/join
@@ -244,8 +224,8 @@ const runCommunityPrivacyTests = async () => {
         throw new Error(`Friend member should be able to read Community A discussion, received status ${resFriendPostsA.status}`);
       }
 
-      // 7. Owner updates Community A privacy to Public ON via PUT /api/communities/:id
-      console.log('\n📌 [Step 7] Testing Privacy Toggle: Owner changes Community A to Public ON...');
+      // 7. Owner attempt to switch Community A to Public ON is rejected with 400
+      console.log('\n📌 [Step 7] Testing Privacy Guard: Attempt to set Community A to Public ON returns 400...');
       const resUpdateAtoPublic = await fetch(`http://127.0.0.1:${PORT}/api/communities/${commA._id}`, {
         method: 'PUT',
         headers: {
@@ -257,68 +237,36 @@ const runCommunityPrivacyTests = async () => {
         }),
       });
       const dataUpdateA = await resUpdateAtoPublic.json();
-      const updatedCommA = dataUpdateA.data?.community || dataUpdateA.data;
-      console.log(`  Update response status: ${resUpdateAtoPublic.status}, isPublic: ${updatedCommA?.isPublic}`);
-      if (resUpdateAtoPublic.status !== 200 || updatedCommA?.isPublic !== true) {
-        throw new Error('Failed to update Community A to isPublic: true');
+      console.log(`  Update Public ON response status: ${resUpdateAtoPublic.status} (expected 400 Bad Request)`);
+      if (resUpdateAtoPublic.status !== 400) {
+        throw new Error(`Expected 400 rejecting Public ON update, got ${resUpdateAtoPublic.status}: ${JSON.stringify(dataUpdateA)}`);
       }
 
-      // Stranger can now discover Community A in GET /api/communities?tab=other
+      // Stranger remains blocked from discovery & direct slug access
       const resStrangerListAfterPublic = await fetch(`http://127.0.0.1:${PORT}/api/communities?tab=other`, {
         headers: { Authorization: `Bearer ${strangerToken}` },
       });
       const dataStrangerAfter = await resStrangerListAfterPublic.json();
       const strangerAfterIds = (dataStrangerAfter.data?.communities || []).map((c: any) => c._id);
-      const strangerNowSeesA = strangerAfterIds.includes(commA._id);
-      console.log(`  Stranger now sees Community A in discovery: ${strangerNowSeesA ? '✅ YES' : '❌ NO'}`);
-      if (!strangerNowSeesA) {
-        throw new Error('Stranger should now discover Community A after it was made Public ON');
+      if (strangerAfterIds.includes(commA._id)) {
+        throw new Error('StrangerUser must still NOT discover Community A');
       }
 
-      // Stranger direct slug access now succeeds (200 OK)
-      const resStrangerSlugAAfter = await fetch(`http://127.0.0.1:${PORT}/api/communities/${commA.slug}`, {
-        headers: { Authorization: `Bearer ${strangerToken}` },
-      });
-      console.log(`  Stranger accesses Community A slug after Public ON: status ${resStrangerSlugAAfter.status} (expected 200 OK)`);
-      if (resStrangerSlugAAfter.status !== 200) {
-        throw new Error(`Stranger should now access Community A slug after Public ON, received status ${resStrangerSlugAAfter.status}`);
-      }
-
-      // 8. Owner toggles Community A back to Public OFF
-      console.log('\n📌 [Step 8] Testing Privacy Toggle: Owner changes Community A back to Public OFF...');
-      const resUpdateAtoPrivate = await fetch(`http://127.0.0.1:${PORT}/api/communities/${commA._id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${ownerToken}`,
-        },
-        body: JSON.stringify({
-          isPublic: false,
-        }),
-      });
-      const dataUpdateBack = await resUpdateAtoPrivate.json();
-      const updatedCommBack = dataUpdateBack.data?.community || dataUpdateBack.data;
-      console.log(`  Update response status: ${resUpdateAtoPrivate.status}, isPublic: ${updatedCommBack?.isPublic}`);
-      if (resUpdateAtoPrivate.status !== 200 || updatedCommBack?.isPublic !== false) {
-        throw new Error('Failed to update Community A back to isPublic: false');
-      }
-
-      // Stranger direct slug access is blocked again with 403 Forbidden
       const resStrangerSlugBlockedAgain = await fetch(`http://127.0.0.1:${PORT}/api/communities/${commA.slug}`, {
         headers: { Authorization: `Bearer ${strangerToken}` },
       });
-      console.log(`  Stranger accesses Community A slug after Public OFF: status ${resStrangerSlugBlockedAgain.status} (expected 403 Forbidden)`);
+      console.log(`  Stranger direct slug access remains blocked: status ${resStrangerSlugBlockedAgain.status} (expected 403)`);
       if (resStrangerSlugBlockedAgain.status !== 403) {
-        throw new Error(`Stranger should be blocked with 403 Forbidden after Community A was switched back to Public OFF`);
+        throw new Error(`Stranger should remain blocked with 403 Forbidden`);
       }
 
       console.log('\n================================================================');
-      console.log('🎉 ALL 8 COMMUNITY PRIVACY TEST CASES PASSED SUCCESSFULLY!');
+      console.log('🎉 ALL COMMUNITY FRIENDS-ONLY PRIVACY TEST CASES PASSED SUCCESSFULLY!');
       console.log('================================================================\n');
 
       // Cleanup fixtures
-      await CommunityMember.deleteMany({ community: { $in: [commA._id, commB._id] } });
-      await Community.deleteMany({ _id: { $in: [commA._id, commB._id] } });
+      await CommunityMember.deleteMany({ community: { $in: [commA._id] } });
+      await Community.deleteMany({ _id: { $in: [commA._id] } });
       await FriendRequest.deleteMany({
         $or: [
           { sender: ownerUser._id, receiver: friendUser._id },

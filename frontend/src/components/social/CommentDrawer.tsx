@@ -119,17 +119,17 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-xs transition-opacity">
       <div
-        className="w-full max-w-md h-full bg-[#141416] border-l border-[#2C2D31] flex flex-col justify-between shadow-2xl transition-transform"
+        className="w-full max-w-md h-full bg-[#FAF7F0] border-l border-[#E3DDD0] flex flex-col justify-between shadow-2xl transition-transform"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
-        <div className="flex items-center justify-between p-4 border-b border-[#2C2D31]">
-          <h3 className="text-sm font-extrabold text-white">
+        <div className="flex items-center justify-between p-4 border-b border-[#E3DDD0]">
+          <h3 className="text-sm font-extrabold text-[#263746]">
             Comments ({comments.length})
           </h3>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-[#1A1A1D] text-[#8A8D93] hover:text-white transition cursor-pointer"
+            className="p-1.5 rounded-full hover:bg-[#DCE7DF]/55 text-[#48565C] hover:text-[#263746] transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -139,10 +139,10 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {loading ? (
             <div className="flex justify-center py-10">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#A63D46] border-t-transparent" />
+              <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#174F4B] border-t-transparent" />
             </div>
           ) : comments.length === 0 ? (
-            <div className="text-center py-12 text-xs text-[#8A8D93]">
+            <div className="text-center py-12 text-xs text-[#48565C]">
               No comments yet. Be the first to start the conversation!
             </div>
           ) : (
@@ -152,7 +152,7 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
 
               return (
                 <div key={c._id} className="flex space-x-3 text-xs">
-                  <div className="h-8 w-8 rounded-full overflow-hidden shrink-0 border border-[#2C2D31]">
+                  <div className="h-8 w-8 rounded-full overflow-hidden shrink-0 border border-[#E3DDD0]">
                     <img
                       src={getMediaUrl(c.user.avatar) || getDefaultAvatar(c.user.name)}
                       alt={c.user.name}
@@ -160,12 +160,12 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
                     />
                   </div>
                   <div className="flex-1">
-                    <div className="bg-[#141416] p-3 rounded-2xl border border-[#2C2D31]">
+                    <div className="bg-[#FAF7F0] p-3 rounded-2xl border border-[#E3DDD0]">
                       <div className="flex items-center justify-between mb-1">
-                        <span className="font-bold text-white">
+                        <span className="font-bold text-[#263746]">
                           {c.user.name}
                         </span>
-                        <span className="text-[10px] text-[#8A8D93]">
+                        <span className="text-[10px] text-[#48565C]">
                           {new Date(c.createdAt).toLocaleDateString([], {
                             month: 'short',
                             day: 'numeric',
@@ -179,37 +179,37 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
                             type="text"
                             value={editCommentText}
                             onChange={(e) => setEditCommentText(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] text-xs text-white focus:outline-hidden focus:ring-1 focus:ring-[#A63D46]"
+                            className="w-full px-2.5 py-1.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-xs text-[#263746] focus:outline-hidden focus:ring-1 focus:ring-[#174F4B]"
                             autoFocus
                           />
                           <div className="flex items-center space-x-2">
                             <button
                               onClick={() => handleSaveEdit(c._id)}
                               disabled={isEditingSaving || !editCommentText.trim()}
-                              className="px-2.5 py-1 bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white rounded-lg text-[10px] font-bold flex items-center space-x-1"
+                              className="px-2.5 py-1 bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white rounded-lg text-[10px] font-bold flex items-center space-x-1"
                             >
                               <Check className="h-3 w-3" />
                               <span>Save</span>
                             </button>
                             <button
                               onClick={() => setEditingCommentId(null)}
-                              className="px-2.5 py-1 bg-[#1A1A1D] text-[#8A8D93] hover:text-white rounded-lg text-[10px] font-bold"
+                              className="px-2.5 py-1 bg-[#DCE7DF]/55 text-[#48565C] hover:text-[#263746] rounded-lg text-[10px] font-bold"
                             >
                               Cancel
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <p className="text-[#8A8D93] leading-relaxed break-words">
+                        <p className="text-[#48565C] leading-relaxed break-words">
                           {c.text}
                         </p>
                       )}
                     </div>
 
-                    <div className="flex items-center space-x-3 mt-1 px-2 text-[11px] text-[#8A8D93]">
+                    <div className="flex items-center space-x-3 mt-1 px-2 text-[11px] text-[#48565C]">
                       <button
                         onClick={() => setReplyingTo(c)}
-                        className="hover:text-[#A63D46] font-semibold flex items-center space-x-0.5 cursor-pointer"
+                        className="hover:text-[#174F4B] font-semibold flex items-center space-x-0.5 cursor-pointer"
                       >
                         <CornerDownRight className="h-3 w-3" />
                         <span>Reply</span>
@@ -219,14 +219,14 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
                         <>
                           <button
                             onClick={() => handleStartEdit(c)}
-                            className="hover:text-[#A63D46] font-semibold flex items-center space-x-0.5 cursor-pointer"
+                            className="hover:text-[#174F4B] font-semibold flex items-center space-x-0.5 cursor-pointer"
                           >
                             <Edit3 className="h-3 w-3" />
                             <span>Edit</span>
                           </button>
                           <button
                             onClick={() => handleDeleteComment(c._id)}
-                            className="hover:text-[#A63D46] font-semibold flex items-center space-x-0.5 cursor-pointer"
+                            className="hover:text-[#174F4B] font-semibold flex items-center space-x-0.5 cursor-pointer"
                           >
                             <Trash2 className="h-3 w-3" />
                             <span>Delete</span>
@@ -242,11 +242,11 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
         </div>
 
         {/* Input Field */}
-        <div className="p-3 border-t border-[#2C2D31] bg-[#141416]">
+        <div className="p-3 border-t border-[#E3DDD0] bg-[#FAF7F0]">
           {replyingTo && (
-            <div className="flex items-center justify-between px-3 py-1 mb-2 bg-[#1A1A1D] border border-[#2C2D31] rounded-lg text-[11px] text-[#A63D46]">
+            <div className="flex items-center justify-between px-3 py-1 mb-2 bg-[#DCE7DF]/55 border border-[#E3DDD0] rounded-lg text-[11px] text-[#174F4B]">
               <span>Replying to @{replyingTo.user.username}</span>
-              <button onClick={() => setReplyingTo(null)} className="hover:text-[#A63D46] cursor-pointer">
+              <button onClick={() => setReplyingTo(null)} className="hover:text-[#174F4B] cursor-pointer">
                 <X className="h-3 w-3" />
               </button>
             </div>
@@ -257,12 +257,12 @@ export const CommentDrawer: React.FC<CommentDrawerProps> = ({
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               placeholder="Write a comment..."
-              className="flex-1 px-3.5 py-2.5 rounded-full border border-[#2C2D31] bg-[#141416] text-xs text-white placeholder-[#8A8D93] focus:outline-hidden focus:ring-2 focus:ring-[#A63D46]"
+              className="flex-1 px-3.5 py-2.5 rounded-full border border-[#E3DDD0] bg-[#FAF7F0] text-xs text-[#263746] placeholder-[#48565C] focus:outline-hidden focus:ring-2 focus:ring-[#174F4B]"
             />
             <button
               type="submit"
               disabled={submitting || !commentText.trim()}
-              className="h-9 w-9 rounded-full bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white flex items-center justify-center disabled:opacity-40 hover:opacity-95 transition cursor-pointer shadow-xs"
+              className="h-9 w-9 rounded-full bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white flex items-center justify-center disabled:opacity-40 hover:opacity-95 transition cursor-pointer shadow-xs"
             >
               <Send className="h-4 w-4" />
             </button>

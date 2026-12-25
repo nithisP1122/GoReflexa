@@ -5,6 +5,7 @@ import { AlarmClock, BellOff, Clock, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { alarmService, AlarmItem } from '../services/alarmService';
 import { createRealtimeSubscription } from '../utils/realtimeClient';
+import { getShellBootstrap } from '../utils/shellBootstrap';
 import { playToneSound, loadCachedSoundPreferences, getToneMeta } from '../utils/soundLibrary';
 import {
   syncNativeHabitAlarms,
@@ -173,19 +174,27 @@ export const AlarmManager: React.FC = () => {
       return;
     }
 
-    // Defer initial alarm fetch so it does not compete with first usable screen render
+    // Hydrate from shared shell-bootstrap first to avoid an extra startup /alarms request
     let lastSyncAt = 0;
     const syncAlarmsIfStale = (force = false) => {
       if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const now = Date.now();
-      if (!force && now - lastSyncAt < 15000) return;
+      if (!force && now - lastSyncAt < 30000) return;
       lastSyncAt = now;
       fetchAlarms();
     };
 
     const initialTimer = setTimeout(() => {
-      syncAlarmsIfStale(true);
-    }, 1200);
+      getShellBootstrap().then((boot) => {
+        if (boot) {
+          lastSyncAt = Date.now();
+          setAlarms(boot.alarms);
+          syncAlarmsToNative(boot.alarms);
+        } else {
+          syncAlarmsIfStale(true);
+        }
+      });
+    }, 600);
 
     // Alarms change infrequently and fire locally on the 1s timer + realtime alarm_triggered;
     // use a 3-minute visible-tab resync + immediate sync on focus/visibility/local mutation.
@@ -333,20 +342,20 @@ export const AlarmManager: React.FC = () => {
       data-testid="alarm-ringing-modal"
       className="fixed inset-0 z-[120] flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
     >
-      <div className="w-full max-w-sm rounded-3xl border border-[#A63D46]/50 bg-[#141416] p-6 text-center shadow-2xl space-y-5">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#A63D46]/15 border border-[#A63D46]/40 text-[#A63D46] animate-pulse">
+      <div className="w-full max-w-sm rounded-3xl border border-[#174F4B]/50 bg-[#FAF7F0] p-6 text-center shadow-2xl space-y-5">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#174F4B]/15 border border-[#174F4B]/40 text-[#174F4B] animate-pulse">
           <AlarmClock className="h-8 w-8" />
         </div>
 
         <div className="space-y-1.5">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-[#A63D46]">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-[#174F4B]">
             Alarm Ringing
           </p>
-          <h3 className="text-xl font-bold text-white">{ringingAlarm.title}</h3>
+          <h3 className="text-xl font-bold text-[#263746]">{ringingAlarm.title}</h3>
           {ringingAlarm.note && (
-            <p className="text-xs text-[#8A8D93] leading-relaxed">{ringingAlarm.note}</p>
+            <p className="text-xs text-[#48565C] leading-relaxed">{ringingAlarm.note}</p>
           )}
-          <p className="text-xs font-medium text-[#A63D46] pt-1">
+          <p className="text-xs font-medium text-[#174F4B] pt-1">
             {new Date(ringingAlarm.scheduledAt).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
@@ -359,16 +368,16 @@ export const AlarmManager: React.FC = () => {
             type="button"
             disabled={acknowledging}
             onClick={() => handleAcknowledge('snooze')}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-[#2C2D31] bg-[#1A1A1D] hover:bg-[#222226] py-2.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-[#E3DDD0] bg-[#DCE7DF]/55 hover:bg-[#DCE7DF]/70 py-2.5 text-xs font-bold text-[#263746] transition cursor-pointer disabled:opacity-50"
           >
-            <Clock className="h-4 w-4 text-[#8A8D93]" />
+            <Clock className="h-4 w-4 text-[#48565C]" />
             Snooze 5m
           </button>
           <button
             type="button"
             disabled={acknowledging}
             onClick={() => handleAcknowledge('dismiss')}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#A63D46] hover:bg-[#B64B54] py-2.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-[#174F4B] hover:bg-[#1F635D] py-2.5 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50"
           >
             <BellOff className="h-4 w-4" />
             Dismiss
@@ -378,7 +387,7 @@ export const AlarmManager: React.FC = () => {
         <button
           type="button"
           onClick={() => handleAcknowledge('dismiss')}
-          className="absolute top-4 right-4 p-1.5 rounded-full text-[#8A8D93] hover:text-white"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-[#48565C] hover:text-[#263746]"
           aria-label="Close alarm"
         >
           <X className="h-4 w-4" />

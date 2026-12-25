@@ -122,6 +122,8 @@ const NotificationSchema = new Schema<INotification>(
 );
 
 NotificationSchema.index({ user: 1, isRead: 1, createdAt: -1 });
+NotificationSchema.index({ user: 1, type: 1, isRead: 1, createdAt: -1 });
+NotificationSchema.index({ user: 1, type: 1, createdAt: -1 });
 NotificationSchema.index({ user: 1, dedupeKey: 1, createdAt: -1 });
 
 export const Notification: Model<INotification> =

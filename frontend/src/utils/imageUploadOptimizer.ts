@@ -284,7 +284,7 @@ export async function optimizeChatImage(
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       if (attempt.mime === 'image/jpeg') {
-        ctx.fillStyle = '#0B0B0C';
+        ctx.fillStyle = '#F5F0E6';
         ctx.fillRect(0, 0, dims.width, dims.height);
       }
       ctx.drawImage(decoded.source, 0, 0, dims.width, dims.height);

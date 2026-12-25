@@ -9,6 +9,10 @@ import { dispatchNotification } from '../utils/notificationDispatcher';
 import { getTimeInfo } from '../utils/timeUtils';
 import { uploadBufferToStorage } from '../utils/cloudStorage';
 import { markHabitRemindersSkipped } from '../utils/habitReminderService';
+import {
+  reconcileExpiredHabitsForUser,
+  resolveDateOnlyStr,
+} from '../services/habitLifecycleService';
 
 export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
@@ -26,12 +30,6 @@ export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Res
       return;
     }
 
-    const habit = await Habit.findOne({ _id: habitId, user: userId, isArchived: false });
-    if (!habit) {
-      sendError(res, 'Habit not found or is archived', 404);
-      return;
-    }
-
     // Server-side timing verification (6:00 PM – 11:59:59 PM window)
     const mockHourHeader = req.headers['x-mock-hour'] !== undefined ? Number(req.headers['x-mock-hour']) : undefined;
     const mockDateHeader = (req.headers['x-mock-date'] as string) || undefined;
@@ -39,6 +37,14 @@ export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Res
 
     const userTimezone = req.user?.timezone || 'Asia/Kolkata';
     const timeInfo = getTimeInfo(userTimezone, mockHourHeader, mockDateHeader, mockMinuteHeader);
+
+    await reconcileExpiredHabitsForUser(userId, userTimezone, timeInfo);
+
+    const habit = await Habit.findOne({ _id: habitId, user: userId, isArchived: false });
+    if (!habit || habit.lifecycleStatus === 'expired') {
+      sendError(res, 'Habit not found, expired, or is archived', 404);
+      return;
+    }
 
     // Enforce daily proof upload window: opens at 6:00 PM (18:00) and closes at 11:59:59 PM (23:59:59) IST
     if (!timeInfo.isProofWindowOpen) {
@@ -52,6 +58,24 @@ export const submitProofAndComplete = async (req: AuthenticatedRequest, res: Res
 
     // Target occurrence date (default today in Asia/Kolkata timezone)
     const targetDate = date || timeInfo.dateStr;
+
+    // One-Day Habit Guard: proof submission only valid on its selected calendar date
+    if (habit.schedule.frequency === 'one_day') {
+      const schedDate = resolveDateOnlyStr(
+        habit.schedule.scheduledDate || habit.schedule.endDate || habit.schedule.startDate || habit.createdAt,
+        userTimezone
+      );
+      if (schedDate && targetDate !== schedDate) {
+        sendError(
+          res,
+          targetDate > schedDate
+            ? `This one-day habit expired after ${schedDate}.`
+            : `This one-day habit is scheduled for ${schedDate}.`,
+          400
+        );
+        return;
+      }
+    }
 
     // Monthly Habit Guard: Proof submission is only allowed on the scheduled Monthly Focus Day
     if (habit.schedule.frequency === 'monthly') {

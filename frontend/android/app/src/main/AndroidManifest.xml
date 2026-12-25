@@ -143,4 +143,21 @@
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/goreflexa_cherry" />
     </application>
+
+    <!-- Android 11+ (API 30+) package visibility for Razorpay UPI Intent & PSP apps -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data
+                android:host="pay"
+                android:scheme="upi" />
+        </intent>
+        <package android:name="com.google.android.apps.nbu.paisa.user" />
+        <package android:name="com.phonepe.app" />
+        <package android:name="net.one97.paytm" />
+        <package android:name="in.org.npci.upiapp" />
+        <package android:name="com.dreamplug.androidapp" />
+        <package android:name="in.amazon.mShop.android.shopping" />
+    </queries>
 </manifest>

@@ -1,183 +1,172 @@
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* GoReflexa Exact Reference Palette: Jet Black, Smoke Grey, Cherry Red */
-  --primary: #A63D46;
-  --primary-hover: #B64B54;
-  --primary-sage: #8A8D93;
-  --secondary: #8A8D93;
-  --bg-main: #0B0B0C;
-  --bg-secondary: #141416;
-  --card-bg: #141416;
-  --card-secondary: #1A1A1D;
-  --header-bg: #0B0B0C;
-  --sidebar-bg: #0B0B0C;
-  --text-primary: #FFFFFF;
-  --text-secondary: #8A8D93;
-  --text-muted: #5A5D64;
-  --border-color: #2C2D31;
-  --btn-primary: #A63D46;
-  --btn-primary-text: #FFFFFF;
-  --success: #32D296;
-  --warning: #FFB547;
-  --danger: #A63D46;
-  --cherry-red: #A63D46;
-  --smoke-grey: #8A8D93;
-  --jet-black: #0B0B0C;
+  --font-jakarta: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-playfair: 'Playfair Display', Georgia, serif;
+  /* GoReflexa Redesign Palette: Warm Ivory, Soft Cream, Deep Teal, Slate, Soft Sage */
+  --primary: #174F4B;
+  --primary-hover: #1F635D;
+  --primary-sage: #DCE7DF;
+  --secondary: #DCE7DF;
+  --bg-main: #F5F0E6;
+  --bg-secondary: #FAF7F0;
+  --card-bg: #FAF7F0;
+  --card-secondary: #DCE7DF;
+  --header-bg: #FAF7F0;
+  --sidebar-bg: #FAF7F0;
+  --text-primary: #263746;
+  --text-secondary: #48565C;
+  --text-muted: #566369;
+  --border-color: #E3DDD0;
+  --btn-primary: #174F4B;
+  --btn-primary-text: #FAF7F0;
+  --success: #174F4B;
+  --warning: #D97706;
+  --danger: #B93844;
+  --gr-ivory: #F5F0E6;
+  --gr-cream: #FAF7F0;
+  --gr-teal: #174F4B;
+  --gr-slate: #263746;
+  --gr-sage: #DCE7DF;
 }
 
-.dark, [data-theme='dark'] {
-  --primary: #A63D46;
-  --primary-hover: #B64B54;
-  --primary-sage: #8A8D93;
-  --secondary: #8A8D93;
-  --bg-main: #0B0B0C;
-  --bg-secondary: #141416;
-  --card-bg: #141416;
-  --card-secondary: #1A1A1D;
-  --header-bg: #0B0B0C;
-  --sidebar-bg: #0B0B0C;
-  --text-primary: #FFFFFF;
-  --text-secondary: #8A8D93;
-  --text-muted: #5A5D64;
-  --border-color: #2C2D31;
-  --btn-primary: #A63D46;
-  --btn-primary-text: #FFFFFF;
-  --success: #32D296;
-  --warning: #FFB547;
-  --danger: #A63D46;
-  --cherry-red: #A63D46;
-  --smoke-grey: #8A8D93;
-  --jet-black: #0B0B0C;
+.dark, [data-theme='dark'], [data-theme='light'] {
+  --primary: #174F4B;
+  --primary-hover: #1F635D;
+  --primary-sage: #DCE7DF;
+  --secondary: #DCE7DF;
+  --bg-main: #F5F0E6;
+  --bg-secondary: #FAF7F0;
+  --card-bg: #FAF7F0;
+  --card-secondary: #DCE7DF;
+  --header-bg: #FAF7F0;
+  --sidebar-bg: #FAF7F0;
+  --text-primary: #263746;
+  --text-secondary: #48565C;
+  --text-muted: #566369;
+  --border-color: #E3DDD0;
+  --btn-primary: #174F4B;
+  --btn-primary-text: #FAF7F0;
+  --success: #174F4B;
+  --warning: #D97706;
+  --danger: #B93844;
+}
+
+html,
+body {
+  overscroll-behavior-x: none;
 }
 
 body {
   color: var(--text-primary);
   background-color: var(--bg-main);
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-family: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+  text-rendering: optimizeLegibility;
+  font-synthesis-weight: none;
+  font-synthesis-style: none;
+  line-height: 1.45;
   min-height: 100vh;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* Custom Scrollbar - Jet Black & Smoke Grey Style */
+/* Custom Scrollbar - Warm Ivory & Deep Teal Style */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B0B0C;
+  background: #F5F0E6;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2C2D31;
+  background: #C9C3B5;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A63D46;
+  background: #174F4B;
 }
 
-.dark ::-webkit-scrollbar-thumb {
-  background: #2C2D31;
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #A63D46;
-}
-
-/* Jet Black & Cherry Red Glass & Card Utilities */
+/* Warm Cream & Deep Teal Glass & Card Utilities */
 .cinematic-glass {
-  background: rgba(11, 11, 12, 0.88);
+  background: rgba(250, 247, 240, 0.92);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid #2C2D31;
+  border: 1px solid #E3DDD0;
 }
 
 .cinematic-glass-header {
-  background: rgba(11, 11, 12, 0.92);
+  background: rgba(250, 247, 240, 0.94);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid #2C2D31;
+  border-bottom: 1px solid #E3DDD0;
 }
 
 .cinematic-card {
-  background-color: #141416;
-  border: 1px solid #2C2D31;
-  border-radius: 1.25rem;
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+  background-color: #FAF7F0;
+  border: 1px solid #E3DDD0;
+  border-radius: 1.5rem;
+  box-shadow: 0 8px 24px -6px rgba(23, 79, 75, 0.08);
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .cinematic-card:hover {
-  border-color: rgba(166, 61, 70, 0.18);
+  border-color: rgba(23, 79, 75, 0.28);
 }
 
 .cinematic-elevated {
-  background-color: #1A1A1D;
-  border: 1px solid #2C2D31;
-  border-radius: 1.25rem;
-  box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.65);
+  background-color: #FAF7F0;
+  border: 1px solid #E3DDD0;
+  border-radius: 1.5rem;
+  box-shadow: 0 14px 32px -8px rgba(23, 79, 75, 0.14);
 }
 
 .glass-panel {
-  background: rgba(20, 20, 22, 0.94);
+  background: rgba(250, 247, 240, 0.95);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid #2C2D31;
+  border: 1px solid #E3DDD0;
 }
 
 .gradient-brand {
-  background: linear-gradient(135deg, #A63D46 0%, #8A3038 100%);
+  background: linear-gradient(135deg, #174F4B 0%, #1F635D 100%);
 }
 
 .gradient-sage {
-  background: linear-gradient(135deg, #141416 0%, #1A1A1D 100%);
+  background: linear-gradient(135deg, #FAF7F0 0%, #DCE7DF 100%);
 }
 
 .gradient-accent {
-  background: linear-gradient(135deg, #A63D46 0%, #B64B54 100%);
+  background: linear-gradient(135deg, #174F4B 0%, #246A64 100%);
 }
 
 .gradient-card {
-  background: linear-gradient(180deg, #141416 0%, #0B0B0C 100%);
+  background: linear-gradient(180deg, #FAF7F0 0%, #F5F0E6 100%);
 }
 
-.cinematic-glow-red {
-  box-shadow: 0 0 25px -4px rgba(166, 61, 70, 0.16);
-}
-
-.cinematic-glow-blue {
-  box-shadow: 0 0 25px -4px rgba(166, 61, 70, 0.16);
-}
-
-.cinematic-glow-violet {
-  box-shadow: 0 0 25px -4px rgba(166, 61, 70, 0.16);
-}
-
-.cinematic-glow-pink {
-  box-shadow: 0 0 25px -4px rgba(166, 61, 70, 0.16);
-}
-
+.cinematic-glow-red,
+.cinematic-glow-blue,
+.cinematic-glow-violet,
+.cinematic-glow-pink,
 .shadow-glow {
-  box-shadow: 0 0 22px -3px rgba(166, 61, 70, 0.16);
+  box-shadow: 0 8px 24px -6px rgba(23, 79, 75, 0.18);
 }
 
-/* Cherry button animation */
 .btn-cherry {
-  background-color: #A63D46;
-  color: #FFFFFF;
+  background-color: #174F4B;
+  color: #FAF7F0;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .btn-cherry:hover {
-  background-color: #B64B54;
-  box-shadow: 0 0 22px -3px rgba(166, 61, 70, 0.16);
+  background-color: #1F635D;
+  box-shadow: 0 8px 20px -6px rgba(23, 79, 75, 0.25);
   transform: translateY(-1px);
 }
 
@@ -444,6 +433,40 @@ html, body {
 
 .animate-swipe-nudge {
   animation: swipeNudgeX 1.6s ease-in-out infinite;
+}
+
+@keyframes postSuccessPop {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes postSuccessHalo {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.animate-post-success-pop {
+  animation: postSuccessPop 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-post-success-halo {
+  animation: postSuccessHalo 1.35s ease-out infinite;
 }
 
 /* Standalone PWA UI polish */

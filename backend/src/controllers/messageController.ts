@@ -45,6 +45,98 @@ const setCachedClientMessage = (key: string, payload: any): void => {
   });
 };
 
+/**
+ * Formats an existing persisted message for an idempotent retry response
+ * and refreshes the short-lived in-process clientMessageId cache.
+ */
+const formatIdempotentMessagePayload = (
+  existingMsg: any,
+  senderSummary: { _id: mongoose.Types.ObjectId; name: string; username: string; avatar: string },
+  cacheKey: string
+): any => {
+  const existingPayload: any = {
+    ...existingMsg,
+    sender: senderSummary,
+  };
+  if (
+    existingPayload.replyTo &&
+    typeof existingPayload.replyTo === 'object' &&
+    existingPayload.replyTo.isDeletedForEveryone
+  ) {
+    existingPayload.replyTo.text = 'This message was removed';
+    existingPayload.replyTo.mediaUrl = '';
+    existingPayload.replyTo.mediaType = 'none';
+  }
+  if (cacheKey) setCachedClientMessage(cacheKey, existingPayload);
+  return existingPayload;
+};
+
+/**
+ * Atomically persists a message before updating conversation unread counts so
+ * concurrent requests with the same clientMessageId recover on E11000 without
+ * double-incrementing unreadCount or emitting duplicate notifications.
+ */
+const persistMessageWithIdempotency = async (params: {
+  messageDoc: Record<string, any>;
+  conversationId: any;
+  currentUserId: mongoose.Types.ObjectId;
+  targetUserIdStr: string;
+  lastMsgText: string;
+  now: Date;
+  cleanClientMessageId: string;
+  senderSummary: { _id: mongoose.Types.ObjectId; name: string; username: string; avatar: string };
+  cacheKey: string;
+}): Promise<{ existingPayload: any | null }> => {
+  try {
+    await Message.create(params.messageDoc);
+  } catch (err: any) {
+    if (err?.code === 11000 && params.cleanClientMessageId) {
+      const winner = await Message.findOne({
+        conversation: params.conversationId,
+        sender: params.currentUserId,
+        clientMessageId: params.cleanClientMessageId,
+      })
+        .populate({
+          path: 'replyTo',
+          select: 'text sender mediaUrl mediaType isDeletedForEveryone',
+          populate: { path: 'sender', select: 'name username avatar' },
+        })
+        .lean();
+      if (winner) {
+        return {
+          existingPayload: formatIdempotentMessagePayload(
+            winner,
+            params.senderSummary,
+            params.cacheKey
+          ),
+        };
+      }
+    }
+    throw err;
+  }
+
+  await Conversation.updateOne(
+    { _id: params.conversationId },
+    {
+      $set: {
+        hiddenFor: [],
+        lastMessage: {
+          text: params.lastMsgText,
+          sender: params.currentUserId,
+          createdAt: params.now,
+          isRead: false,
+        },
+        updatedAt: params.now,
+      },
+      $inc: {
+        [`unreadCount.${params.targetUserIdStr}`]: 1,
+      },
+    }
+  );
+
+  return { existingPayload: null };
+};
+
 // Pure synchronous block/friendship check when data is already loaded
 const evaluateMessagePermission = (
   senderId: mongoose.Types.ObjectId,
@@ -753,22 +845,8 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response): Pro
 
     // Idempotent retry: return previously persisted message without creating duplicates
     if (existingMsg) {
-      const existingPayload: any = {
-        ...existingMsg,
-        sender: senderSummary,
-      };
-      if (
-        existingPayload.replyTo &&
-        typeof existingPayload.replyTo === 'object' &&
-        existingPayload.replyTo.isDeletedForEveryone
-      ) {
-        existingPayload.replyTo.text = 'This message was removed';
-        existingPayload.replyTo.mediaUrl = '';
-        existingPayload.replyTo.mediaType = 'none';
-      }
-      if (cacheKey) setCachedClientMessage(cacheKey, existingPayload);
       sendSuccess(res, 'Message sent successfully', {
-        message: existingPayload,
+        message: formatIdempotentMessagePayload(existingMsg, senderSummary, cacheKey),
         deduplicated: true,
       });
       return;
@@ -779,9 +857,9 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response): Pro
     const now = new Date();
     const lastMsgText = (trimmedText || (cleanMediaUrl ? 'Sent an attachment' : '')).trim();
 
-    // Stage 3: Persist message and atomically update conversation in parallel (1 DB RTT)
-    await Promise.all([
-      Message.create({
+    // Stage 3: Atomically persist message before updating unread counts so concurrent retries dedupe safely
+    const { existingPayload: dupPayload } = await persistMessageWithIdempotency({
+      messageDoc: {
         _id: messageId,
         conversation: conversationId,
         sender: currentUserId,
@@ -797,26 +875,23 @@ export const sendMessage = async (req: AuthenticatedRequest, res: Response): Pro
         isDeletedForEveryone: false,
         createdAt: now,
         updatedAt: now,
-      }),
-      Conversation.updateOne(
-        { _id: conversationId },
-        {
-          $set: {
-            hiddenFor: [],
-            lastMessage: {
-              text: lastMsgText,
-              sender: currentUserId,
-              createdAt: now,
-              isRead: false,
-            },
-            updatedAt: now,
-          },
-          $inc: {
-            [`unreadCount.${targetUserIdStr}`]: 1,
-          },
-        }
-      ),
-    ]);
+      },
+      conversationId,
+      currentUserId,
+      targetUserIdStr,
+      lastMsgText,
+      now,
+      cleanClientMessageId,
+      senderSummary,
+      cacheKey,
+    });
+    if (dupPayload) {
+      sendSuccess(res, 'Message sent successfully', {
+        message: dupPayload,
+        deduplicated: true,
+      });
+      return;
+    }
 
     // Assemble populated message directly in memory (eliminates redundant Message.findById().populate())
     let replyToPayload: any = null;
@@ -1728,22 +1803,8 @@ export const sendMediaMessage = async (
 
     // Idempotent retry: return previously persisted message with ZERO duplicate upload or DB write
     if (existingMsg) {
-      const existingPayload: any = {
-        ...existingMsg,
-        sender: senderSummary,
-      };
-      if (
-        existingPayload.replyTo &&
-        typeof existingPayload.replyTo === 'object' &&
-        existingPayload.replyTo.isDeletedForEveryone
-      ) {
-        existingPayload.replyTo.text = 'This message was removed';
-        existingPayload.replyTo.mediaUrl = '';
-        existingPayload.replyTo.mediaType = 'none';
-      }
-      if (cacheKey) setCachedClientMessage(cacheKey, existingPayload);
       sendSuccess(res, 'Message sent successfully', {
-        message: existingPayload,
+        message: formatIdempotentMessagePayload(existingMsg, senderSummary, cacheKey),
         deduplicated: true,
       });
       return;
@@ -1773,9 +1834,9 @@ export const sendMediaMessage = async (
     const now = new Date();
     const lastMsgText = (trimmedText || (cleanMediaUrl ? 'Sent an attachment' : '')).trim();
 
-    // Stage 3B: Persist message and atomically update conversation in parallel (1 DB RTT)
-    await Promise.all([
-      Message.create({
+    // Stage 3B: Atomically persist media message before updating unread counts
+    const { existingPayload: dupMediaPayload } = await persistMessageWithIdempotency({
+      messageDoc: {
         _id: messageId,
         conversation: conversationId,
         sender: currentUserId,
@@ -1791,26 +1852,23 @@ export const sendMediaMessage = async (
         isDeletedForEveryone: false,
         createdAt: now,
         updatedAt: now,
-      }),
-      Conversation.updateOne(
-        { _id: conversationId },
-        {
-          $set: {
-            hiddenFor: [],
-            lastMessage: {
-              text: lastMsgText,
-              sender: currentUserId,
-              createdAt: now,
-              isRead: false,
-            },
-            updatedAt: now,
-          },
-          $inc: {
-            [`unreadCount.${targetUserIdStr}`]: 1,
-          },
-        }
-      ),
-    ]);
+      },
+      conversationId,
+      currentUserId,
+      targetUserIdStr,
+      lastMsgText,
+      now,
+      cleanClientMessageId,
+      senderSummary,
+      cacheKey,
+    });
+    if (dupMediaPayload) {
+      sendSuccess(res, 'Message sent successfully', {
+        message: dupMediaPayload,
+        deduplicated: true,
+      });
+      return;
+    }
 
     // Assemble populated message directly in memory (zero extra populate query)
     let replyToPayload: any = null;

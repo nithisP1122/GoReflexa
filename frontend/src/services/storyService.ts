@@ -33,6 +33,9 @@ export interface StoryItem {
   caption: string;
   privacy: 'public' | 'friends';
   hasViewed?: boolean;
+  isExpired?: boolean;
+  viewersCount?: number;
+  reactionsCount?: number;
   expiresAt: string;
   createdAt: string;
 }
@@ -65,6 +68,11 @@ export interface UserStreak {
 export const storyService = {
   getActiveStories: async () => {
     const res = await api.get('/stories/active');
+    return res.data;
+  },
+
+  getMyStories: async () => {
+    const res = await api.get('/stories/mine');
     return res.data;
   },
 

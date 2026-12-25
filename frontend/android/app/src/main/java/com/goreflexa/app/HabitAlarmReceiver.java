@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat;
 public class HabitAlarmReceiver extends BroadcastReceiver {
     private static final String TAG = "GoReflexaAlarmRecv";
     public static final String ACTION_TRIGGER_HABIT_ALARM = "com.goreflexa.app.ACTION_TRIGGER_HABIT_ALARM";
+    public static final String ACTION_TRIGGER_HABIT_REMINDER = "com.goreflexa.app.ACTION_TRIGGER_HABIT_REMINDER";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -37,6 +38,56 @@ public class HabitAlarmReceiver extends BroadcastReceiver {
 
         try {
             GoReflexaFirebaseMessagingService.ensureChannels(context);
+
+            if (ACTION_TRIGGER_HABIT_REMINDER.equals(intent.getAction())) {
+                String reminderId = intent.getStringExtra("reminderId");
+                if (reminderId == null || reminderId.isEmpty()) return;
+                String dedupeKey = "rem-" + reminderId;
+                if (HabitAlarmScheduler.wasRecentlyTriggered(context, dedupeKey)) {
+                    return;
+                }
+                HabitAlarmScheduler.recordTriggered(context, dedupeKey);
+
+                String title = intent.getStringExtra("title");
+                if (title == null || title.trim().isEmpty()) title = "Habit Reminder";
+                String body = intent.getStringExtra("body");
+                if (body == null || body.trim().isEmpty()) body = "It's time to prepare for your habit.";
+                String url = intent.getStringExtra("url");
+                if (url == null || url.trim().isEmpty()) url = "/habits";
+
+                int notifId = HabitAlarmScheduler.stableReminderNotifId(reminderId);
+                Intent openIntent = new Intent(context, MainActivity.class);
+                openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                openIntent.putExtra("deepLinkUrl", url);
+                PendingIntent openPi = PendingIntent.getActivity(
+                        context, notifId, openIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+                int iconRes = context.getResources().getIdentifier("ic_stat_goreflexa", "drawable", context.getPackageName());
+                if (iconRes == 0) iconRes = android.R.drawable.ic_popup_reminder;
+
+                NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                        context,
+                        GoReflexaFirebaseMessagingService.CHANNEL_REMINDERS
+                )
+                        .setSmallIcon(iconRes)
+                        .setColor(Color.parseColor("#174F4B"))
+                        .setContentTitle(title)
+                        .setContentText(body)
+                        .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                        .setDefaults(NotificationCompat.DEFAULT_SOUND | NotificationCompat.DEFAULT_VIBRATE)
+                        .setAutoCancel(true)
+                        .setContentIntent(openPi);
+
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(notifId, builder.build());
+                }
+                HabitAlarmScheduler.handlePostReminderTrigger(context, reminderId);
+                return;
+            }
 
             String alarmId = intent.getStringExtra("alarmId");
             if (alarmId == null || alarmId.isEmpty()) {
@@ -223,7 +274,7 @@ public class HabitAlarmReceiver extends BroadcastReceiver {
                 GoReflexaFirebaseMessagingService.CHANNEL_ALARMS_SILENT
         )
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setColor(Color.parseColor("#A63D46"))
+                .setColor(Color.parseColor("#174F4B"))
                 .setContentTitle(displayTitle)
                 .setContentText(note)
                 .setPriority(NotificationCompat.PRIORITY_MAX)

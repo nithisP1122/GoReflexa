@@ -40,7 +40,7 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
           particleCount: 70,
           spread: 70,
           origin: { y: 0.6 },
-          colors: ['#A63D46', '#A63D46', '#A63D46', '#EDF4FE', '#D4AF37'],
+          colors: ['#174F4B', '#174F4B', '#174F4B', '#EDF4FE', '#D4AF37'],
         });
       } catch (e) {
         // Confetti fallback
@@ -63,10 +63,10 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
         return {
           title: 'New Habit Created! 🎉',
           badge: 'Consistency Unlocked',
-          badgeColor: 'bg-[#A63D46] text-[#A63D46]',
+          badgeColor: 'bg-[#174F4B] text-[#174F4B]',
           message: `Yay! Your new habit "${habitName}" is ready! 🎉 Every small step makes you stronger. You've got this!`,
           subtext: 'Your journey to building durable daily rituals begins today.',
-          accentIcon: <Sparkles className="h-6 w-6 text-[#A63D46]" />,
+          accentIcon: <Sparkles className="h-6 w-6 text-[#174F4B]" />,
         };
       case 'proof_submitted':
         return {
@@ -75,13 +75,13 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
           badgeColor: 'bg-[#965A18] text-white',
           message: `Wow! You did it! 🥰 Your proof for "${habitName}" has been submitted! Let's wait for the admin review. I'm proud of you! 💚`,
           subtext: 'Review in progress. +10 HP Points will be awarded once verified by admin.',
-          accentIcon: <CheckCircle2 className="h-6 w-6 text-[#A63D46]" />,
+          accentIcon: <CheckCircle2 className="h-6 w-6 text-[#174F4B]" />,
         };
       case 'approval':
         return {
           title: 'Habit Approved! 🌟',
           badge: `+${points} HP Points Earned!`,
-          badgeColor: 'bg-[#A63D46] text-[#D4AF37]',
+          badgeColor: 'bg-[#174F4B] text-[#D4AF37]',
           message: `You're amazing! 🎉 Your habit "${habitName}" has been approved! You earned +${points} HP Points! 💚`,
           subtext: 'Your streak and consistency points have been credited to your profile.',
           accentIcon: <Award className="h-6 w-6 text-[#D4AF37]" />,
@@ -104,14 +104,14 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14213D]/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg rounded-3xl bg-white dark:bg-[#141416] p-6 sm:p-8 shadow-2xl border border-[#2C2D31] dark:border-[#2C2D31] text-center overflow-hidden">
+      <div className="relative w-full max-w-lg rounded-3xl bg-white dark:bg-[#FAF7F0] p-6 sm:p-8 shadow-2xl border border-[#E3DDD0] dark:border-[#E3DDD0] text-center overflow-hidden">
         {/* Top glowing ambient effect */}
-        <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-[#A63D46]/25 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -top-12 left-1/2 -translate-x-1/2 w-48 h-48 bg-[#174F4B]/25 rounded-full blur-3xl pointer-events-none" />
 
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 rounded-xl p-2 text-[#8A8D93] hover:bg-[#141416] dark:hover:bg-[#1A1A1D] hover:text-white dark:hover:text-white transition"
+          className="absolute top-4 right-4 rounded-xl p-2 text-[#48565C] hover:bg-[#FAF7F0] dark:hover:bg-[#DCE7DF]/55 hover:text-[#263746] dark:hover:text-[#263746] transition"
         >
           <X className="h-5 w-5" />
         </button>
@@ -125,13 +125,13 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
                 alt={`${companion.name} Avatar`}
                 className="max-h-full max-w-full object-contain select-none pointer-events-none"
                 style={{
-                  filter: 'drop-shadow(0 8px 16px rgba(166, 61, 70, 0.14))',
+                  filter: 'drop-shadow(0 8px 16px rgba(23, 79, 75, 0.14))',
                 }}
               />
             </div>
           </div>
 
-          <div className="absolute -bottom-1 -right-2 flex h-8 w-8 items-center justify-center rounded-full bg-white dark:bg-[#141416] shadow-md border border-[#2C2D31] dark:border-[#2C2D31]">
+          <div className="absolute -bottom-1 -right-2 flex h-8 w-8 items-center justify-center rounded-full bg-white dark:bg-[#FAF7F0] shadow-md border border-[#E3DDD0] dark:border-[#E3DDD0]">
             {content.accentIcon}
           </div>
         </div>
@@ -144,21 +144,21 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
         </div>
 
         {/* Main Title */}
-        <h3 className="text-xl sm:text-2xl font-extrabold font-serif text-white dark:text-white">
+        <h3 className="text-xl sm:text-2xl font-extrabold font-serif text-[#263746] dark:text-[#263746]">
           {content.title}
         </h3>
 
         {/* Speech Bubble Card */}
-        <div className="mt-4 rounded-2xl bg-[#141416] dark:bg-[#0B0B0C] border border-[#2C2D31] dark:border-[#2C2D31] p-4 text-left shadow-xs">
-          <div className="flex items-center space-x-1.5 mb-1.5 text-xs font-bold text-[#A63D46] dark:text-[#A63D46]">
-            <Heart className="h-3.5 w-3.5 fill-current text-[#A63D46] dark:text-[#A63D46]" />
+        <div className="mt-4 rounded-2xl bg-[#FAF7F0] dark:bg-[#F5F0E6] border border-[#E3DDD0] dark:border-[#E3DDD0] p-4 text-left shadow-xs">
+          <div className="flex items-center space-x-1.5 mb-1.5 text-xs font-bold text-[#174F4B] dark:text-[#174F4B]">
+            <Heart className="h-3.5 w-3.5 fill-current text-[#174F4B] dark:text-[#174F4B]" />
             <span>{companion.name} says:</span>
           </div>
-          <p className="text-sm font-semibold text-white dark:text-[#E7EDF5] leading-relaxed">
+          <p className="text-sm font-semibold text-[#263746] dark:text-[#E7EDF5] leading-relaxed">
             {content.message}
           </p>
           {content.subtext && (
-            <p className="text-xs text-[#8A8D93] dark:text-[#8A8D93] mt-2 pt-2 border-t border-[#2C2D31] dark:border-[#2C2D31]">
+            <p className="text-xs text-[#48565C] dark:text-[#48565C] mt-2 pt-2 border-t border-[#E3DDD0] dark:border-[#E3DDD0]">
               {content.subtext}
             </p>
           )}
@@ -167,7 +167,7 @@ export const AvatarCelebration: React.FC<AvatarCelebrationProps> = ({
         {/* Action Button */}
         <button
           onClick={onClose}
-          className="mt-6 w-full rounded-2xl bg-[#A63D46] hover:bg-[#8A3038] py-3 text-sm font-bold text-white shadow-card transition transform active:scale-98"
+          className="mt-6 w-full rounded-2xl bg-[#174F4B] hover:bg-[#1F635D] py-3 text-sm font-bold text-white shadow-card transition transform active:scale-98"
         >
           Thank You, {companion.name}! 💚
         </button>

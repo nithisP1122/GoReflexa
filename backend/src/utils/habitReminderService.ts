@@ -8,6 +8,7 @@ import { User } from '../models/User';
 import { sendPushToUser } from './pushService';
 import { realtimeEngine } from './realtimeEngine';
 import { getTimeInfo } from './timeUtils';
+import { formatLocalDateStr } from './streakCalculator';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -129,21 +130,35 @@ export function calculateReminderUtcDate(
 }
 
 /**
- * Checks if a habit is scheduled for a specific date in the user's timezone.
+ * Checks if a habit is scheduled for a specific date in the user's timezone (without UTC date drift).
  */
-function isHabitScheduledForDate(habit: IHabit, dateStr: string): boolean {
+function isHabitScheduledForDate(habit: IHabit, dateStr: string, timezone: string = 'Asia/Kolkata'): boolean {
   const dObj = new Date(`${dateStr}T12:00:00Z`);
   const dayOfMonth = parseInt(dateStr.split('-')[2], 10);
   const weekday = WEEKDAYS[dObj.getUTCDay()];
 
-  // Check habit start & end date bounds
+  if (habit.lifecycleStatus === 'expired' || habit.lifecycleStatus === 'completed') {
+    return false;
+  }
+
+  if (habit.schedule.frequency === 'one_day') {
+    const schedStr =
+      (habit.schedule.scheduledDate && /^\d{4}-\d{2}-\d{2}$/.test(habit.schedule.scheduledDate)
+        ? habit.schedule.scheduledDate
+        : '') ||
+      (habit.schedule.endDate ? formatLocalDateStr(habit.schedule.endDate, timezone) : '') ||
+      (habit.schedule.startDate ? formatLocalDateStr(habit.schedule.startDate, timezone) : '');
+    return Boolean(schedStr && dateStr === schedStr);
+  }
+
+  // Check habit start & end date bounds in user timezone
   if (habit.schedule.startDate) {
-    const startStr = habit.schedule.startDate.toISOString().split('T')[0];
-    if (dateStr < startStr) return false;
+    const startStr = formatLocalDateStr(habit.schedule.startDate, timezone);
+    if (startStr && dateStr < startStr) return false;
   }
   if (habit.schedule.endDate) {
-    const endStr = habit.schedule.endDate.toISOString().split('T')[0];
-    if (dateStr > endStr) return false;
+    const endStr = formatLocalDateStr(habit.schedule.endDate, timezone);
+    if (endStr && dateStr > endStr) return false;
   }
 
   if (habit.schedule.frequency === 'daily') {
@@ -203,7 +218,7 @@ export async function syncHabitReminders(habitId: string | mongoose.Types.Object
     const startTime = habit.schedule.startTime || '08:00';
 
     for (const dateStr of datesToEvaluate) {
-      if (!isHabitScheduledForDate(habit, dateStr)) {
+      if (!isHabitScheduledForDate(habit, dateStr, timezone)) {
         continue;
       }
 
@@ -323,8 +338,8 @@ export async function processDueHabitReminders(): Promise<number> {
         continue;
       }
 
-      // 1. If habit deleted, not found, or archived: cancel
-      if (!habit || habit.isArchived) {
+      // 1. If habit deleted, not found, archived, or expired/completed: cancel
+      if (!habit || habit.isArchived || habit.lifecycleStatus === 'expired' || habit.lifecycleStatus === 'completed') {
         await HabitReminder.updateOne({ _id: reminder._id, status: 'pending' }, { $set: { status: 'cancelled' } });
         continue;
       }
@@ -419,6 +434,7 @@ export async function processDueHabitReminders(): Promise<number> {
             notificationType: 'habit_reminder',
             channelId: 'goreflexa_reminders_v2',
             habitId: habit._id.toString(),
+            slotIndex: is1Hour ? '0' : '1',
             occurrenceDate: reminder.occurrenceDate,
             reminderType: reminder.reminderType,
             notificationId: notifDoc._id.toString(),
@@ -442,7 +458,10 @@ export async function processDueHabitReminders(): Promise<number> {
  */
 export async function generateAllUpcomingHabitReminders(): Promise<void> {
   try {
-    const activeHabits = await Habit.find({ isArchived: false }).select('_id');
+    const activeHabits = await Habit.find({
+      isArchived: false,
+      $or: [{ lifecycleStatus: 'active' }, { lifecycleStatus: { $exists: false } }],
+    }).select('_id');
     for (const h of activeHabits) {
       await syncHabitReminders(h._id);
     }

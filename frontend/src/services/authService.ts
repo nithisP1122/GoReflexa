@@ -61,8 +61,21 @@ export const authService = {
     return res.data;
   },
 
-  changePassword: async (data: { currentPassword: string; newPassword: string }) => {
+  changePassword: async (data: { currentPassword: string; newPassword: string; confirmPassword?: string }) => {
     const res = await api.put('/auth/change-password', data);
+    const freshToken = res.data?.data?.token;
+    if (typeof window !== 'undefined' && typeof freshToken === 'string' && freshToken.trim()) {
+      localStorage.setItem('token', freshToken.trim());
+    }
+    return res.data;
+  },
+
+  logoutAllSessions: async () => {
+    const res = await api.post('/auth/logout-all');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    }
     return res.data;
   },
 };

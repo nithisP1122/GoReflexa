@@ -7,6 +7,8 @@ import { Notification } from '../models/Notification';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
 import { evaluateAccountActivation } from '../config/developerBypass';
+import { invalidateUserGraphCache } from '../utils/userGraphCache';
+import { logUserActivity } from '../services/activityService';
 
 /**
  * Helper to compute squadmates count for any user
@@ -273,6 +275,17 @@ export const sendFriendRequest = async (req: AuthenticatedRequest, res: Response
       dedupeKey: `friend-req-${newRequest._id}`,
     });
 
+    logUserActivity({
+      userId: receiverId,
+      category: 'platform',
+      actionType: 'friend_request',
+      title: 'Friend request received',
+      description: `${senderLabel} sent you a friend request.`,
+      url: '/friends?tab=received',
+      dedupeKey: `act-freq-${newRequest._id}`,
+      metadata: { requestId: newRequest._id, senderId: currentUserId },
+    }).catch(() => {});
+
     sendSuccess(res, 'Friend request sent successfully', newRequest, 201);
   } catch (error: any) {
     sendError(res, error.message || 'Failed to send friend request', 500);
@@ -373,6 +386,7 @@ export const acceptFriendRequest = async (req: AuthenticatedRequest, res: Respon
 
     request.status = 'accepted';
     await request.save();
+    invalidateUserGraphCache([currentUserId, request.sender?._id]);
 
     // Notify sender that their request was accepted
     await dispatchNotification({
@@ -385,6 +399,28 @@ export const acceptFriendRequest = async (req: AuthenticatedRequest, res: Respon
       metadata: { requestId: request._id, friendId: currentUserId, friendUsername: req.user!.username },
       dedupeKey: `friend-acc-${request._id}`,
     });
+
+    await Promise.all([
+      logUserActivity({
+        userId: currentUserId,
+        category: 'social',
+        actionType: 'new_follower',
+        title: 'New connection',
+        description: `${(request.sender as any)?.name || 'A friend'} is now connected with you.`,
+        url: '/friends',
+        dedupeKey: `act-friend-${request._id}-recv`,
+        timezone: req.user?.timezone || 'Asia/Kolkata',
+      }),
+      logUserActivity({
+        userId: request.sender._id,
+        category: 'social',
+        actionType: 'new_follower',
+        title: 'Friend request accepted',
+        description: `${req.user!.name} accepted your friend request.`,
+        url: `/profile/${req.user!.username}`,
+        dedupeKey: `act-friend-${request._id}-send`,
+      }),
+    ]);
 
     sendSuccess(res, 'Friend request accepted successfully!', request);
   } catch (error: any) {
@@ -441,6 +477,7 @@ export const deleteFriendRequest = async (req: AuthenticatedRequest, res: Respon
     }
 
     await FriendRequest.findByIdAndDelete(id);
+    invalidateUserGraphCache([request.sender, request.receiver]);
 
     sendSuccess(res, 'Request cancelled / removed successfully');
   } catch (error: any) {

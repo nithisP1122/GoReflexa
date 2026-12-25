@@ -39,7 +39,7 @@ export const PasswordInput: React.FC<PasswordInputProps> = ({
         aria-label={visible ? 'Hide password' : 'Show password'}
         aria-pressed={visible}
         title={visible ? 'Hide password' : 'Show password'}
-        className="absolute right-1 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-xl text-[#8A8D93] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A63D46] transition cursor-pointer disabled:opacity-40"
+        className="absolute right-1 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-xl text-[#48565C] hover:text-[#263746] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#174F4B] transition cursor-pointer disabled:opacity-40"
       >
         {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
       </button>

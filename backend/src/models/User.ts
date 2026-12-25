@@ -133,6 +133,10 @@ export interface IUser extends Document {
   level: number;
   honorPoints: number;
   hpPoints: number;
+  currentDayStreak?: number;
+  longestDayStreak?: number;
+  lastCompletedStreakDate?: string;
+  lastStreakBreakDate?: string;
   displayId?: string;
   timezone?: string;
   isActive: boolean;
@@ -168,6 +172,7 @@ export interface IUser extends Document {
   termsAccepted: boolean;
   privacyAccepted: boolean;
   consentTimestamp?: Date | null;
+  tokenVersion?: number;
   comparePassword(candidatePassword: string): Promise<boolean>;
   createdAt: Date;
   updatedAt: Date;
@@ -370,6 +375,24 @@ const UserSchema = new Schema<IUser>(
       default: 0,
       min: 0,
     },
+    currentDayStreak: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    longestDayStreak: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lastCompletedStreakDate: {
+      type: String,
+      default: '',
+    },
+    lastStreakBreakDate: {
+      type: String,
+      default: '',
+    },
     displayId: {
       type: String,
       unique: true,
@@ -523,6 +546,10 @@ const UserSchema = new Schema<IUser>(
     consentTimestamp: {
       type: Date,
       default: null,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
   },
   {

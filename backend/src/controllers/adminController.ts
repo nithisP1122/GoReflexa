@@ -16,6 +16,7 @@ import { Story } from '../models/Story';
 import { Community } from '../models/Community';
 import { awardHabitCompletionXp } from '../services/xpService';
 import { updateHabitStreak } from '../services/streakService';
+import { logUserActivity } from '../services/activityService';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
 import { uploadBufferToStorage } from '../utils/cloudStorage';
@@ -308,6 +309,33 @@ export const reviewSubmission = async (req: AuthenticatedRequest, res: Response)
 
         // Skip any remaining pending reminders for today since habit is completed
         await markHabitRemindersSkipped(habitId, occurrenceDate);
+
+        // Log Habit completion & Honor Score earnings in personal Activity Timeline
+        const habitLabel = (submission.habit as any)?.name || 'Habit';
+        await Promise.all([
+          logUserActivity({
+            userId: submissionUserId,
+            category: 'habit',
+            actionType: 'habit_completed',
+            title: 'Habit task completed',
+            description: `Completed verified proof for "${habitLabel}".`,
+            badgeText: occurrenceDate,
+            url: '/habits',
+            dedupeKey: `act-habit-done-${habitId}-${occurrenceDate}`,
+            metadata: { habitId, submissionId: submission._id, occurrenceDate },
+          }),
+          logUserActivity({
+            userId: submissionUserId,
+            category: 'honor_score',
+            actionType: 'honor_points_earned',
+            title: 'Honor Score updated',
+            description: `You earned ${hpAwarded} Honor Points for task completion.`,
+            badgeText: `+${hpAwarded} Points`,
+            url: '/profile',
+            dedupeKey: `act-honor-${habitId}-${occurrenceDate}`,
+            metadata: { points: hpAwarded, habitId, submissionId: submission._id },
+          }),
+        ]);
       }
 
       if (completionRecord) {
@@ -917,42 +945,180 @@ export const getAnalyticsReports = async (req: AuthenticatedRequest, res: Respon
 
 /**
  * GET /api/admin/payments
- * Retrieves all payment records, transactions, subscription dates, and statuses.
+ * Retrieves payment analytics, revenue, active subscribers, plans, refund status,
+ * and searchable/filterable transaction history.
  */
 export const getPaymentHistory = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
-    const { status, search, page = 1, limit = 20 } = req.query;
+    const {
+      status,
+      refundStatus,
+      platform,
+      environment,
+      plan,
+      search,
+      page = 1,
+      limit = 25,
+    } = req.query;
     const query: any = {};
 
     if (status && status !== 'all') {
       query.status = status;
     }
-
-    if (search) {
-      const q = search.toString();
-      query.$or = [
-        { userName: { $regex: q, $options: 'i' } },
-        { userEmail: { $regex: q, $options: 'i' } },
-        { orderId: { $regex: q, $options: 'i' } },
-        { paymentId: { $regex: q, $options: 'i' } },
-      ];
+    if (refundStatus && refundStatus !== 'all') {
+      query.refundStatus = refundStatus;
+    }
+    if (platform && platform !== 'all') {
+      query.platform = platform;
+    }
+    if (environment && environment !== 'all') {
+      query.environment = environment;
+    }
+    if (plan && plan !== 'all') {
+      query.plan = plan;
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
-    const payments = await Payment.find(query)
-      .populate('user', 'name email avatar username _id')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(Number(limit));
+    if (search) {
+      const q = search.toString().trim();
+      if (q) {
+        query.$or = [
+          { userName: { $regex: q, $options: 'i' } },
+          { userEmail: { $regex: q, $options: 'i' } },
+          { orderId: { $regex: q, $options: 'i' } },
+          { paymentId: { $regex: q, $options: 'i' } },
+          { refundId: { $regex: q, $options: 'i' } },
+          { plan: { $regex: q, $options: 'i' } },
+        ];
+      }
+    }
 
-    const total = await Payment.countDocuments(query);
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(100, Math.max(1, Number(limit) || 25));
+    const skip = (pageNum - 1) * limitNum;
+    const now = new Date();
+
+    const [
+      payments,
+      total,
+      statusBuckets,
+      planBuckets,
+      refundBuckets,
+      activeSubscribers,
+      activeSubscribersCount,
+    ] = await Promise.all([
+      Payment.find(query)
+        .populate('user', 'name email avatar username subscriptionStatus subscriptionEndDate _id')
+        .select('-signature')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      Payment.countDocuments(query),
+      Payment.aggregate([
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            revenue: { $sum: '$amount' },
+          },
+        },
+      ]),
+      Payment.aggregate([
+        {
+          $group: {
+            _id: { plan: '$plan', billingPeriod: '$billingPeriod' },
+            totalCount: { $sum: 1 },
+            paidCount: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] } },
+            revenue: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$amount', 0] } },
+          },
+        },
+        { $sort: { revenue: -1, totalCount: -1 } },
+      ]),
+      Payment.aggregate([
+        { $match: { refundStatus: { $in: ['initiated', 'processed', 'failed'] } } },
+        {
+          $group: {
+            _id: '$refundStatus',
+            count: { $sum: 1 },
+            amount: { $sum: { $ifNull: ['$refundAmount', '$amount'] } },
+          },
+        },
+      ]),
+      User.find({
+        subscriptionStatus: 'active',
+        $or: [{ subscriptionEndDate: { $gt: now } }, { subscriptionEndDate: null }],
+      })
+        .select(
+          'name email username avatar subscriptionStatus subscriptionPlan subscriptionProvider subscriptionPrice subscriptionStartDate subscriptionEndDate autoRenewalConsent renewalMethod'
+        )
+        .sort({ subscriptionStartDate: -1 })
+        .limit(50)
+        .lean(),
+      User.countDocuments({
+        subscriptionStatus: 'active',
+        $or: [{ subscriptionEndDate: { $gt: now } }, { subscriptionEndDate: null }],
+      }),
+    ]);
+
+    const bucketMap = new Map<string, { count: number; revenue: number }>();
+    for (const b of statusBuckets) {
+      bucketMap.set(String(b._id), { count: b.count || 0, revenue: b.revenue || 0 });
+    }
+
+    const totalTransactions = Array.from(bucketMap.values()).reduce((sum, b) => sum + b.count, 0);
+    const successfulPaymentsCount = bucketMap.get('paid')?.count || 0;
+    const failedPaymentsCount = bucketMap.get('failed')?.count || 0;
+    const pendingPaymentsCount = (bucketMap.get('pending')?.count || 0) + (bucketMap.get('created')?.count || 0);
+    const cancelledPaymentsCount = bucketMap.get('cancelled')?.count || 0;
+    const refundedPaymentsCount = bucketMap.get('refunded')?.count || 0;
+    const totalRevenue = bucketMap.get('paid')?.revenue || 0;
+
+    const refundMap = new Map<string, { count: number; amount: number }>();
+    for (const r of refundBuckets) {
+      refundMap.set(String(r._id), { count: r.count || 0, amount: r.amount || 0 });
+    }
+    const totalRefundedAmount = refundMap.get('processed')?.amount || 0;
+
+    const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const hasKeys = Boolean(keyId && keySecret && !keyId.includes('placeholder') && !keySecret.includes('placeholder'));
+    const liveApproved = process.env.RAZORPAY_ALLOW_LIVE_PAYMENTS === 'true';
+    const gatewayMode = !hasKeys
+      ? 'unconfigured'
+      : keyId.startsWith('rzp_live_')
+      ? liveApproved
+        ? 'live'
+        : 'live_pending_approval'
+      : 'sandbox';
 
     sendSuccess(res, 'Payment history retrieved', {
       payments,
+      summary: {
+        totalTransactions,
+        successfulPaymentsCount,
+        failedPaymentsCount,
+        pendingPaymentsCount,
+        cancelledPaymentsCount,
+        refundedPaymentsCount,
+        totalRevenue,
+        totalRefundedAmount,
+        activeSubscribersCount,
+        currency: 'INR',
+        gatewayMode,
+        gatewayConfigured: hasKeys && gatewayMode !== 'live_pending_approval',
+      },
+      planBreakdown: planBuckets.map((p: any) => ({
+        plan: p._id?.plan || 'GoReflexa Pro Membership',
+        billingPeriod: p._id?.billingPeriod || 'Standard',
+        totalCount: p.totalCount || 0,
+        paidCount: p.paidCount || 0,
+        revenue: p.revenue || 0,
+      })),
+      activeSubscribers,
       pagination: {
         total,
-        page: Number(page),
-        pages: Math.ceil(total / Number(limit)),
+        page: pageNum,
+        pages: Math.max(1, Math.ceil(total / limitNum)),
       },
     });
   } catch (error: any) {

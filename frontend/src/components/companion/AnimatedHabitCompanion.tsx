@@ -107,11 +107,11 @@ export const AnimatedHabitCompanion: React.FC<AnimatedHabitCompanionProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-3xl border border-[#2C2D31] dark:border-[#2C2D31] bg-gradient-to-r from-[#F8FAFD] via-[#FFFFFF] to-[#F7FAFE] dark:from-[#111C38] dark:via-[#152244] dark:to-[#111C38] p-4 sm:p-6 shadow-sm transition-all duration-300 ${className}`}
+      className={`relative overflow-hidden rounded-3xl border border-[#E3DDD0] dark:border-[#E3DDD0] bg-gradient-to-r from-[#F8FAFD] via-[#FFFFFF] to-[#F7FAFE] dark:from-[#111C38] dark:via-[#152244] dark:to-[#111C38] p-4 sm:p-6 shadow-sm transition-all duration-300 ${className}`}
     >
       {/* Decorative ambient background accents */}
-      <div className="absolute top-0 right-0 -mr-8 -mt-8 h-32 w-32 rounded-full bg-[#A63D46]/15 dark:bg-[#A63D46]/10 blur-2xl pointer-events-none" />
-      <div className="absolute bottom-0 left-12 -mb-6 h-24 w-24 rounded-full bg-[#141416]/50 dark:bg-[#A63D46]/20 blur-xl pointer-events-none" />
+      <div className="absolute top-0 right-0 -mr-8 -mt-8 h-32 w-32 rounded-full bg-[#174F4B]/15 dark:bg-[#174F4B]/10 blur-2xl pointer-events-none" />
+      <div className="absolute bottom-0 left-12 -mb-6 h-24 w-24 rounded-full bg-[#FAF7F0]/50 dark:bg-[#174F4B]/20 blur-xl pointer-events-none" />
 
       <div className="relative flex flex-col md:flex-row items-center md:items-start gap-4 md:gap-6">
         {/* Animated 3D Chibi Character */}
@@ -127,11 +127,11 @@ export const AnimatedHabitCompanion: React.FC<AnimatedHabitCompanionProps> = ({
             }}
           />
           <div className="text-center mt-1">
-            <span className="font-serif font-extrabold text-xs text-[#A63D46] dark:text-[#A63D46] block">
+            <span className="font-serif font-extrabold text-xs text-[#174F4B] dark:text-[#174F4B] block">
               {companion.name}
             </span>
-            <span className="text-[10px] text-[#8A8D93] dark:text-[#8A8D93] font-medium flex items-center justify-center gap-1">
-              <Sparkles className="h-2.5 w-2.5 text-[#A63D46] dark:text-[#A63D46]" />
+            <span className="text-[10px] text-[#48565C] dark:text-[#48565C] font-medium flex items-center justify-center gap-1">
+              <Sparkles className="h-2.5 w-2.5 text-[#174F4B] dark:text-[#174F4B]" />
               GoReflexa Companion
             </span>
           </div>

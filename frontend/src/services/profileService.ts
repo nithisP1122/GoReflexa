@@ -1,9 +1,10 @@
 import api from './api';
-import { ProfileUser, SocialStats, PrivacySettings } from '../types';
+import { ProfileUser, SocialStats, PrivacySettings, StreakSummary } from '../types';
 
 export interface MyProfileResponse {
   user: ProfileUser;
   stats: SocialStats;
+  streakSummary?: StreakSummary;
   isOnline: boolean;
 }
 

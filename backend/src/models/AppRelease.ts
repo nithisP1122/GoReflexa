@@ -83,7 +83,7 @@ const AppReleaseSchema = new Schema<IAppRelease>(
     },
     fileSize: {
       type: String,
-      default: '3.67 MB',
+      default: '4.86 MB',
     },
     sha256: {
       type: String,
@@ -98,17 +98,18 @@ const AppReleaseSchema = new Schema<IAppRelease>(
 // Fallback default release configuration if DB is empty or during cold start
 export const DEFAULT_APP_RELEASE = {
   packageId: 'com.goreflexa.app',
-  latestVersion: '1.0.2',
-  latestVersionCode: 3,
-  apkUrl: 'https://goreflexa.com/downloads/GoReflexa-v1.0.2-release.apk',
+  latestVersion: '1.0.6',
+  latestVersionCode: 106,
+  apkUrl: 'https://app.goreflexa.com/downloads/GoReflexa-v1.0.6-release.apk',
   playStoreUrl: 'https://play.google.com/store/apps/details?id=com.goreflexa.app',
   distributionChannel: 'apk' as AppDistributionChannel,
   updateType: 'flexible' as AppUpdateType,
-  releaseNotes: 'GoReflexa v1.0.2 includes Android native push notification audio channels, exact deep link chat navigation, and automatic in-app updates.',
+  releaseNotes:
+    'GoReflexa v1.0.6 permanently fixes repeated update prompts with OS-verified install state across restarts and reboots, adds Asia/Kolkata automatic one-day habit expiry while preserving history and recurring schedules, and includes Phase 1 startup, feed, and messaging performance optimizations.',
   mandatoryUpdate: false,
   minimumSupportedVersionCode: 1,
-  fileSize: '3.67 MB',
-  sha256: '',
+  fileSize: '5.98 MB',
+  sha256: 'b0ef933aa573d9e0a69c4f8df88bf18b04ddfc6b171ec665f3e2d3e92c5c96bb',
 };
 
 export const AppRelease: Model<IAppRelease> =

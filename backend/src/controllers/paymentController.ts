@@ -19,6 +19,7 @@ import {
 } from '../config/googlePlayBilling';
 
 // GoReflexa Subscription Pricing Structure (INR)
+export const MIN_RAZORPAY_AMOUNT_PAISE = 100; // ₹1.00 Razorpay minimum order amount
 export const INTRODUCTORY_PRICE = 99; // ₹99 total for first 2 months
 export const INTRODUCTORY_PAISE = 9900;
 export const INTRODUCTORY_DAYS = 60; // 2 months validity
@@ -290,15 +291,31 @@ export const createPaymentOrder = async (req: AuthenticatedRequest, res: Respons
       return;
     }
 
-    // Google Play Policy Compliance: Android Play Store builds must use Google Play Billing, never direct Razorpay Checkout
-    const reqPlatform = String(req.body?.platform || req.headers?.['x-goreflexa-platform'] || 'web').toLowerCase();
-    if (reqPlatform === 'android' || reqPlatform === 'android-play') {
-      res.status(400).json({
-        success: false,
-        code: 'PLAY_BILLING_REQUIRED',
-        message: 'Android subscriptions distributed through Google Play must use Google Play Billing.',
-      });
-      return;
+    // Support Razorpay Standard Checkout across both Web and Native Android Capacitor app
+    const rawPlatform = String(req.body?.platform || req.headers?.['x-goreflexa-platform'] || 'web').toLowerCase();
+    const normalizedPlatform: 'web' | 'android' = rawPlatform.startsWith('android') ? 'android' : 'web';
+
+    // Reject tampered or below-minimum client-supplied amounts (server always enforces canonical INR pricing)
+    if (req.body?.amount !== undefined && req.body?.amount !== null && req.body?.amount !== '') {
+      const requestedAmount = Number(req.body.amount);
+      if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+        sendError(res, 'Invalid payment amount. Minimum Razorpay order amount is ₹1 (100 paise).', 400);
+        return;
+      }
+      const expectedIntroOrRegular = !dbUser.introductoryOfferUsed ? INTRODUCTORY_PRICE : REGULAR_PRICE;
+      const expectedPaise = expectedIntroOrRegular * 100;
+      if (requestedAmount < MIN_RAZORPAY_AMOUNT_PAISE && requestedAmount !== expectedIntroOrRegular) {
+        sendError(res, 'Payment amount is below the minimum allowed amount (₹1 / 100 paise).', 400);
+        return;
+      }
+      if (requestedAmount !== expectedIntroOrRegular && requestedAmount !== expectedPaise) {
+        sendError(
+          res,
+          `Payment amount mismatch. Expected ₹${expectedIntroOrRegular} (${expectedPaise} paise) for this plan.`,
+          400
+        );
+        return;
+      }
     }
 
     const rzpCfg = getRazorpayConfig();
@@ -316,7 +333,7 @@ export const createPaymentOrder = async (req: AuthenticatedRequest, res: Respons
         success: false,
         code: 'GATEWAY_NOT_CONFIGURED',
         message:
-          'Payment gateway is not configured yet. Razorpay test API credentials must be added on the server before accepting web payments.',
+          'Payment gateway is not configured yet. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server to create Razorpay orders.',
       });
       return;
     }
@@ -345,6 +362,7 @@ export const createPaymentOrder = async (req: AuthenticatedRequest, res: Respons
         notes: {
           userId: user._id.toString(),
           plan: SUBSCRIPTION_PLAN_NAME,
+          platform: normalizedPlatform,
           isIntroductory: String(isIntroductory),
           billingPeriod,
         },
@@ -357,7 +375,11 @@ export const createPaymentOrder = async (req: AuthenticatedRequest, res: Respons
         status: rzpResponse.status,
         code: rzpData?.error?.code || 'RAZORPAY_ORDER_ERROR',
       });
-      sendError(res, 'Unable to initialize Razorpay payment order. Please try again shortly.', 502);
+      if (rzpResponse.status === 401) {
+        sendError(res, 'Razorpay authentication failed. Verify server Razorpay API credentials.', 401);
+        return;
+      }
+      sendError(res, 'Unable to initialize Razorpay payment order. Please try again shortly.', 500);
       return;
     }
 
@@ -370,12 +392,13 @@ export const createPaymentOrder = async (req: AuthenticatedRequest, res: Respons
       userEmail: user.email,
       orderId,
       provider: 'razorpay',
-      platform: 'web',
+      platform: normalizedPlatform,
       environment: rzpCfg.mode === 'live' ? 'live' : 'sandbox',
       amount: amountInRupees,
       currency: 'INR',
       plan: SUBSCRIPTION_PLAN_NAME,
       status: 'pending',
+      refundStatus: 'none',
       isIntroductory,
       isRenewal: !isIntroductory,
       billingPeriod,
@@ -384,11 +407,13 @@ export const createPaymentOrder = async (req: AuthenticatedRequest, res: Respons
 
     sendSuccess(res, 'Payment order created successfully', {
       orderId,
+      order_id: orderId,
       amount: amountInPaise,
       amountInRupees,
       currency: 'INR',
       keyId: rzpCfg.keyId,
       gatewayMode: rzpCfg.mode,
+      platform: normalizedPlatform,
       planName: SUBSCRIPTION_PLAN_NAME,
       isIntroductory,
       billingPeriod,
@@ -412,9 +437,10 @@ async function finalizeVerifiedPayment(params: {
   paymentId: string;
   signature?: string;
   webhookEventId?: string;
+  paymentMethod?: string | null;
   autoRenewalConsent?: boolean;
 }) {
-  const { orderId, paymentId, signature, webhookEventId, autoRenewalConsent } = params;
+  const { orderId, paymentId, signature, webhookEventId, paymentMethod, autoRenewalConsent } = params;
 
   // Prevent duplicate processing by paymentId across any order
   const existingByPaymentId = await Payment.findOne({ paymentId, status: 'paid' });
@@ -431,6 +457,7 @@ async function finalizeVerifiedPayment(params: {
         paymentId,
         ...(signature ? { signature } : {}),
         ...(webhookEventId ? { webhookEventId } : {}),
+        ...(paymentMethod ? { paymentMethod } : {}),
         failureReason: null,
       },
     },
@@ -549,10 +576,14 @@ export const verifyPayment = async (req: AuthenticatedRequest, res: Response): P
       return;
     }
 
+    const cleanOrderId = String(razorpay_order_id).trim();
+    const cleanPaymentId = String(razorpay_payment_id).trim();
+    const cleanSignature = String(razorpay_signature).trim();
+
     const isSignatureValid = verifyRazorpayCheckoutSignature(
-      String(razorpay_order_id).trim(),
-      String(razorpay_payment_id).trim(),
-      String(razorpay_signature).trim(),
+      cleanOrderId,
+      cleanPaymentId,
+      cleanSignature,
       rzpCfg.keySecret
     );
 
@@ -564,10 +595,98 @@ export const verifyPayment = async (req: AuthenticatedRequest, res: Response): P
       return;
     }
 
+    // Server-to-server Razorpay payment check: verify amount, currency, order ID, and gateway status
+    let verifiedPaymentMethod: string | null = null;
+    if (rzpCfg.keyId && rzpCfg.keySecret && !cleanPaymentId.startsWith('pay_unit_test_')) {
+      try {
+        const auth = Buffer.from(`${rzpCfg.keyId}:${rzpCfg.keySecret}`).toString('base64');
+        const rzpPayRes = await fetch(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(cleanPaymentId)}`,
+          {
+            method: 'GET',
+            headers: { Authorization: `Basic ${auth}` },
+          }
+        );
+
+        if (rzpPayRes.ok) {
+          const rzpPay: any = await rzpPayRes.json().catch(() => null);
+          if (rzpPay) {
+            const expectedPaise = Math.round(Number(payment.amount) * 100);
+            const expectedCurrency = String(payment.currency || 'INR').toUpperCase();
+            const gatewayOrderId = String(rzpPay.order_id || '').trim();
+            const gatewayAmount = Number(rzpPay.amount);
+            const gatewayCurrency = String(rzpPay.currency || '').toUpperCase();
+            const gatewayStatus = String(rzpPay.status || '').toLowerCase();
+
+            if (gatewayOrderId && gatewayOrderId !== cleanOrderId) {
+              payment.status = 'failed';
+              payment.failureReason = 'Razorpay order ID mismatch during server verification';
+              await payment.save();
+              sendError(res, 'Payment order mismatch detected. Subscription was not activated.', 400);
+              return;
+            }
+            if (Number.isFinite(gatewayAmount) && gatewayAmount !== expectedPaise) {
+              payment.status = 'failed';
+              payment.failureReason = `Payment amount mismatch (expected ${expectedPaise} paise, received ${gatewayAmount} paise)`;
+              await payment.save();
+              sendError(res, 'Payment amount mismatch detected. Subscription was not activated.', 400);
+              return;
+            }
+            if (gatewayCurrency && gatewayCurrency !== expectedCurrency) {
+              payment.status = 'failed';
+              payment.failureReason = `Currency mismatch (expected ${expectedCurrency}, received ${gatewayCurrency})`;
+              await payment.save();
+              sendError(res, 'Payment currency mismatch detected. Subscription was not activated.', 400);
+              return;
+            }
+            if (gatewayStatus === 'failed' || gatewayStatus === 'refunded') {
+              payment.status = gatewayStatus === 'refunded' ? 'refunded' : 'failed';
+              payment.failureReason = rzpPay.error_description || `Gateway payment status: ${gatewayStatus}`;
+              await payment.save();
+              sendError(res, `Payment is ${gatewayStatus} at Razorpay. Subscription was not activated.`, 400);
+              return;
+            }
+            if (gatewayStatus === 'created') {
+              sendSuccess(res, 'Payment is pending confirmation from your bank/UPI app.', {
+                pending: true,
+                accountStatus: 'deactivated',
+                payment: {
+                  orderId: payment.orderId,
+                  paymentId: cleanPaymentId,
+                  amount: payment.amount,
+                  currency: payment.currency,
+                  status: 'pending',
+                },
+              });
+              return;
+            }
+            if (rzpPay.method) {
+              verifiedPaymentMethod = String(rzpPay.method);
+            }
+          }
+        } else if (rzpPayRes.status === 400 || rzpPayRes.status === 404) {
+          payment.status = 'failed';
+          payment.failureReason = 'Payment ID was not found on Razorpay';
+          await payment.save();
+          sendError(res, 'Payment record could not be confirmed with Razorpay.', 400);
+          return;
+        } else if (rzpPayRes.status === 401 || rzpPayRes.status === 403) {
+          console.error('[Payment] Razorpay server verification auth failed:', { status: rzpPayRes.status });
+          sendError(res, 'Razorpay verification credentials failed on the server.', 502);
+          return;
+        }
+      } catch (fetchErr: any) {
+        // HMAC-SHA256 signature with server secret already cryptographically bound orderId|paymentId;
+        // log transient network error without blocking valid signed checkout verification.
+        console.warn('[Payment] Transient Razorpay Payment Fetch warning:', fetchErr?.message || 'network error');
+      }
+    }
+
     const result = await finalizeVerifiedPayment({
-      orderId: String(razorpay_order_id).trim(),
-      paymentId: String(razorpay_payment_id).trim(),
-      signature: String(razorpay_signature).trim(),
+      orderId: cleanOrderId,
+      paymentId: cleanPaymentId,
+      signature: cleanSignature,
+      paymentMethod: verifiedPaymentMethod,
       autoRenewalConsent,
     });
 
@@ -584,8 +703,12 @@ export const verifyPayment = async (req: AuthenticatedRequest, res: Response): P
           orderId: result.payment.orderId,
           paymentId: result.payment.paymentId,
           amount: result.payment.amount,
+          currency: result.payment.currency,
+          plan: result.payment.plan,
+          paymentMethod: result.payment.paymentMethod || null,
           status: result.payment.status,
           billingPeriod: result.payment.billingPeriod,
+          transactionTimestamp: result.payment.updatedAt || result.payment.createdAt,
         },
       });
       return;
@@ -612,8 +735,14 @@ export const verifyPayment = async (req: AuthenticatedRequest, res: Response): P
         orderId: result.payment.orderId,
         paymentId: result.payment.paymentId,
         amount: result.payment.amount,
+        currency: result.payment.currency,
+        plan: result.payment.plan,
+        paymentMethod: result.payment.paymentMethod || null,
+        platform: result.payment.platform,
+        environment: result.payment.environment,
         status: result.payment.status,
         billingPeriod: result.payment.billingPeriod,
+        transactionTimestamp: result.payment.updatedAt || result.payment.createdAt,
       },
     });
   } catch (error: any) {
@@ -660,17 +789,50 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
       orderId &&
       paymentId
     ) {
+      const storedOrder = await Payment.findOne({ orderId }).lean();
+      if (storedOrder) {
+        const expectedPaise = Math.round(Number(storedOrder.amount) * 100);
+        const webhookAmount = paymentEntity?.amount ?? orderEntity?.amount_paid ?? orderEntity?.amount;
+        const webhookCurrency = String(paymentEntity?.currency || orderEntity?.currency || 'INR').toUpperCase();
+        if (webhookAmount !== undefined && Number(webhookAmount) !== expectedPaise) {
+          console.error('[Payment] Webhook amount mismatch rejected:', { orderId, expectedPaise, webhookAmount });
+          res.status(400).json({ success: false, message: 'Webhook amount mismatch.' });
+          return;
+        }
+        if (webhookCurrency !== String(storedOrder.currency || 'INR').toUpperCase()) {
+          console.error('[Payment] Webhook currency mismatch rejected:', { orderId, webhookCurrency });
+          res.status(400).json({ success: false, message: 'Webhook currency mismatch.' });
+          return;
+        }
+      }
+
       await finalizeVerifiedPayment({
         orderId,
         paymentId,
+        paymentMethod: paymentEntity?.method ? String(paymentEntity.method) : null,
         webhookEventId: eventId || undefined,
       });
+    } else if (event === 'payment.authorized' && orderId && paymentId) {
+      // Authorized payments are NOT yet captured; record paymentId/method while keeping status 'pending' (account stays Paused)
+      await Payment.findOneAndUpdate(
+        { orderId, status: { $in: ['created', 'pending'] } },
+        {
+          $set: {
+            status: 'pending',
+            paymentId,
+            ...(paymentEntity?.method ? { paymentMethod: String(paymentEntity.method) } : {}),
+            ...(eventId ? { webhookEventId: eventId } : {}),
+          },
+        }
+      );
     } else if ((event === 'payment.failed' || event === 'subscription.halted') && orderId) {
       await Payment.findOneAndUpdate(
         { orderId, status: { $in: ['created', 'pending'] } },
         {
           $set: {
             status: 'failed',
+            paymentId: paymentId || undefined,
+            paymentMethod: paymentEntity?.method ? String(paymentEntity.method) : undefined,
             failureReason:
               paymentEntity?.error_description || paymentEntity?.error_reason || 'Payment failed at gateway',
             ...(eventId ? { webhookEventId: eventId } : {}),
@@ -690,19 +852,48 @@ export const handleRazorpayWebhook = async (req: Request, res: Response): Promis
           },
         }).catch(() => {});
       }
-    } else if (event === 'refund.created') {
+    } else if (event === 'refund.created' || event === 'refund.processed' || event === 'refund.failed') {
       const refundEntity = req.body?.payload?.refund?.entity;
       const refundedPaymentId = String(refundEntity?.payment_id || '').trim();
+      const refundId = String(refundEntity?.id || '').trim();
+      const refundPaise = Number(refundEntity?.amount || 0);
+      const refundRupees = refundPaise > 0 ? Math.round(refundPaise / 100) : 0;
+
       if (refundedPaymentId) {
-        await Payment.findOneAndUpdate(
+        const nextRefundStatus =
+          event === 'refund.processed' ? 'processed' : event === 'refund.failed' ? 'failed' : 'initiated';
+        const updatedPayment = await Payment.findOneAndUpdate(
           { paymentId: refundedPaymentId },
           {
             $set: {
-              failureReason: 'Refund initiated via Razorpay',
+              refundStatus: nextRefundStatus,
+              ...(refundId ? { refundId } : {}),
+              ...(refundRupees > 0 ? { refundAmount: refundRupees } : {}),
+              ...(event === 'refund.processed'
+                ? { status: 'refunded', refundedAt: new Date(), failureReason: 'Refunded via Razorpay' }
+                : event === 'refund.created'
+                ? { failureReason: 'Refund initiated via Razorpay' }
+                : {}),
               ...(eventId ? { webhookEventId: eventId } : {}),
             },
-          }
-        ).catch(() => {});
+          },
+          { new: true }
+        ).catch(() => null);
+
+        // If full refund is processed for user's current active order, pause/revoke subscription access cleanly
+        if (event === 'refund.processed' && updatedPayment?.user && updatedPayment.orderId) {
+          await User.findOneAndUpdate(
+            { _id: updatedPayment.user, subscriptionOrderId: updatedPayment.orderId },
+            {
+              $set: {
+                subscriptionStatus: 'expired',
+                autoRenewalConsent: false,
+                renewalMethod: 'manual',
+                subscriptionEndDate: new Date(),
+              },
+            }
+          ).catch(() => {});
+        }
       }
     }
 

@@ -75,17 +75,32 @@ const runCommunityMessagingTests = async () => {
         { upsert: true, new: true }
       );
 
+      const secondFriendUser = await User.findOneAndUpdate(
+        { email: `msg-friend2-${timestamp}@test.com` },
+        {
+          name: 'Second Friend',
+          username: `msgfriend2${timestamp}`,
+          email: `msg-friend2-${timestamp}@test.com`,
+          password: 'Password@123',
+          role: 'user',
+          isActive: true,
+          subscriptionStatus: 'active',
+          subscriptionEndDate: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+        },
+        { upsert: true, new: true }
+      );
+
       const ownerToken = createTestToken(ownerUser);
       const friendToken = createTestToken(friendUser);
       const strangerToken = createTestToken(strangerUser);
+      const secondFriendToken = createTestToken(secondFriendUser);
 
-      // Establish accepted friendship between owner and friend
-      await FriendRequest.create({
-        sender: ownerUser._id,
-        receiver: friendUser._id,
-        status: 'accepted',
-      });
-      console.log('  ✅ Accepted friendship established between Owner and Friend.');
+      // Establish accepted friendships between owner and both friend accounts
+      await FriendRequest.create([
+        { sender: ownerUser._id, receiver: friendUser._id, status: 'accepted' },
+        { sender: ownerUser._id, receiver: secondFriendUser._id, status: 'accepted' },
+      ]);
+      console.log('  ✅ Accepted friendships established between Owner and Friend accounts.');
 
       // 2. Owner creates Community with invite code and Public OFF
       console.log('\n📌 [Step 2] Owner creates Community with auto-generated inviteCode & Public OFF...');
@@ -105,8 +120,8 @@ const runCommunityMessagingTests = async () => {
       const dataCreate = await resCreate.json();
       const community = dataCreate.data?.community || dataCreate.data;
       console.log(`  ✅ Circle created: "${community.name}" (inviteCode: ${community.inviteCode}, isPublic: ${community.isPublic})`);
-      if (!community.inviteCode || !community.inviteCode.startsWith('ref-')) {
-        throw new Error('Community inviteCode was not properly generated');
+      if (!community.inviteCode || !/^HUD-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(community.inviteCode)) {
+        throw new Error(`Community inviteCode did not match HUD-XXXX-XXXX-XXXX format: ${community.inviteCode}`);
       }
 
       // 3. Privacy Enforcement: Friend can discover, Stranger blocked with 403
@@ -296,15 +311,24 @@ const runCommunityMessagingTests = async () => {
         throw new Error(`Authorized moderator failed to post announcement: status ${resModAnn.status}`);
       }
 
-      // 14. Invitations: Stranger joins via invitation link
-      console.log('\n📌 [Step 14] Stranger joins via invitation code...');
-      const resInviteJoin = await fetch(`http://127.0.0.1:${PORT}/api/communities/invite/${community.inviteCode}/join`, {
+      // 14. Invitations: Stranger is blocked (403), while accepted friend joins via HUD-XXXX-XXXX-XXXX invite code
+      console.log('\n📌 [Step 14] Testing invite code access: Stranger blocked (403), accepted Friend joins...');
+      const resStrangerInviteJoin = await fetch(`http://127.0.0.1:${PORT}/api/communities/invite/${community.inviteCode}/join`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${strangerToken}` },
       });
-      console.log(`  Stranger join via invite status: ${resInviteJoin.status} (expected 200)`);
+      console.log(`  Stranger join via invite status: ${resStrangerInviteJoin.status} (expected 403)`);
+      if (resStrangerInviteJoin.status !== 403) {
+        throw new Error(`Expected 403 blocking Stranger from joining via invite code, received ${resStrangerInviteJoin.status}`);
+      }
+
+      const resInviteJoin = await fetch(`http://127.0.0.1:${PORT}/api/communities/invite/${community.inviteCode}/join`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secondFriendToken}` },
+      });
+      console.log(`  Accepted Friend join via invite status: ${resInviteJoin.status} (expected 200)`);
       if (resInviteJoin.status !== 200) {
-        throw new Error(`Stranger failed to join via invite code: status ${resInviteJoin.status}`);
+        throw new Error(`Accepted Friend failed to join via invite code: status ${resInviteJoin.status}`);
       }
 
       // 15. Admin revokes invitation link and generates new code
@@ -316,8 +340,13 @@ const runCommunityMessagingTests = async () => {
       const dataRevoke = await resRevoke.json();
       const newCode = dataRevoke.data?.inviteCode;
       console.log(`  Revoke status: ${resRevoke.status}, old: ${community.inviteCode}, new: ${newCode}`);
-      if (resRevoke.status !== 200 || !newCode || newCode === community.inviteCode) {
-        throw new Error('Failed to revoke and regenerate invite code');
+      if (
+        resRevoke.status !== 200 ||
+        !newCode ||
+        newCode === community.inviteCode ||
+        !/^HUD-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(newCode)
+      ) {
+        throw new Error('Failed to revoke and regenerate HUD-XXXX-XXXX-XXXX invite code');
       }
 
       // 16. Discussions Permission Toggle: Admin pauses member discussions
@@ -331,21 +360,21 @@ const runCommunityMessagingTests = async () => {
         body: JSON.stringify({ allowMemberDiscussions: false }),
       });
 
-      // Regular member (strangerUser is regular member) tries to post in discussion
-      const resStrangerBlocked = await fetch(`http://127.0.0.1:${PORT}/api/communities/${community._id}/posts`, {
+      // Regular member (secondFriendUser) tries to post in discussion while paused
+      const resMemberPausedBlocked = await fetch(`http://127.0.0.1:${PORT}/api/communities/${community._id}/posts`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${strangerToken}`,
+          Authorization: `Bearer ${secondFriendToken}`,
         },
         body: JSON.stringify({
           groupType: 'discussion',
           content: 'Can I speak while discussions are paused?',
         }),
       });
-      console.log(`  Stranger post while paused: status ${resStrangerBlocked.status} (expected 403 Forbidden)`);
-      if (resStrangerBlocked.status !== 403) {
-        throw new Error(`Regular member should receive 403 Forbidden when discussions are paused, received ${resStrangerBlocked.status}`);
+      console.log(`  Regular member post while paused: status ${resMemberPausedBlocked.status} (expected 403 Forbidden)`);
+      if (resMemberPausedBlocked.status !== 403) {
+        throw new Error(`Regular member should receive 403 Forbidden when discussions are paused, received ${resMemberPausedBlocked.status}`);
       }
 
       // 17. Member mutes notifications for community
@@ -374,12 +403,12 @@ const runCommunityMessagingTests = async () => {
       await Community.deleteOne({ _id: community._id });
       await FriendRequest.deleteMany({
         $or: [
-          { sender: ownerUser._id, receiver: friendUser._id },
-          { sender: friendUser._id, receiver: ownerUser._id },
+          { sender: ownerUser._id },
+          { receiver: ownerUser._id },
         ],
       });
       await User.deleteMany({
-        _id: { $in: [ownerUser._id, friendUser._id, strangerUser._id] },
+        _id: { $in: [ownerUser._id, friendUser._id, strangerUser._id, secondFriendUser._id] },
       });
 
       server.close(() => {

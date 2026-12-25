@@ -32,9 +32,9 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
   if (cat.includes('fit') || cat.includes('workout') || cat.includes('gym')) {
     return (
-      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#141416] border border-[#2C2D31] shadow-xs`}>
+      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs`}>
         <svg viewBox="0 0 64 64" fill="none" className={svgSize}>
-          <circle cx="32" cy="32" r="28" fill="#141416" />
+          <circle cx="32" cy="32" r="28" fill="#FAF7F0" />
           <path
             d="M26 18c0-3.3 2.7-6 6-6s6 2.7 6 6v3h-12v-3z"
             stroke="#FFB547"
@@ -51,20 +51,20 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
   if (cat.includes('read') || cat.includes('book')) {
     return (
-      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#141416] border border-[#2C2D31] shadow-xs`}>
+      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs`}>
         <svg viewBox="0 0 64 64" fill="none" className={svgSize}>
-          <circle cx="32" cy="32" r="28" fill="#141416" />
+          <circle cx="32" cy="32" r="28" fill="#FAF7F0" />
           <path
             d="M32 20c-4-4-9-4-15-4v24c6 0 11 1 15 5 4-4 9-5 15-5V16c-6 0-11 0-15 4z"
-            fill="#A63D46"
+            fill="#174F4B"
           />
           <path
             d="M32 20v24M17 16v24M47 16v24"
-            stroke="#A63D46"
+            stroke="#174F4B"
             strokeWidth="2.5"
             strokeLinecap="round"
           />
-          <path d="M38 16v10l-3-2-3 2V16" fill="#A63D46" />
+          <path d="M38 16v10l-3-2-3 2V16" fill="#174F4B" />
         </svg>
       </div>
     );
@@ -72,12 +72,12 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
   if (cat.includes('learn') || cat.includes('study') || cat.includes('skill')) {
     return (
-      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#141416] border border-[#2C2D31] shadow-xs`}>
+      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs`}>
         <svg viewBox="0 0 64 64" fill="none" className={svgSize}>
-          <circle cx="32" cy="32" r="28" fill="#141416" />
-          <path d="M32 16L14 25l18 9 18-9-18-9z" fill="#A63D46" />
-          <path d="M20 28v11c0 5 5.4 9 12 9s12-4 12-9V28" stroke="#A63D46" strokeWidth="2.5" />
-          <path d="M46 26v12" stroke="#A63D46" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="32" cy="32" r="28" fill="#FAF7F0" />
+          <path d="M32 16L14 25l18 9 18-9-18-9z" fill="#174F4B" />
+          <path d="M20 28v11c0 5 5.4 9 12 9s12-4 12-9V28" stroke="#174F4B" strokeWidth="2.5" />
+          <path d="M46 26v12" stroke="#174F4B" strokeWidth="2.5" strokeLinecap="round" />
           <circle cx="46" cy="39" r="2" fill="#FFB547" />
         </svg>
       </div>
@@ -86,12 +86,12 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
   if (cat.includes('health') || cat.includes('diet') || cat.includes('water')) {
     return (
-      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#141416] border border-[#2C2D31] shadow-xs`}>
+      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs`}>
         <svg viewBox="0 0 64 64" fill="none" className={svgSize}>
-          <circle cx="32" cy="32" r="28" fill="#141416" />
+          <circle cx="32" cy="32" r="28" fill="#FAF7F0" />
           <path
             d="M32 46s-14-8.5-14-18c0-5 4-9 9-9 3.5 0 5 2 5 2s1.5-2 5-2c5 0 9 4 9 9 0 9.5-14 18-14 18z"
-            fill="#A63D46"
+            fill="#174F4B"
           />
           <path
             d="M32 24v8M28 28h8"
@@ -106,17 +106,17 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
   if (cat.includes('meditat') || cat.includes('mind') || cat.includes('calm')) {
     return (
-      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#141416] border border-[#2C2D31] shadow-xs`}>
+      <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs`}>
         <svg viewBox="0 0 64 64" fill="none" className={svgSize}>
-          <circle cx="32" cy="32" r="28" fill="#141416" />
-          <circle cx="32" cy="22" r="7" fill="#A63D46" />
+          <circle cx="32" cy="32" r="28" fill="#FAF7F0" />
+          <circle cx="32" cy="22" r="7" fill="#174F4B" />
           <path
             d="M20 44c0-7 5.5-12 12-12s12 5 12 12"
-            stroke="#A63D46"
+            stroke="#174F4B"
             strokeWidth="3.5"
             strokeLinecap="round"
           />
-          <circle cx="32" cy="28" r="1.5" fill="#A63D46" />
+          <circle cx="32" cy="28" r="1.5" fill="#174F4B" />
         </svg>
       </div>
     );
@@ -124,11 +124,11 @@ const CategoryIllustration: React.FC<{ category: string; compact?: boolean }> = 
 
   // Default: Productivity / Focus
   return (
-    <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#141416] border border-[#2C2D31] shadow-xs`}>
+    <div className={`relative flex ${boxSize} shrink-0 items-center justify-center rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs`}>
       <svg viewBox="0 0 64 64" fill="none" className={svgSize}>
-        <circle cx="32" cy="32" r="28" fill="#141416" />
-        <rect x="22" y="24" width="20" height="24" rx="4" fill="#A63D46" />
-        <path d="M26 18h12v6H26z" fill="#A63D46" />
+        <circle cx="32" cy="32" r="28" fill="#FAF7F0" />
+        <rect x="22" y="24" width="20" height="24" rx="4" fill="#174F4B" />
+        <path d="M26 18h12v6H26z" fill="#174F4B" />
         <path d="M28 32h8M28 38h5" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
       </svg>
     </div>
@@ -240,15 +240,19 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
   const isFocusDay = isMonthly ? isMonthlyFocusDay : isWeekly ? isWeeklyFocusDay : true;
 
   const status = habit.occurrenceStatus || (habit.isCompletedToday ? 'approved' : 'upcoming');
-  const isApproved = status === 'approved' || habit.isCompletedToday;
+  const isApproved = habit.lifecycleStatus === 'completed' || status === 'approved' || habit.isCompletedToday;
   const isPending = status === 'pending';
   const isRejected = status === 'rejected';
   const isOpen = status === 'open';
   const isUpcoming = status === 'upcoming';
-  const isExpired = status === 'expired';
+  const isExpired = habit.lifecycleStatus === 'expired' || status === 'expired';
   const isLocked = status === 'locked' || (isMonthly && !isMonthlyFocusDay) || (isWeekly && !isWeeklyFocusDay);
 
   const getFrequencyLabel = () => {
+    if (habit.schedule.frequency === 'one_day') {
+      const dateLbl = habit.schedule.scheduledDate || habit.focusDateLabel || '';
+      return dateLbl ? `One-Day (${dateLbl})` : 'One-Day';
+    }
     if (habit.schedule.frequency === 'daily') return 'Daily';
     if (habit.schedule.frequency === 'weekly') {
       const days = habit.schedule.daysOfWeek?.length
@@ -267,38 +271,38 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
   return (
     <div
-      className={`group relative flex flex-col rounded-2xl sm:rounded-3xl border bg-[#141416] shadow-card transition-all duration-200 overflow-hidden ${
+      className={`group relative flex flex-col rounded-2xl sm:rounded-3xl border bg-[#FAF7F0] shadow-card transition-all duration-200 overflow-hidden ${
         isApproved
-          ? 'border-[#2C2D31] hover:border-[#32D296]/40'
+          ? 'border-[#E3DDD0] hover:border-[#174F4B]/40'
           : isPending
           ? 'border-[#FFB547]/30'
           : isRejected
-          ? 'border-[#A63D46]/30'
+          ? 'border-[#174F4B]/30'
           : isFocusDay && isOpen
-          ? 'border-[#A63D46] ring-1 ring-[#A63D46]/30'
+          ? 'border-[#174F4B] ring-1 ring-[#174F4B]/30'
           : isLocked
-          ? 'border-[#2C2D31] bg-[#141416]/70'
-          : 'border-[#2C2D31] hover:border-[#A63D46]/40'
+          ? 'border-[#E3DDD0] bg-[#FAF7F0]/70'
+          : 'border-[#E3DDD0] hover:border-[#174F4B]/40'
       }`}
     >
       {/* 1. Sleek Compact Collapsed Header (Always Visible) */}
       <div
         onClick={() => setIsExpanded(!isExpanded)}
-        className="p-3 sm:p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none hover:bg-[#1A1A1D] transition-colors"
+        className="p-3 sm:p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none hover:bg-[#DCE7DF]/55 transition-colors"
       >
         {/* Left: Icon, Name, Category */}
         <div className="flex items-center space-x-3 min-w-0 flex-1">
           <CategoryIllustration category={habit.category} compact={true} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center space-x-1.5 flex-wrap">
-              <span className="inline-block rounded-md bg-[#141416] border border-[#2C2D31] px-2 py-0.5 text-[10px] font-bold text-[#A63D46] uppercase tracking-wide">
+              <span className="inline-block rounded-md bg-[#FAF7F0] border border-[#E3DDD0] px-2 py-0.5 text-[10px] font-bold text-[#174F4B] uppercase tracking-wide">
                 {habit.category}
               </span>
-              <span className="text-[10px] text-[#8A8D93] font-medium hidden xs:inline">
+              <span className="text-[10px] text-[#48565C] font-medium hidden xs:inline">
                 • {getFrequencyLabel()}
               </span>
             </div>
-            <h3 className="font-bold text-sm sm:text-base text-white truncate mt-0.5">
+            <h3 className="font-bold text-sm sm:text-base text-[#263746] truncate mt-0.5">
               {habit.name}
             </h3>
           </div>
@@ -314,8 +318,8 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
           {/* Compact Status Indicator Badge */}
           {isApproved ? (
-            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#32D296]/15 border border-[#32D296]/30 px-2.5 py-1 text-[11px] font-bold text-[#32D296]">
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#32D296]" />
+            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#174F4B]/15 border border-[#174F4B]/30 px-2.5 py-1 text-[11px] font-bold text-[#174F4B]">
+              <CheckCircle2 className="h-3.5 w-3.5 text-[#174F4B]" />
               <span className="hidden sm:inline">Done</span>
             </span>
           ) : isPending ? (
@@ -324,22 +328,27 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
               <span className="hidden sm:inline">Pending</span>
             </span>
           ) : isRejected ? (
-            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#A63D46]/15 border border-[#A63D46]/30 px-2.5 py-1 text-[11px] font-bold text-[#A63D46]">
+            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#174F4B]/15 border border-[#174F4B]/30 px-2.5 py-1 text-[11px] font-bold text-[#174F4B]">
               <AlertCircle className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Needs Attention</span>
             </span>
           ) : isFocusDay && isOpen ? (
-            <span className="inline-flex items-center space-x-1 rounded-xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] px-2.5 py-1 text-[11px] font-bold text-white shadow-glow">
+            <span className="inline-flex items-center space-x-1 rounded-xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] px-2.5 py-1 text-[11px] font-bold text-white shadow-glow">
               <UploadCloud className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Submit Proof</span>
             </span>
+          ) : isExpired ? (
+            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0] px-2.5 py-1 text-[11px] font-semibold text-[#48565C]">
+              <Clock className="h-3 w-3" />
+              <span className="hidden sm:inline">Expired</span>
+            </span>
           ) : isLocked ? (
-            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#141416] border border-[#2C2D31] px-2 py-1 text-[10px] font-semibold text-[#8A8D93]">
+            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0] px-2 py-1 text-[10px] font-semibold text-[#48565C]">
               <Lock className="h-3 w-3" />
               <span className="hidden sm:inline">Locked</span>
             </span>
           ) : (
-            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#141416] border border-[#2C2D31] px-2.5 py-1 text-[11px] font-semibold text-[#8A8D93]">
+            <span className="inline-flex items-center space-x-1 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0] px-2.5 py-1 text-[11px] font-semibold text-[#48565C]">
               <Clock className="h-3 w-3" />
               <span className="hidden sm:inline">Scheduled</span>
             </span>
@@ -353,7 +362,7 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
               setIsExpanded(!isExpanded);
             }}
             aria-label={isExpanded ? 'Collapse habit' : 'Expand habit'}
-            className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl bg-[#141416] border border-[#2C2D31] text-[#8A8D93] hover:text-white hover:bg-[#1A1A1D] transition-colors cursor-pointer"
+            className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl bg-[#FAF7F0] border border-[#E3DDD0] text-[#48565C] hover:text-[#263746] hover:bg-[#DCE7DF]/55 transition-colors cursor-pointer"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-200 ${
@@ -366,38 +375,38 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
       {/* 2. Expanded Section (Smoothly Revealed on Expand) */}
       {isExpanded && (
-        <div className="border-t border-[#2C2D31] p-4 sm:p-5 space-y-4 bg-[#141416]/60 animate-in fade-in duration-200">
+        <div className="border-t border-[#E3DDD0] p-4 sm:p-5 space-y-4 bg-[#FAF7F0]/60 animate-in fade-in duration-200">
           {/* Full Habit Description */}
           {habit.description && (
-            <p className="text-xs text-[#8A8D93] leading-relaxed">
+            <p className="text-xs text-[#48565C] leading-relaxed">
               {habit.description}
             </p>
           )}
 
           {/* Key Habit Metadata Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div className="p-2.5 rounded-xl bg-[#141416] border border-[#2C2D31]">
-              <span className="text-[10px] font-bold uppercase text-[#8A8D93] block">Frequency</span>
-              <span className="font-bold text-white truncate block mt-0.5">{getFrequencyLabel()}</span>
+            <div className="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0]">
+              <span className="text-[10px] font-bold uppercase text-[#48565C] block">Frequency</span>
+              <span className="font-bold text-[#263746] truncate block mt-0.5">{getFrequencyLabel()}</span>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-[#141416] border border-[#2C2D31]">
-              <span className="text-[10px] font-bold uppercase text-[#8A8D93] block">Schedule Time</span>
-              <span className="font-bold text-white truncate block mt-0.5">
+            <div className="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0]">
+              <span className="text-[10px] font-bold uppercase text-[#48565C] block">Schedule Time</span>
+              <span className="font-bold text-[#263746] truncate block mt-0.5">
                 {habit.schedule.startTime} – {habit.schedule.endTime}
               </span>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-[#141416] border border-[#2C2D31]">
-              <span className="text-[10px] font-bold uppercase text-[#8A8D93] block">Completions</span>
-              <span className="font-bold text-[#A63D46] block mt-0.5">
+            <div className="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0]">
+              <span className="text-[10px] font-bold uppercase text-[#48565C] block">Completions</span>
+              <span className="font-bold text-[#174F4B] block mt-0.5">
                 {habit.totalCompletions || 0} Total
               </span>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-[#141416] border border-[#2C2D31]">
-              <span className="text-[10px] font-bold uppercase text-[#8A8D93] block">Dates</span>
-              <span className="font-bold text-white truncate block mt-0.5">
+            <div className="p-2.5 rounded-xl bg-[#FAF7F0] border border-[#E3DDD0]">
+              <span className="text-[10px] font-bold uppercase text-[#48565C] block">Dates</span>
+              <span className="font-bold text-[#263746] truncate block mt-0.5">
                 {habit.schedule?.startDate ? new Date(habit.schedule.startDate).toLocaleDateString([], { month: 'short', day: 'numeric' }) : 'Ongoing'}
                 {habit.schedule?.endDate ? ` – ${new Date(habit.schedule.endDate).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''}
               </span>
@@ -406,12 +415,12 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
           {/* Weekly Focus Days Section (if Weekly) */}
           {isWeekly && weeklyDetails && (
-            <div className="rounded-2xl bg-[#141416] border border-[#2C2D31] p-3.5 shadow-card">
+            <div className="rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] p-3.5 shadow-card">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#A63D46] bg-[#141416] px-2 py-0.5 rounded-md border border-[#2C2D31]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#174F4B] bg-[#FAF7F0] px-2 py-0.5 rounded-md border border-[#E3DDD0]">
                   Weekly Focus Days
                 </span>
-                <span className="text-[11px] font-bold text-white">
+                <span className="text-[11px] font-bold text-[#263746]">
                   {isWeeklyFocusDay ? "Active Today" : `Unlocks on ${weeklyDetails.nextDayName}`}
                 </span>
               </div>
@@ -440,16 +449,16 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
                       className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
                         isSelected
                           ? isCurrentToday
-                            ? 'bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow font-extrabold'
-                            : 'bg-[#1A1A1D] text-white font-bold border border-[#2C2D31]'
+                            ? 'bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow font-extrabold'
+                            : 'bg-[#DCE7DF]/55 text-[#263746] font-bold border border-[#E3DDD0]'
                           : isCurrentToday
-                          ? 'bg-[#141416] text-white font-semibold border border-[#A63D46]/40'
-                          : 'bg-[#141416] text-[#8A8D93] font-medium border border-[#2C2D31]'
+                          ? 'bg-[#FAF7F0] text-[#263746] font-semibold border border-[#174F4B]/40'
+                          : 'bg-[#FAF7F0] text-[#48565C] font-medium border border-[#E3DDD0]'
                       }`}
                     >
                       <span className="text-[9px] uppercase tracking-wider">{day.label}</span>
                       <div className="mt-0.5 flex h-1.5 w-1.5 items-center justify-center">
-                        {isSelected && <span className="h-1 w-1 rounded-full bg-[#A63D46]" />}
+                        {isSelected && <span className="h-1 w-1 rounded-full bg-[#174F4B]" />}
                       </div>
                     </div>
                   );
@@ -460,22 +469,22 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
           {/* Monthly Focus Day Section (if Monthly) */}
           {isMonthly && monthlyDetails && (
-            <div className="rounded-2xl bg-[#141416] border border-[#2C2D31] p-3.5 shadow-card">
+            <div className="rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] p-3.5 shadow-card">
               <div className="flex items-center space-x-3.5">
-                <div className="flex flex-col items-center justify-center rounded-xl bg-[#141416] border border-[#2C2D31] shadow-xs h-13 w-12 shrink-0 overflow-hidden">
-                  <div className="w-full bg-[#1A1A1D] border-b border-[#2C2D31] text-[9px] font-bold text-[#A63D46] text-center py-0.5 uppercase tracking-wider">
+                <div className="flex flex-col items-center justify-center rounded-xl bg-[#FAF7F0] border border-[#E3DDD0] shadow-xs h-13 w-12 shrink-0 overflow-hidden">
+                  <div className="w-full bg-[#DCE7DF]/55 border-b border-[#E3DDD0] text-[9px] font-bold text-[#174F4B] text-center py-0.5 uppercase tracking-wider">
                     {monthlyDetails.monthName}
                   </div>
-                  <div className="text-base font-black text-white leading-tight">
+                  <div className="text-base font-black text-[#263746] leading-tight">
                     {monthlyDetails.dayNum}
                   </div>
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#A63D46] bg-[#141416] px-2 py-0.5 rounded-md border border-[#2C2D31]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#174F4B] bg-[#FAF7F0] px-2 py-0.5 rounded-md border border-[#E3DDD0]">
                     Monthly Focus Day
                   </span>
-                  <p className="mt-1 text-xs font-bold text-white">
+                  <p className="mt-1 text-xs font-bold text-[#263746]">
                     {isMonthlyFocusDay
                       ? "Today's Focus • Unlocked!"
                       : `Upcoming – Unlocks on ${monthlyDetails.formattedDate}`}
@@ -491,9 +500,9 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
             {isMonthly && !isMonthlyFocusDay && (
               <button
                 disabled
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#141416] border border-[#2C2D31] py-2.5 px-4 text-xs font-semibold text-[#8A8D93] cursor-not-allowed"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] py-2.5 px-4 text-xs font-semibold text-[#48565C] cursor-not-allowed"
               >
-                <Lock className="h-3.5 w-3.5 text-[#8A8D93]" />
+                <Lock className="h-3.5 w-3.5 text-[#48565C]" />
                 <span>Locked • Unlocks on {monthlyDetails?.formattedDate || 'Monthly Date'}</span>
               </button>
             )}
@@ -502,26 +511,26 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
             {isWeekly && !isWeeklyFocusDay && (
               <button
                 disabled
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#141416] border border-[#2C2D31] py-2.5 px-4 text-xs font-semibold text-[#8A8D93] cursor-not-allowed"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] py-2.5 px-4 text-xs font-semibold text-[#48565C] cursor-not-allowed"
               >
-                <Lock className="h-3.5 w-3.5 text-[#8A8D93]" />
+                <Lock className="h-3.5 w-3.5 text-[#48565C]" />
                 <span>Locked • Unlocks on {weeklyDetails?.nextDayName || 'Next Focus Day'}</span>
               </button>
             )}
 
             {/* 3. Approved State */}
             {isFocusDay && isApproved && (
-              <div className="rounded-2xl bg-[#141416] border border-[#32D296]/40 p-3 text-xs text-[#32D296] shadow-card">
+              <div className="rounded-2xl bg-[#FAF7F0] border border-[#174F4B]/40 p-3 text-xs text-[#174F4B] shadow-card">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center space-x-1.5 font-bold">
-                    <CheckCircle2 className="h-4 w-4 text-[#32D296]" />
+                    <CheckCircle2 className="h-4 w-4 text-[#174F4B]" />
                     <span>{(isMonthly || isWeekly) ? "Today's Focus • Approved" : 'Completed & Approved'}</span>
                   </div>
-                  <span className="font-extrabold text-[10px] uppercase bg-[#32D296]/20 border border-[#32D296]/40 text-[#32D296] px-2 py-0.5 rounded-full shrink-0">
+                  <span className="font-extrabold text-[10px] uppercase bg-[#174F4B]/20 border border-[#174F4B]/40 text-[#174F4B] px-2 py-0.5 rounded-full shrink-0">
                     +10 Honor Points
                   </span>
                 </div>
-                <p className="mt-1.5 text-[11px] text-[#8A8D93] font-medium leading-relaxed bg-[#141416] rounded-xl p-2 border border-[#2C2D31]">
+                <p className="mt-1.5 text-[11px] text-[#48565C] font-medium leading-relaxed bg-[#FAF7F0] rounded-xl p-2 border border-[#E3DDD0]">
                   &ldquo;You&apos;re amazing! 🎉 Your habit has been approved! You earned +10 Honor Points! 💚&rdquo;
                 </p>
               </div>
@@ -529,7 +538,7 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
             {/* 4. Pending Admin Review */}
             {isFocusDay && !isApproved && isPending && (
-              <div className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#141416] border border-[#FFB547]/40 py-2.5 px-4 text-xs font-bold text-[#FFB547] shadow-card">
+              <div className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#FAF7F0] border border-[#FFB547]/40 py-2.5 px-4 text-xs font-bold text-[#FFB547] shadow-card">
                 <Clock className="h-4 w-4 text-[#FFB547] animate-spin" />
                 <span>{(isMonthly || isWeekly) ? "Today's Focus • Pending Admin Review" : 'Submitted • Pending Admin Review'}</span>
               </div>
@@ -539,11 +548,11 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
             {isFocusDay && !isApproved && !isPending && isOpen && (
               <button
                 onClick={() => onSubmitProof(habit)}
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-[#A63D46] to-[#B64B54] hover:opacity-90 py-2.5 px-4 text-xs font-bold text-white shadow-glow transition transform active:scale-98 cursor-pointer"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-[#174F4B] to-[#1F635D] hover:opacity-90 py-2.5 px-4 text-xs font-bold text-white shadow-glow transition transform active:scale-98 cursor-pointer"
               >
-                <UploadCloud className="h-4 w-4 text-white" />
+                <UploadCloud className="h-4 w-4 text-[#263746]" />
                 <span>{(isMonthly || isWeekly) ? "Submit Proof & Complete Focus" : "Submit Proof & Complete"}</span>
-                <ArrowUpRight className="h-4 w-4 text-white" />
+                <ArrowUpRight className="h-4 w-4 text-[#263746]" />
               </button>
             )}
 
@@ -551,9 +560,9 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
             {isFocusDay && !isApproved && !isPending && !isOpen && isUpcoming && (
               <button
                 disabled
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#141416] border border-[#2C2D31] py-2.5 px-4 text-xs font-semibold text-[#8A8D93] cursor-not-allowed"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] py-2.5 px-4 text-xs font-semibold text-[#48565C] cursor-not-allowed"
               >
-                <Lock className="h-3.5 w-3.5 text-[#8A8D93]" />
+                <Lock className="h-3.5 w-3.5 text-[#48565C]" />
                 <span>{(isMonthly || isWeekly) ? "Today's Focus • Scheduled for evening" : "Scheduled • Proof submission opens 6:00 PM"}</span>
               </button>
             )}
@@ -561,16 +570,16 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
             {/* 7. Rejected by Admin */}
             {isFocusDay && !isApproved && !isPending && isRejected && (
               <div className="space-y-2 w-full">
-                <div className="rounded-2xl bg-[#141416] border border-[#A63D46]/40 p-3 text-xs text-[#A63D46]">
+                <div className="rounded-2xl bg-[#FAF7F0] border border-[#174F4B]/40 p-3 text-xs text-[#174F4B]">
                   <div className="flex items-center space-x-1.5 font-bold">
-                    <AlertCircle className="h-4 w-4 text-[#A63D46]" />
+                    <AlertCircle className="h-4 w-4 text-[#174F4B]" />
                     <span>Proof Needs Attention</span>
                   </div>
-                  <p className="mt-1 text-[11px] text-[#8A8D93] font-medium leading-relaxed bg-[#141416] rounded-xl p-2 border border-[#2C2D31]">
+                  <p className="mt-1 text-[11px] text-[#48565C] font-medium leading-relaxed bg-[#FAF7F0] rounded-xl p-2 border border-[#E3DDD0]">
                     &ldquo;It&apos;s okay! Don&apos;t feel bad. 💚 Take a little step and try again. I believe in you!&rdquo;
                   </p>
                   {habit.todaySubmission?.rejectionReason && (
-                    <div className="mt-1.5 text-[11px] text-[#A63D46] italic">
+                    <div className="mt-1.5 text-[11px] text-[#174F4B] italic">
                       <strong>Admin Note:</strong> &ldquo;{habit.todaySubmission.rejectionReason}&rdquo;
                     </div>
                   )}
@@ -579,13 +588,13 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
                 {habit.canSubmitProof ? (
                   <button
                     onClick={() => onSubmitProof(habit)}
-                    className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#A63D46] hover:bg-[#e04354] py-2.5 px-4 text-xs font-bold text-white shadow-xs transition cursor-pointer"
+                    className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#174F4B] hover:bg-[#e04354] py-2.5 px-4 text-xs font-bold text-white shadow-xs transition cursor-pointer"
                   >
                     <span>Submit Revised Proof</span>
                     <ArrowUpRight className="h-4 w-4" />
                   </button>
                 ) : (
-                  <div className="rounded-2xl bg-[#141416] border border-[#2C2D31] py-2 px-3 text-center text-[11px] font-medium text-[#8A8D93]">
+                  <div className="rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] py-2 px-3 text-center text-[11px] font-medium text-[#48565C]">
                     Upload window closed. Re-opens next focus date at 6:00 PM.
                   </div>
                 )}
@@ -594,25 +603,25 @@ export const HabitCard: React.FC<HabitCardProps> = React.memo(({
 
             {/* 8. Expired at Midnight */}
             {isFocusDay && !isApproved && !isPending && isExpired && (
-              <div className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#141416] border border-[#2C2D31] py-2.5 px-4 text-xs font-semibold text-[#8A8D93]">
-                <Clock className="h-4 w-4 text-[#8A8D93]" />
+              <div className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#FAF7F0] border border-[#E3DDD0] py-2.5 px-4 text-xs font-semibold text-[#48565C]">
+                <Clock className="h-4 w-4 text-[#48565C]" />
                 <span>{(isMonthly || isWeekly) ? "Focus Window Expired at Midnight" : "Occurrence Expired at Midnight"}</span>
               </div>
             )}
           </div>
 
           {/* Habit Actions: Edit & Archive / Delete */}
-          <div className="flex items-center justify-end space-x-2 pt-3 border-t border-[#2C2D31]">
+          <div className="flex items-center justify-end space-x-2 pt-3 border-t border-[#E3DDD0]">
             <button
               onClick={() => onEdit(habit)}
-              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl border border-[#2C2D31] bg-[#141416] text-xs font-semibold text-white hover:bg-[#1A1A1D] transition cursor-pointer"
+              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-xs font-semibold text-[#263746] hover:bg-[#DCE7DF]/55 transition cursor-pointer"
             >
-              <Edit3 className="h-3.5 w-3.5 text-[#A63D46]" />
+              <Edit3 className="h-3.5 w-3.5 text-[#174F4B]" />
               <span>Edit Habit</span>
             </button>
             <button
               onClick={() => onDelete(habit._id)}
-              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl border border-red-900/40 bg-red-950/20 text-xs font-semibold text-[#A63D46] hover:bg-red-950/40 transition cursor-pointer"
+              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl border border-red-900/40 bg-red-950/20 text-xs font-semibold text-[#174F4B] hover:bg-red-950/40 transition cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Archive</span>

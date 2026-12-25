@@ -222,7 +222,10 @@ function playSynthBurst(ctx: AudioContext, toneId: SoundToneId, volume: number, 
 
   switch (toneId) {
     case 'cherry_bloom':
-      [587.33, 739.99, 880, 1174.66].forEach((f, i) => note(f, i * 0.18, 0.24, 'triangle'));
+      [587.33, 739.99, 880, 1174.66].forEach((f, i) => {
+        note(f, i * 0.22, 0.34, 'triangle');
+        note(f, 1.35 + i * 0.22, 0.34, 'triangle');
+      });
       break;
     case 'morning_horizon':
       note(523.25, 0, 0.32, 'triangle');
@@ -256,15 +259,20 @@ function playSynthBurst(ctx: AudioContext, toneId: SoundToneId, volume: number, 
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * 0.2, 0.28, 'triangle', 1.15));
       break;
     case 'classic_bell':
-      for (let i = 0; i < 4; i++) {
-        note(1046.5, i * 0.16, 0.1, 'square', 0.75);
+      for (const offset of [0, 1.2]) {
+        for (let i = 0; i < 6; i++) {
+          note(987.77, offset + i * 0.14, 0.12, 'triangle', 0.85);
+          note(1318.51, offset + i * 0.14, 0.12, 'sine', 0.7);
+        }
       }
       break;
     case 'reflexa_pulse':
     default:
-      note(523.25, 0, 0.3, 'sine');
-      note(659.25, 0, 0.3, 'triangle', 0.65);
-      note(783.99, 0.35, 0.42, 'sine');
+      for (const offset of [0, 1.28]) {
+        note(440, offset, 1.0, 'sine', 0.85);
+        note(480, offset, 1.0, 'sine', 0.85);
+        note(880, offset, 1.0, 'triangle', 0.45);
+      }
       break;
   }
 }

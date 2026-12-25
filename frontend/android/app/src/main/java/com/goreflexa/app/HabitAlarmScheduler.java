@@ -32,6 +32,7 @@ public final class HabitAlarmScheduler {
     private static final String TAG = "GoReflexaAlarmSched";
     private static final String PREFS_NAME = "goreflexa_habit_alarms_v1";
     private static final String KEY_ALARMS_JSON = "alarms_json";
+    private static final String KEY_REMINDERS_JSON = "reminders_json";
     private static final String KEY_PENDING_ACTIONS = "pending_actions_json";
     private static final String KEY_RECENT_PREFIX = "recent_trigger_";
     private static final String KEY_LAST_META_PREFIX = "last_triggered_meta_";
@@ -42,6 +43,11 @@ public final class HabitAlarmScheduler {
     public static int stableNotifId(String alarmId) {
         if (alarmId == null || alarmId.isEmpty()) return 777001;
         return 700000 + (Math.abs(alarmId.hashCode()) % 200000);
+    }
+
+    public static int stableReminderNotifId(String reminderId) {
+        if (reminderId == null || reminderId.isEmpty()) return 610001;
+        return 600000 + (Math.abs(reminderId.hashCode()) % 90000);
     }
 
     public static boolean canScheduleExactAlarms(Context context) {
@@ -425,12 +431,260 @@ public final class HabitAlarmScheduler {
     }
 
     /**
-     * Re-registers all persisted enabled alarms with AlarmManager (used after reboot or app update).
+     * Re-registers all persisted enabled alarms and exact habit reminders with AlarmManager
+     * (used after reboot, app update, or SCHEDULE_EXACT_ALARM grant).
      */
     public static synchronized void rescheduleAll(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String raw = prefs.getString(KEY_ALARMS_JSON, "[]");
-        syncAlarms(context, raw);
+        String rawAlarms = prefs.getString(KEY_ALARMS_JSON, "[]");
+        syncAlarms(context, rawAlarms);
+        String rawReminders = prefs.getString(KEY_REMINDERS_JSON, "[]");
+        syncReminders(context, rawReminders);
+    }
+
+    /**
+     * Synchronizes habit reminder slots (1h before & 10m before) natively via AlarmManager
+     * setExactAndAllowWhileIdle() so 5:00 PM habits reliably remind at 4:00 PM and 4:50 PM
+     * even when locked, backgrounded, offline, or closed.
+     */
+    public static synchronized String syncReminders(Context context, String remindersJsonArray) {
+        boolean exactAllowed = canScheduleExactAlarms(context);
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        JSONArray previous = readJsonArrayKey(prefs, KEY_REMINDERS_JSON);
+        JSONArray incoming;
+        try {
+            incoming = new JSONArray(remindersJsonArray != null ? remindersJsonArray : "[]");
+        } catch (Exception e) {
+            return buildSyncResult(false, 0, exactAllowed, "Invalid reminder payload");
+        }
+
+        Set<String> activeIds = new HashSet<>();
+        JSONArray normalizedList = new JSONArray();
+        long now = System.currentTimeMillis();
+        int scheduledCount = 0;
+
+        for (int i = 0; i < incoming.length(); i++) {
+            JSONObject obj = incoming.optJSONObject(i);
+            if (obj == null) continue;
+            String id = obj.optString("id", "").trim();
+            if (id.isEmpty()) continue;
+
+            int hour = obj.optInt("hour", -1);
+            int minute = obj.optInt("minute", -1);
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) continue;
+
+            String timezoneId = obj.optString("timezone", "").trim();
+            if (timezoneId.isEmpty()) timezoneId = TimeZone.getDefault().getID();
+
+            String frequency = obj.optString("frequency", "daily").trim().toLowerCase();
+            JSONArray daysOfWeek = obj.optJSONArray("daysOfWeek");
+            JSONArray monthlyDates = obj.optJSONArray("monthlyDates");
+            long triggerAtMs = computeNextReminderMs(hour, minute, timezoneId, frequency, daysOfWeek, monthlyDates, now + 1000L);
+            if (triggerAtMs <= now) continue;
+
+            try {
+                JSONObject clean = new JSONObject();
+                clean.put("id", id);
+                clean.put("habitId", obj.optString("habitId", ""));
+                clean.put("title", obj.optString("title", "Habit Reminder"));
+                clean.put("body", obj.optString("body", "Time to prepare for your habit."));
+                clean.put("hour", hour);
+                clean.put("minute", minute);
+                clean.put("timezone", timezoneId);
+                clean.put("frequency", frequency);
+                clean.put("daysOfWeek", daysOfWeek != null ? daysOfWeek : new JSONArray());
+                clean.put("monthlyDates", monthlyDates != null ? monthlyDates : new JSONArray());
+                clean.put("scheduledAtMs", triggerAtMs);
+                clean.put("url", obj.optString("url", "/habits"));
+
+                normalizedList.put(clean);
+                activeIds.add(id);
+                if (scheduleReminderInternal(context, clean)) {
+                    scheduledCount++;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Failed normalizing reminder " + id + ": " + e.getMessage());
+            }
+        }
+
+        for (int i = 0; i < previous.length(); i++) {
+            JSONObject old = previous.optJSONObject(i);
+            if (old == null) continue;
+            String oldId = old.optString("id", "").trim();
+            if (!oldId.isEmpty() && !activeIds.contains(oldId)) {
+                cancelReminderInternal(context, oldId);
+            }
+        }
+
+        prefs.edit().putString(KEY_REMINDERS_JSON, normalizedList.toString()).apply();
+        return buildSyncResult(true, scheduledCount, exactAllowed, null);
+    }
+
+    public static synchronized void cancelAllReminders(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        JSONArray previous = readJsonArrayKey(prefs, KEY_REMINDERS_JSON);
+        for (int i = 0; i < previous.length(); i++) {
+            JSONObject old = previous.optJSONObject(i);
+            if (old != null) {
+                String oldId = old.optString("id", "").trim();
+                if (!oldId.isEmpty()) cancelReminderInternal(context, oldId);
+            }
+        }
+        prefs.edit().putString(KEY_REMINDERS_JSON, "[]").apply();
+    }
+
+    public static synchronized void handlePostReminderTrigger(Context context, String reminderId) {
+        if (reminderId == null || reminderId.isEmpty()) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        JSONArray stored = readJsonArrayKey(prefs, KEY_REMINDERS_JSON);
+        JSONArray next = new JSONArray();
+        long minFutureMs = System.currentTimeMillis() + 60_000L;
+
+        for (int i = 0; i < stored.length(); i++) {
+            JSONObject item = stored.optJSONObject(i);
+            if (item == null) continue;
+            if (!reminderId.equals(item.optString("id"))) {
+                next.put(item);
+                continue;
+            }
+            int hour = item.optInt("hour", -1);
+            int minute = item.optInt("minute", -1);
+            String tzId = item.optString("timezone", TimeZone.getDefault().getID());
+            String freq = item.optString("frequency", "daily");
+            long nextMs = computeNextReminderMs(
+                    hour,
+                    minute,
+                    tzId,
+                    freq,
+                    item.optJSONArray("daysOfWeek"),
+                    item.optJSONArray("monthlyDates"),
+                    minFutureMs
+            );
+            try {
+                item.put("scheduledAtMs", nextMs);
+                next.put(item);
+                scheduleReminderInternal(context, item);
+            } catch (Exception ignored) {}
+        }
+        prefs.edit().putString(KEY_REMINDERS_JSON, next.toString()).apply();
+    }
+
+    private static boolean scheduleReminderInternal(Context context, JSONObject rem) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return false;
+        String id = rem.optString("id");
+        long triggerAtMs = Math.max(System.currentTimeMillis() + 500L, rem.optLong("scheduledAtMs"));
+        Intent intent = new Intent(context, HabitAlarmReceiver.class);
+        intent.setAction(HabitAlarmReceiver.ACTION_TRIGGER_HABIT_REMINDER);
+        intent.putExtra("reminderId", id);
+        intent.putExtra("habitId", rem.optString("habitId", ""));
+        intent.putExtra("title", rem.optString("title", "Habit Reminder"));
+        intent.putExtra("body", rem.optString("body", "Time to prepare for your habit."));
+        intent.putExtra("url", rem.optString("url", "/habits"));
+        PendingIntent op = PendingIntent.getBroadcast(
+                context,
+                stableReminderNotifId(id),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        am.cancel(op);
+        try {
+            if (canScheduleExactAlarms(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, op);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, op);
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAtMs, op);
+            }
+            return true;
+        } catch (SecurityException se) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, op);
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void cancelReminderInternal(Context context, String reminderId) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent intent = new Intent(context, HabitAlarmReceiver.class);
+        intent.setAction(HabitAlarmReceiver.ACTION_TRIGGER_HABIT_REMINDER);
+        PendingIntent pi = PendingIntent.getBroadcast(
+                context,
+                stableReminderNotifId(reminderId),
+                intent,
+                PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
+        );
+        if (pi != null) {
+            am.cancel(pi);
+            pi.cancel();
+        }
+    }
+
+    private static long computeNextReminderMs(
+            int hour,
+            int minute,
+            String timezoneId,
+            String frequency,
+            JSONArray daysOfWeek,
+            JSONArray monthlyDates,
+            long minFutureMs
+    ) {
+        TimeZone tz = (timezoneId != null && !timezoneId.trim().isEmpty())
+                ? TimeZone.getTimeZone(timezoneId.trim())
+                : TimeZone.getDefault();
+        if ("weekly".equals(frequency) && daysOfWeek != null && daysOfWeek.length() > 0) {
+            Calendar base = Calendar.getInstance(tz);
+            base.setTimeInMillis(minFutureMs);
+            base.set(Calendar.HOUR_OF_DAY, hour);
+            base.set(Calendar.MINUTE, minute);
+            return computeNextRepeatMs(base.getTimeInMillis(), hour + ":" + (minute < 10 ? "0" + minute : minute), tz.getID(), daysOfWeek, minFutureMs);
+        }
+        if ("monthly".equals(frequency) && monthlyDates != null && monthlyDates.length() > 0) {
+            Set<Integer> allowedDates = new HashSet<>();
+            for (int i = 0; i < monthlyDates.length(); i++) {
+                int d = monthlyDates.optInt(i, -1);
+                if (d >= 1 && d <= 31) allowedDates.add(d);
+            }
+            if (!allowedDates.isEmpty()) {
+                Calendar check = Calendar.getInstance(tz);
+                check.setTimeInMillis(minFutureMs);
+                for (int offset = 0; offset <= 62; offset++) {
+                    Calendar c = (Calendar) check.clone();
+                    c.add(Calendar.DAY_OF_YEAR, offset);
+                    c.set(Calendar.HOUR_OF_DAY, hour);
+                    c.set(Calendar.MINUTE, minute);
+                    c.set(Calendar.SECOND, 0);
+                    c.set(Calendar.MILLISECOND, 0);
+                    if (allowedDates.contains(c.get(Calendar.DAY_OF_MONTH)) && c.getTimeInMillis() > minFutureMs) {
+                        return c.getTimeInMillis();
+                    }
+                }
+            }
+        }
+        Calendar cal = Calendar.getInstance(tz);
+        cal.setTimeInMillis(minFutureMs);
+        cal.set(Calendar.HOUR_OF_DAY, hour);
+        cal.set(Calendar.MINUTE, minute);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        if (cal.getTimeInMillis() <= minFutureMs) {
+            cal.add(Calendar.DAY_OF_YEAR, 1);
+            cal.set(Calendar.HOUR_OF_DAY, hour);
+            cal.set(Calendar.MINUTE, minute);
+        }
+        return cal.getTimeInMillis();
+    }
+
+    private static JSONArray readJsonArrayKey(SharedPreferences prefs, String key) {
+        try {
+            return new JSONArray(prefs.getString(key, "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
     }
 
     public static synchronized void enqueuePendingAction(Context context, String alarmId, String action) {

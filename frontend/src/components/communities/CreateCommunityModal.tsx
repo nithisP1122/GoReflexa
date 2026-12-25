@@ -84,18 +84,18 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-3 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#141416] border border-[#2C2D31] rounded-3xl p-4 sm:p-6 shadow-2xl transition-colors my-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-[#2C2D31]">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#FAF7F0] border border-[#E3DDD0] rounded-3xl p-4 sm:p-6 shadow-2xl transition-colors my-auto">
+        <div className="flex items-center justify-between pb-3 border-b border-[#E3DDD0]">
           <div className="flex items-center space-x-2">
-            <div className="h-8 w-8 rounded-full bg-[#141416] dark:bg-[#141416] text-[#A63D46] flex items-center justify-center font-bold">
+            <div className="h-8 w-8 rounded-full bg-[#FAF7F0] dark:bg-[#FAF7F0] text-[#174F4B] flex items-center justify-center font-bold">
               <Users className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-white">Create Huddle</h3>
-              <p className="text-[11px] text-[#8A8D93]">Start a collective accountability Huddle</p>
+              <h3 className="text-base font-extrabold text-[#263746]">Create Huddle</h3>
+              <p className="text-[11px] text-[#48565C]">Start a collective accountability Huddle</p>
             </div>
           </div>
-          <button onClick={handleClose} className="p-1 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-[#141416]">
+          <button onClick={handleClose} className="p-1 rounded-full text-gray-500 hover:bg-gray-100 dark:hover:bg-[#FAF7F0]">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -111,23 +111,23 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
           <div className="flex items-center space-x-3">
             <div
               onClick={() => fileInputRef.current?.click()}
-              className="h-16 w-16 rounded-2xl border-2 border-dashed border-[#2C2D31] flex items-center justify-center overflow-hidden cursor-pointer hover:border-[#A63D46] transition bg-[#141416]"
+              className="h-16 w-16 rounded-2xl border-2 border-dashed border-[#E3DDD0] flex items-center justify-center overflow-hidden cursor-pointer hover:border-[#174F4B] transition bg-[#FAF7F0]"
             >
               {avatarPreview ? (
                 <img src={avatarPreview} alt="Huddle Icon" className="h-full w-full object-cover" />
               ) : (
-                <UploadCloud className="h-6 w-6 text-[#8A8D93]" />
+                <UploadCloud className="h-6 w-6 text-[#48565C]" />
               )}
             </div>
             <div className="text-xs">
-              <span className="font-bold text-white">Huddle Icon</span>
-              <p className="text-[10px] text-[#8A8D93]">Tap to upload group badge</p>
+              <span className="font-bold text-[#263746]">Huddle Icon</span>
+              <p className="text-[10px] text-[#48565C]">Tap to upload group badge</p>
               <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-white mb-1">
+            <label className="block text-xs font-bold text-[#263746] mb-1">
               Huddle Name
             </label>
             <input
@@ -135,19 +135,19 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
               placeholder="e.g. 5 AM Club Runners, Coding 100 Days"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#2C2D31] bg-[#141416] text-white"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746]"
               required
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-white mb-1">
+            <label className="block text-xs font-bold text-[#263746] mb-1">
               Category
             </label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#2C2D31] bg-[#141416] text-white"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746]"
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>{c}</option>
@@ -156,20 +156,20 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
           </div>
 
           {/* Friends-only informational note (no Public/Private selector) */}
-          <div className="p-3 rounded-2xl bg-[#0B0B0C] border border-[#2C2D31] flex items-start gap-2.5">
-            <Users className="h-4 w-4 text-[#A63D46] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-2xl bg-[#F5F0E6] border border-[#E3DDD0] flex items-start gap-2.5">
+            <Users className="h-4 w-4 text-[#174F4B] shrink-0 mt-0.5" />
             <div>
-              <span className="text-xs font-bold text-white block">
+              <span className="text-xs font-bold text-[#263746] block">
                 Friends-Only Huddle
               </span>
-              <p className="text-[11px] text-[#8A8D93] mt-0.5">
+              <p className="text-[11px] text-[#48565C] mt-0.5">
                 Automatically visible only to your accepted friends. An invitation code is also generated for inviting friends directly.
               </p>
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-white mb-1">
+            <label className="block text-xs font-bold text-[#263746] mb-1">
               Description &amp; Purpose
             </label>
             <textarea
@@ -177,18 +177,18 @@ export const CreateCommunityModal: React.FC<CreateCommunityModalProps> = ({
               placeholder="Describe the habit goals, mission, and collective expectations..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#2C2D31] bg-[#141416] text-white"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E3DDD0] bg-[#FAF7F0] text-[#263746]"
             />
           </div>
 
-          <div className="flex justify-end space-x-2 pt-2 border-t border-[#2C2D31]">
-            <button type="button" onClick={handleClose} className="px-4 py-2 text-xs text-[#8A8D93]">
+          <div className="flex justify-end space-x-2 pt-2 border-t border-[#E3DDD0]">
+            <button type="button" onClick={handleClose} className="px-4 py-2 text-xs text-[#48565C]">
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting || !name.trim()}
-              className="px-5 py-2.5 bg-gradient-to-r from-[#A63D46] to-[#B64B54] text-white shadow-glow text-xs font-bold rounded-xl shadow-xs hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
+              className="px-5 py-2.5 bg-gradient-to-r from-[#174F4B] to-[#1F635D] text-white shadow-glow text-xs font-bold rounded-xl shadow-xs hover:opacity-95 disabled:opacity-50 transition cursor-pointer"
             >
               {isSubmitting ? 'Creating...' : 'Create Huddle'}
             </button>

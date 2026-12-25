@@ -12,6 +12,9 @@ import { realtimeEngine } from '../utils/realtimeEngine';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { evaluateAccountActivation } from '../config/developerBypass';
 import { uploadBufferToStorage } from '../utils/cloudStorage';
+import { invalidateUserGraphCache } from '../utils/userGraphCache';
+import { recalculateUserDayStreak } from '../services/streakService';
+import { logUserActivity } from '../services/activityService';
 
 // Helper to compute social stats (Instagram-style statistics: Posts, Followers, Following)
 const getSocialStats = async (userId: mongoose.Types.ObjectId) => {
@@ -66,7 +69,10 @@ export const getMyProfile = async (req: AuthenticatedRequest, res: Response): Pr
       return;
     }
 
-    const stats = await getSocialStats(userId);
+    const [stats, streakSummary] = await Promise.all([
+      getSocialStats(userId),
+      recalculateUserDayStreak(userId, { emitNotifications: false }),
+    ]);
     const activation = evaluateAccountActivation(user);
     if (activation.isExpired && user.subscriptionStatus !== 'expired') {
       user.subscriptionStatus = 'expired';
@@ -81,6 +87,8 @@ export const getMyProfile = async (req: AuthenticatedRequest, res: Response): Pr
         username: user.username,
         email: user.email,
         role: user.role,
+        isEmailVerified: Boolean(user.isEmailVerified),
+        timezone: user.timezone || 'Asia/Kolkata',
         avatar: user.avatar,
         coverImage: user.coverImage,
         headline: user.headline,
@@ -100,6 +108,8 @@ export const getMyProfile = async (req: AuthenticatedRequest, res: Response): Pr
         level: user.level,
         honorPoints: user.honorPoints,
         hpPoints: user.hpPoints ?? user.honorPoints ?? 0,
+        currentDayStreak: streakSummary.currentStreak,
+        longestDayStreak: streakSummary.longestStreak,
         accountStatus: activation.accountStatus,
         isActivated: activation.isActivated,
         subscriptionStatus: activation.effectiveSubscriptionStatus,
@@ -108,6 +118,7 @@ export const getMyProfile = async (req: AuthenticatedRequest, res: Response): Pr
         createdAt: user.createdAt,
       },
       stats,
+      streakSummary,
       isOnline: true,
     });
   } catch (error: any) {
@@ -392,6 +403,9 @@ export const updateProfile = async (req: AuthenticatedRequest, res: Response): P
       return;
     }
 
+    const prevUsername = user.username;
+    const prevBio = user.bio || '';
+
     // If username is changing, ensure uniqueness
     if (username && username.toLowerCase() !== user.username.toLowerCase()) {
       const cleanUsername = username.toLowerCase().trim();
@@ -524,6 +538,35 @@ export const updateProfile = async (req: AuthenticatedRequest, res: Response): P
     }
 
     await user.save();
+
+    const accountAction =
+      username && username.toLowerCase().trim() !== prevUsername.toLowerCase()
+        ? {
+            actionType: 'username_updated',
+            title: 'Username updated',
+            description: `Changed username to @${user.username}.`,
+          }
+        : bio !== undefined && bio.trim() !== prevBio
+        ? {
+            actionType: 'bio_updated',
+            title: 'Profile updated',
+            description: 'You updated your bio.',
+          }
+        : {
+            actionType: 'profile_updated',
+            title: 'Profile updated',
+            description: 'You updated your profile details.',
+          };
+
+    logUserActivity({
+      userId,
+      category: 'account',
+      actionType: accountAction.actionType,
+      title: accountAction.title,
+      description: accountAction.description,
+      url: '/profile',
+      timezone: user.timezone || 'Asia/Kolkata',
+    }).catch(() => {});
 
     sendSuccess(res, 'Profile updated successfully', {
       user: {
@@ -875,6 +918,16 @@ export const uploadAvatar = async (req: AuthenticatedRequest, res: Response): Pr
       { new: true }
     );
 
+    logUserActivity({
+      userId: req.user!._id,
+      category: 'account',
+      actionType: 'avatar_updated',
+      title: 'Profile picture changed',
+      description: 'You updated your profile photo.',
+      url: '/profile',
+      timezone: req.user?.timezone || 'Asia/Kolkata',
+    }).catch(() => {});
+
     sendSuccess(res, 'Profile picture updated successfully', {
       avatar: avatarUrl,
     });
@@ -903,6 +956,16 @@ export const uploadCoverImage = async (req: AuthenticatedRequest, res: Response)
       { $set: { coverImage: coverUrl } },
       { new: true }
     );
+
+    logUserActivity({
+      userId: req.user!._id,
+      category: 'account',
+      actionType: 'cover_updated',
+      title: 'Cover photo updated',
+      description: 'You updated your profile cover banner.',
+      url: '/profile',
+      timezone: req.user?.timezone || 'Asia/Kolkata',
+    }).catch(() => {});
 
     sendSuccess(res, 'Cover banner updated successfully', {
       coverImage: coverUrl,
@@ -949,6 +1012,8 @@ export const blockUser = async (req: AuthenticatedRequest, res: Response): Promi
       ],
     });
 
+    invalidateUserGraphCache([currentUserId, targetUserId]);
+
     sendSuccess(res, 'User blocked successfully');
   } catch (error: any) {
     sendError(res, error.message || 'Error blocking user', 500);
@@ -969,6 +1034,8 @@ export const unblockUser = async (req: AuthenticatedRequest, res: Response): Pro
     await User.findByIdAndUpdate(currentUserId, {
       $pull: { 'privacySettings.blockedUsers': new mongoose.Types.ObjectId(targetUserId) },
     });
+
+    invalidateUserGraphCache([currentUserId, targetUserId]);
 
     sendSuccess(res, 'User unblocked successfully');
   } catch (error: any) {

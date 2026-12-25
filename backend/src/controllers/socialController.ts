@@ -14,6 +14,32 @@ import { Notification } from '../models/Notification';
 import { uploadBufferToStorage } from '../utils/cloudStorage';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
+import { getUserSocialGraph } from '../utils/userGraphCache';
+import { logUserActivity } from '../services/activityService';
+
+const encodeFeedCursor = (createdAt: Date | string, id: mongoose.Types.ObjectId | string): string => {
+  return Buffer.from(
+    JSON.stringify({ t: new Date(createdAt).toISOString(), id: id.toString() }),
+    'utf8'
+  ).toString('base64url');
+};
+
+const decodeFeedCursor = (
+  raw?: string
+): { createdAt: Date; id: mongoose.Types.ObjectId } | null => {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+    if (!parsed?.t || !parsed?.id || !mongoose.Types.ObjectId.isValid(parsed.id)) {
+      return null;
+    }
+    const createdAt = new Date(parsed.t);
+    if (Number.isNaN(createdAt.getTime())) return null;
+    return { createdAt, id: new mongoose.Types.ObjectId(parsed.id) };
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Returns array of user IDs who are accepted friends with `userId`.
@@ -21,18 +47,8 @@ import { dispatchNotification } from '../utils/notificationDispatcher';
 export const getAcceptedFriendIds = async (
   userId: string | mongoose.Types.ObjectId
 ): Promise<mongoose.Types.ObjectId[]> => {
-  const friendships = await FriendRequest.find({
-    status: 'accepted',
-    $or: [{ sender: userId }, { receiver: userId }],
-  })
-    .select('sender receiver')
-    .lean();
-
-  const friendIds = friendships.map((f: any) =>
-    f.sender.toString() === userId.toString() ? f.receiver : f.sender
-  );
-
-  return friendIds as mongoose.Types.ObjectId[];
+  const { friendIds } = await getUserSocialGraph(userId);
+  return friendIds;
 };
 
 /**
@@ -59,32 +75,106 @@ export const areFriends = async (
 export const getBlockedUserIds = async (
   userId: string | mongoose.Types.ObjectId
 ): Promise<mongoose.Types.ObjectId[]> => {
-  const currentUser = await User.findById(userId).select('privacySettings.blockedUsers').lean();
-  const blockedByMe = (currentUser?.privacySettings?.blockedUsers || []).map((id: any) => id.toString());
+  const { blockedIds } = await getUserSocialGraph(userId);
+  return blockedIds;
+};
 
-  const usersWhoBlockedMe = await User.find({
-    'privacySettings.blockedUsers': userId,
-  })
-    .select('_id')
-    .lean();
-  const blockedMe = usersWhoBlockedMe.map((u: any) => u._id.toString());
+/**
+ * Parses comma-separated or JSON array ID fields into unique valid ObjectIds.
+ */
+const parseObjectIdArrayField = (raw: unknown): mongoose.Types.ObjectId[] => {
+  if (!raw) return [];
+  let items: unknown[] = [];
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch {
+        items = [];
+      }
+    } else {
+      items = trimmed.split(',').map((s) => s.trim());
+    }
+  }
+  const seen = new Set<string>();
+  const out: mongoose.Types.ObjectId[] = [];
+  for (const item of items) {
+    const s = String(item || '').trim();
+    if (mongoose.Types.ObjectId.isValid(s) && !seen.has(s)) {
+      seen.add(s);
+      out.push(new mongoose.Types.ObjectId(s));
+    }
+  }
+  return out;
+};
 
-  const allSet = new Set([...blockedByMe, ...blockedMe]);
-  return Array.from(allSet).map((id) => new mongoose.Types.ObjectId(id));
+/**
+ * Shared Mongo query conditions for published posts visible to `viewerId`.
+ */
+const buildPublishedPostVisibilityFilter = (
+  viewerId: mongoose.Types.ObjectId,
+  allowedFriendIds: mongoose.Types.ObjectId[],
+  now: Date
+) => ({
+  $and: [
+    {
+      $or: [
+        { status: 'published' },
+        { status: { $exists: false } },
+        { status: 'scheduled', scheduledAt: { $lte: now } },
+      ],
+    },
+    {
+      $or: [
+        { user: viewerId },
+        {
+          user: { $in: allowedFriendIds },
+          $or: [
+            { visibility: 'friends' },
+            { visibility: { $exists: false }, isPublic: true },
+            { visibility: 'custom', customAudience: viewerId },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+/**
+ * Promotes due scheduled posts to published status without blocking read latency.
+ */
+const promoteDueScheduledPosts = async (now: Date): Promise<void> => {
+  await Post.updateMany(
+    { status: 'scheduled', scheduledAt: { $ne: null, $lte: now } },
+    { $set: { status: 'published' } }
+  ).catch(() => {});
 };
 
 /**
  * Checks if a viewer is authorized to view a post.
  * Rules (Public visibility has been completely removed):
- * 1. Author can always view own posts ('friends' or 'private').
- * 2. If visibility === 'private' (or legacy isPublic === false without visibility='friends'),
- *    ONLY the post owner can view it.
- * 3. If visibility === 'friends', ONLY accepted friends (not blocked) can view it.
- * 4. Non-friends can NEVER view another user's post.
+ * 1. Author can always view own posts ('friends', 'private', 'custom', published or scheduled).
+ * 2. Future scheduled posts are strictly hidden from non-authors until scheduledAt arrives.
+ * 3. If visibility === 'private', ONLY the post owner can view it.
+ * 4. If visibility === 'custom', ONLY listed customAudience friends (not blocked) can view it.
+ * 5. If visibility === 'friends', ONLY accepted friends (not blocked) can view it.
+ * 6. Non-friends can NEVER view another user's post.
  */
 export const canViewPost = async (
   viewerId: string | mongoose.Types.ObjectId,
-  post: { user: string | mongoose.Types.ObjectId | any; isPublic?: boolean; visibility?: 'friends' | 'private' }
+  post: {
+    user: string | mongoose.Types.ObjectId | any;
+    isPublic?: boolean;
+    visibility?: 'friends' | 'private' | 'custom';
+    customAudience?: Array<string | mongoose.Types.ObjectId>;
+    status?: 'published' | 'scheduled';
+    scheduledAt?: Date | string | null;
+  }
 ): Promise<boolean> => {
   const authorId =
     typeof post.user === 'object' && post.user !== null && '_id' in post.user
@@ -96,19 +186,36 @@ export const canViewPost = async (
     return true;
   }
 
-  // 2. Private ("Only Me") posts are strictly visible ONLY to the post owner
+  // 2. Future scheduled posts stay private until scheduled release time
+  if (
+    post.status === 'scheduled' &&
+    post.scheduledAt &&
+    new Date(post.scheduledAt).getTime() > Date.now()
+  ) {
+    return false;
+  }
+
+  // 3. Private ("Just Me") posts are strictly visible ONLY to the post owner
   const effectiveVisibility = post.visibility || (post.isPublic === false ? 'private' : 'friends');
   if (effectiveVisibility === 'private') {
     return false;
   }
 
-  // 3. Friends-only posts: Strictly visible ONLY to accepted friends
+  // 4. Custom audience must explicitly include viewer
+  if (effectiveVisibility === 'custom') {
+    const allowedSet = new Set((post.customAudience || []).map((id) => id.toString()));
+    if (!allowedSet.has(viewerId.toString())) {
+      return false;
+    }
+  }
+
+  // 5. Friends-only / Custom posts: Strictly visible ONLY to accepted friends
   const isFriend = await areFriends(authorId, viewerId);
   if (!isFriend) {
     return false;
   }
 
-  // 4. Check blocking in either direction
+  // 6. Check blocking in either direction
   const [authorUser, viewerUser] = await Promise.all([
     User.findById(authorId).select('privacySettings.blockedUsers').lean(),
     User.findById(viewerId).select('privacySettings.blockedUsers').lean(),
@@ -139,6 +246,10 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
       visibility,
       isPublic,
       postType: rawPostType,
+      taggedUsers: rawTaggedUsers,
+      customAudience: rawCustomAudience,
+      scheduledAt: rawScheduledAt,
+      mediaMeta: rawMediaMeta,
     } = req.body;
 
     const requestedType =
@@ -154,31 +265,56 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
     }
 
     if (!hasMedia && !hasCaption) {
-      sendError(res, 'Please provide text content or at least one photo/video for your post.', 400);
+      sendError(res, 'Please provide text content or at least one photo, video, or voice note.', 400);
       return;
+    }
+
+    // Parse optional per-media trim/dimensions metadata
+    let mediaMetaList: Array<{ trimStartSec?: number; trimEndSec?: number }> = [];
+    if (typeof rawMediaMeta === 'string' && rawMediaMeta.trim().startsWith('[')) {
+      try {
+        const parsed = JSON.parse(rawMediaMeta);
+        if (Array.isArray(parsed)) mediaMetaList = parsed;
+      } catch {
+        mediaMetaList = [];
+      }
     }
 
     const mediaList: IPostMedia[] = [];
 
     if (hasMedia && requestedType !== 'note') {
-      for (const file of files) {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
         const isVideo = file.mimetype.startsWith('video/');
+        const isAudio = file.mimetype.startsWith('audio/');
+        const folder = isVideo ? 'posts/videos' : isAudio ? 'posts/voice' : 'posts/photos';
         const uploadRes = await uploadBufferToStorage(file.buffer, {
-          folder: isVideo ? 'posts/videos' : 'posts/photos',
+          folder,
           filename: file.originalname,
           mimetype: file.mimetype,
         });
 
+        const meta = mediaMetaList[i] || {};
         mediaList.push({
           url: uploadRes.url,
-          type: isVideo ? 'video' : 'image',
+          type: isVideo ? 'video' : isAudio ? 'audio' : 'image',
+          ...(typeof meta.trimStartSec === 'number' && Number.isFinite(meta.trimStartSec)
+            ? { trimStartSec: Math.max(0, meta.trimStartSec) }
+            : {}),
+          ...(typeof meta.trimEndSec === 'number' && Number.isFinite(meta.trimEndSec)
+            ? { trimEndSec: Math.max(0, meta.trimEndSec) }
+            : {}),
         });
       }
     }
 
-    const resolvedPostType: 'photo' | 'video' | 'note' =
+    const resolvedPostType: 'photo' | 'video' | 'note' | 'voice' | 'live' =
       requestedType === 'note'
         ? 'note'
+        : requestedType === 'voice' || mediaList.some((m) => m.type === 'audio')
+        ? 'voice'
+        : requestedType === 'live'
+        ? 'live'
         : requestedType === 'video' || mediaList.some((m) => m.type === 'video')
         ? 'video'
         : 'photo';
@@ -196,14 +332,51 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
       }
     }
 
-    // Strictly reject any attempt to create a public post — all posts are automatically friends-only
-    if (
-      (typeof visibility === 'string' && visibility.trim().toLowerCase() === 'public') ||
-      isPublic === true ||
-      isPublic === 'true'
-    ) {
-      sendError(res, 'Public posts are disabled. All posts are automatically friends-only.', 400);
+    // Strictly reject any attempt to create a public post — only friends, private, or custom are allowed
+    const normalizedVisRaw =
+      typeof visibility === 'string' ? visibility.trim().toLowerCase() : 'friends';
+    if (normalizedVisRaw === 'public' || isPublic === true || isPublic === 'true') {
+      sendError(res, 'Public posts are disabled. Only Friends Only, Just Me, or Custom friends are allowed.', 400);
       return;
+    }
+
+    const resolvedVisibility: 'friends' | 'private' | 'custom' =
+      normalizedVisRaw === 'private'
+        ? 'private'
+        : normalizedVisRaw === 'custom'
+        ? 'custom'
+        : 'friends';
+
+    // Validate accepted friends for taggedUsers & customAudience
+    const acceptedFriends = await getAcceptedFriendIds(userId);
+    const acceptedSet = new Set(acceptedFriends.map((id) => id.toString()));
+
+    const taggedUsers = parseObjectIdArrayField(rawTaggedUsers).filter((id) =>
+      acceptedSet.has(id.toString())
+    );
+    const customAudience =
+      resolvedVisibility === 'custom'
+        ? parseObjectIdArrayField(rawCustomAudience).filter((id) => acceptedSet.has(id.toString()))
+        : [];
+
+    if (resolvedVisibility === 'custom' && customAudience.length === 0) {
+      sendError(res, 'Please select at least one accepted friend for Custom privacy.', 400);
+      return;
+    }
+
+    // Validate optional scheduledAt timestamp
+    let scheduledAt: Date | null = null;
+    let status: 'published' | 'scheduled' = 'published';
+    if (typeof rawScheduledAt === 'string' && rawScheduledAt.trim().length > 0) {
+      const parsedDate = new Date(rawScheduledAt.trim());
+      if (Number.isNaN(parsedDate.getTime())) {
+        sendError(res, 'Invalid schedule date/time provided.', 400);
+        return;
+      }
+      if (parsedDate.getTime() > Date.now() + 30_000) {
+        scheduledAt = parsedDate;
+        status = 'scheduled';
+      }
     }
 
     const post = await Post.create({
@@ -212,46 +385,116 @@ export const createPost = async (req: AuthenticatedRequest, res: Response): Prom
       caption: caption.trim(),
       media: mediaList,
       hashtags: parsedTags,
+      taggedUsers,
       habitRef: habitRef && mongoose.Types.ObjectId.isValid(habitRef) ? habitRef : null,
       location: location.trim(),
-      visibility: 'friends',
+      visibility: resolvedVisibility,
+      customAudience,
+      scheduledAt,
+      status,
       isPublic: false,
     });
 
     const populated = await Post.findById(post._id)
       .populate('user', 'name username avatar headline')
-      .populate('habitRef', 'name category currentStreak');
+      .populate('habitRef', 'name category currentStreak')
+      .populate('taggedUsers', 'name username avatar');
 
-    // Check for user mentions in caption (e.g. @username)
-    if (caption) {
-      const mentionMatches = caption.match(/@([a-zA-Z0-9_]+)/g);
-      if (mentionMatches) {
-        const mentionedUsernames = Array.from(
-          new Set(mentionMatches.map((m: string) => m.replace('@', '').toLowerCase()))
-        );
+    // Notify tagged friends & @mentions only for immediately published visible posts
+    if (status === 'published') {
+      const notifiedIds = new Set<string>();
+      for (const tId of taggedUsers) {
+        const authorized = await canViewPost(tId, post);
+        if (authorized) {
+          notifiedIds.add(tId.toString());
+          await dispatchNotification({
+            userId: tId,
+            senderId: userId,
+            title: 'Tagged in a Post',
+            message: `@${req.user?.username} tagged you in a post`,
+            type: 'social',
+            metadata: { postId: post._id, sender: userId },
+            url: `/feed#post-${post._id}`,
+            dedupeKey: `tag-${post._id}-${tId}`,
+          });
+        }
+      }
 
-        for (const mUsername of mentionedUsernames) {
-          const target = await User.findOne({ username: mUsername });
-          if (target && !target._id.equals(userId)) {
-            const authorized = await canViewPost(target._id, post);
-            if (authorized) {
-              await dispatchNotification({
-                userId: target._id,
-                senderId: userId,
-                title: 'Mentioned in a Post',
-                message: `@${req.user?.username} mentioned you in a post`,
-                type: 'social',
-                metadata: { postId: post._id, sender: userId },
-                url: `/feed#post-${post._id}`,
-                dedupeKey: `mention-${post._id}-${target._id}`,
-              });
+      if (caption) {
+        const mentionMatches = caption.match(/@([a-zA-Z0-9_]+)/g);
+        if (mentionMatches) {
+          const mentionedUsernames = Array.from(
+            new Set(mentionMatches.map((m: string) => m.replace('@', '').toLowerCase()))
+          );
+
+          for (const mUsername of mentionedUsernames) {
+            const target = await User.findOne({ username: mUsername });
+            if (target && !target._id.equals(userId) && !notifiedIds.has(target._id.toString())) {
+              const authorized = await canViewPost(target._id, post);
+              if (authorized) {
+                notifiedIds.add(target._id.toString());
+                await dispatchNotification({
+                  userId: target._id,
+                  senderId: userId,
+                  title: 'Mentioned in a Post',
+                  message: `@${req.user?.username} mentioned you in a post`,
+                  type: 'social',
+                  metadata: { postId: post._id, sender: userId },
+                  url: `/feed#post-${post._id}`,
+                  dedupeKey: `mention-${post._id}-${target._id}`,
+                });
+              }
             }
           }
         }
       }
+
+      // Notify eligible accepted friends about new friend post (respecting Friends Only / Custom privacy)
+      if (resolvedVisibility !== 'private') {
+        const audienceCandidates =
+          resolvedVisibility === 'custom'
+            ? customAudience
+            : Array.from(acceptedSet).map((id) => new mongoose.Types.ObjectId(id));
+        const recipients = audienceCandidates.filter(
+          (fid) => !fid.equals(userId) && !notifiedIds.has(fid.toString())
+        );
+        await Promise.allSettled(
+          recipients.slice(0, 50).map((fid) =>
+            dispatchNotification({
+              userId: fid,
+              senderId: userId,
+              title: 'New Post from Friend',
+              message: `${req.user?.name || req.user?.username || 'A friend'} shared a new post`,
+              type: 'social',
+              metadata: { postId: post._id, sender: userId },
+              url: `/feed#post-${post._id}`,
+              dedupeKey: `new-post-${post._id}-${fid}`,
+            })
+          )
+        );
+      }
+
+      logUserActivity({
+        userId,
+        category: 'social',
+        actionType: 'post_published',
+        title: 'Post published',
+        description: caption.trim()
+          ? `Shared a post: "${caption.trim().slice(0, 90)}"`
+          : 'You shared a new post on your feed.',
+        url: `/profile?tab=posts&postId=${post._id}`,
+        dedupeKey: `act-post-${post._id}`,
+        timezone: req.user?.timezone || 'Asia/Kolkata',
+        metadata: { postId: post._id },
+      }).catch(() => {});
     }
 
-    sendSuccess(res, 'Post published successfully', { post: populated }, 201);
+    sendSuccess(
+      res,
+      status === 'scheduled' ? 'Post scheduled successfully' : 'Post published successfully',
+      { post: populated },
+      201
+    );
   } catch (error: any) {
     sendError(res, error.message || 'Failed to create post', 500);
   }
@@ -322,60 +565,74 @@ export const updatePost = async (req: AuthenticatedRequest, res: Response): Prom
 export const getFeed = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const tab = (req.query.tab as string || 'friends').toLowerCase();
+    const tab = ((req.query.tab as string) || 'friends').toLowerCase();
     const tag = (req.query.tag as string)?.trim();
+    const rawCursor = typeof req.query.cursor === 'string' ? req.query.cursor.trim() : '';
+    const decodedCursor = decodeFeedCursor(rawCursor);
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(30, parseInt(req.query.limit as string) || 10);
+    const limit = Math.min(30, Math.max(1, parseInt(req.query.limit as string) || 10));
 
-    const [blockedIds, friendIds] = await Promise.all([
-      getBlockedUserIds(userId),
-      getAcceptedFriendIds(userId),
-    ]);
+    const now = new Date();
+    await promoteDueScheduledPosts(now);
 
+    const { friendIds, blockedIds } = await getUserSocialGraph(userId);
     const blockedSet = new Set(blockedIds.map((id) => id.toString()));
     const allowedFriendIds = friendIds.filter((id) => !blockedSet.has(id.toString()));
 
-    const query: any = { isArchived: false };
+    const conditions: any[] = [{ isArchived: false }];
 
     if (tag) {
-      const cleanTag = tag.toLowerCase().replace(/^#/, '');
-      query.hashtags = cleanTag;
+      conditions.push({ hashtags: tag.toLowerCase().replace(/^#/, '') });
     }
 
     if (tab === 'myposts') {
-      query.user = userId;
+      conditions.push({ user: userId });
+    } else if (tab === 'scheduled') {
+      conditions.push({ user: userId, status: 'scheduled', scheduledAt: { $gt: now } });
     } else {
-      // Strictly own posts/notes OR accepted friends' friends-visible posts/notes (never non-friends)
-      query.$or = [
-        { user: userId },
-        {
-          user: { $in: allowedFriendIds },
-          $or: [
-            { visibility: 'friends' },
-            { visibility: { $exists: false }, isPublic: true },
-          ],
-        },
-      ];
+      conditions.push(buildPublishedPostVisibilityFilter(userId, allowedFriendIds, now));
     }
 
-    const total = await Post.countDocuments(query);
-    const posts = await Post.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
+    if (decodedCursor) {
+      conditions.push({
+        $or: [
+          { createdAt: { $lt: decodedCursor.createdAt } },
+          { createdAt: decodedCursor.createdAt, _id: { $lt: decodedCursor.id } },
+        ],
+      });
+    }
+
+    const query = conditions.length === 1 ? conditions[0] : { $and: conditions };
+
+    const findQuery = Post.find(query)
+      .select('postType user caption media hashtags taggedUsers likesCount commentsCount habitRef location visibility scheduledAt status createdAt')
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1);
+
+    if (!decodedCursor && page > 1) {
+      findQuery.skip((page - 1) * limit);
+    }
+
+    const rawPosts = await findQuery
       .populate('user', 'name username avatar headline')
       .populate('habitRef', 'name category currentStreak')
+      .populate('taggedUsers', 'name username avatar')
       .lean();
 
-    // Map user interaction flags (isLiked, isSaved)
-    const postIds = posts.map((p) => p._id);
-    const [userLikes, userSaves] = await Promise.all([
-      PostLike.find({ user: userId, post: { $in: postIds } }).select('post').lean(),
-      SavedPost.find({ user: userId, post: { $in: postIds } }).select('post').lean(),
-    ]);
+    const hasMore = rawPosts.length > limit;
+    const posts = hasMore ? rawPosts.slice(0, limit) : rawPosts;
 
-    const likedSet = new Set(userLikes.map((l) => l.post.toString()));
-    const savedSet = new Set(userSaves.map((s) => s.post.toString()));
+    let likedSet = new Set<string>();
+    let savedSet = new Set<string>();
+    if (posts.length > 0) {
+      const postIds = posts.map((p) => p._id);
+      const [userLikes, userSaves] = await Promise.all([
+        PostLike.find({ user: userId, post: { $in: postIds } }).select('post').lean(),
+        SavedPost.find({ user: userId, post: { $in: postIds } }).select('post').lean(),
+      ]);
+      likedSet = new Set(userLikes.map((l) => l.post.toString()));
+      savedSet = new Set(userSaves.map((s) => s.post.toString()));
+    }
 
     const enrichedPosts = posts.map((post) => ({
       ...post,
@@ -383,14 +640,21 @@ export const getFeed = async (req: AuthenticatedRequest, res: Response): Promise
       isSaved: savedSet.has(post._id.toString()),
     }));
 
+    const lastPost = posts[posts.length - 1];
+    const nextCursor =
+      hasMore && lastPost ? encodeFeedCursor(lastPost.createdAt, lastPost._id) : null;
+
     sendSuccess(res, 'Feed retrieved successfully', {
       posts: enrichedPosts,
       tab,
+      nextCursor,
+      hasMore,
       pagination: {
         page,
         limit,
-        total,
-        totalPages: Math.ceil(total / limit),
+        hasMore,
+        nextCursor,
+        totalPages: hasMore ? page + 1 : page,
       },
     });
   } catch (error: any) {
@@ -411,26 +675,18 @@ export const getExplore = async (req: AuthenticatedRequest, res: Response): Prom
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(30, parseInt(req.query.limit as string) || 15);
 
+    const now = new Date();
     const [blockedIds, friendIds] = await Promise.all([
       getBlockedUserIds(userId),
       getAcceptedFriendIds(userId),
     ]);
 
-    // Authorized posts only: viewer's own posts OR accepted friends' friends-visible posts
+    // Authorized posts only: viewer's own posts OR accepted friends' published posts
     const blockedSet = new Set(blockedIds.map((id) => id.toString()));
     const allowedFriendIds = friendIds.filter((id) => !blockedSet.has(id.toString()));
     const postFilter: any = {
       isArchived: false,
-      $or: [
-        { user: userId },
-        {
-          user: { $in: allowedFriendIds },
-          $or: [
-            { visibility: 'friends' },
-            { visibility: { $exists: false }, isPublic: true },
-          ],
-        },
-      ],
+      ...buildPublishedPostVisibilityFilter(userId, allowedFriendIds, now),
     };
 
     if (tag) {
@@ -497,6 +753,7 @@ export const getPostById = async (req: AuthenticatedRequest, res: Response): Pro
     const post = await Post.findById(postId)
       .populate('user', 'name username avatar headline')
       .populate('habitRef', 'name category currentStreak')
+      .populate('taggedUsers', 'name username avatar')
       .lean();
 
     if (!post || post.isArchived) {
@@ -550,23 +807,34 @@ export const toggleLikePost = async (req: AuthenticatedRequest, res: Response): 
       return;
     }
 
-    const existingLike = await PostLike.findOne({ post: postId, user: userId });
+    // Atomic toggle: try deleting an existing like first to prevent duplicate-like races
+    const deletedLike = await PostLike.findOneAndDelete({ post: postId, user: userId });
 
-    if (existingLike) {
-      await PostLike.deleteOne({ _id: existingLike._id });
-      post.likesCount = Math.max(0, post.likesCount - 1);
-      await post.save();
+    if (deletedLike) {
+      const likesCount = await PostLike.countDocuments({ post: postId });
+      await Post.updateOne({ _id: postId }, { $set: { likesCount } });
 
-      sendSuccess(res, 'Post unliked', { isLiked: false, likesCount: post.likesCount });
+      sendSuccess(res, 'Post unliked', { isLiked: false, likesCount });
       return;
     }
 
-    await PostLike.create({ post: postId, user: userId });
-    post.likesCount += 1;
-    await post.save();
+    let createdNewLike = false;
+    try {
+      await PostLike.create({ post: postId, user: userId });
+      createdNewLike = true;
+    } catch (createErr: any) {
+      // Compound unique index { post: 1, user: 1 } guarantees zero duplicate likes
+      // even under simultaneous parallel requests from the same user.
+      if (createErr?.code !== 11000) {
+        throw createErr;
+      }
+    }
 
-    // Send notification to post author if not liking own post
-    if (!post.user.equals(userId)) {
+    const likesCount = await PostLike.countDocuments({ post: postId });
+    await Post.updateOne({ _id: postId }, { $set: { likesCount } });
+
+    // Send notification to post author if not liking own post (only on newly created like)
+    if (createdNewLike && !post.user.equals(userId)) {
       await dispatchNotification({
         userId: post.user,
         senderId: userId,
@@ -579,7 +847,21 @@ export const toggleLikePost = async (req: AuthenticatedRequest, res: Response): 
       });
     }
 
-    sendSuccess(res, 'Post liked', { isLiked: true, likesCount: post.likesCount });
+    if (createdNewLike) {
+      logUserActivity({
+        userId,
+        category: 'social',
+        actionType: 'post_liked',
+        title: 'Post liked',
+        description: `You liked ${post.user.equals(userId) ? 'your' : 'a friend\'s'} post.`,
+        url: `/feed#post-${post._id}`,
+        dedupeKey: `act-like-${post._id}-${userId}`,
+        timezone: req.user?.timezone || 'Asia/Kolkata',
+        metadata: { postId: post._id },
+      }).catch(() => {});
+    }
+
+    sendSuccess(res, 'Post liked', { isLiked: true, likesCount });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to toggle like', 500);
   }
@@ -655,6 +937,18 @@ export const addComment = async (req: AuthenticatedRequest, res: Response): Prom
         dedupeKey: `comment-${comment._id}-${post.user}`,
       });
     }
+
+    logUserActivity({
+      userId,
+      category: 'social',
+      actionType: 'comment_made',
+      title: 'Comment posted',
+      description: `You commented: "${text.trim().slice(0, 90)}"`,
+      url: `/feed#post-${post._id}`,
+      dedupeKey: `act-comment-${comment._id}`,
+      timezone: req.user?.timezone || 'Asia/Kolkata',
+      metadata: { postId: post._id, commentId: comment._id },
+    }).catch(() => {});
 
     sendSuccess(res, 'Comment added', { comment: populated, commentsCount: post.commentsCount }, 201);
   } catch (error: any) {
@@ -747,9 +1041,9 @@ export const getComments = async (req: AuthenticatedRequest, res: Response): Pro
     const userId = req.user!._id;
     const postId = req.params.id;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(50, parseInt(req.query.limit as string) || 20);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit as string) || 20));
 
-    const post = await Post.findById(postId);
+    const post = await Post.findById(postId).select('user visibility isPublic isArchived').lean();
     if (!post || post.isArchived) {
       sendError(res, 'Post not found', 404);
       return;
@@ -761,15 +1055,19 @@ export const getComments = async (req: AuthenticatedRequest, res: Response): Pro
       return;
     }
 
-    const comments = await PostComment.find({ post: postId })
+    const rawComments = await PostComment.find({ post: postId })
+      .select('post user text replyTo likesCount createdAt')
       .sort({ createdAt: 1 })
       .skip((page - 1) * limit)
-      .limit(limit)
+      .limit(limit + 1)
       .populate('user', 'name username avatar')
-      .populate('replyTo')
+      .populate('replyTo', 'text user')
       .lean();
 
-    sendSuccess(res, 'Comments retrieved', { comments });
+    const hasMore = rawComments.length > limit;
+    const comments = hasMore ? rawComments.slice(0, limit) : rawComments;
+
+    sendSuccess(res, 'Comments retrieved', { comments, hasMore, nextPage: hasMore ? page + 1 : null });
   } catch (error: any) {
     sendError(res, error.message || 'Failed to retrieve comments', 500);
   }
@@ -822,32 +1120,50 @@ export const getSavedPosts = async (req: AuthenticatedRequest, res: Response): P
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(30, parseInt(req.query.limit as string) || 15);
 
-    const saved = await SavedPost.find({ user: userId })
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .populate({
-        path: 'post',
-        populate: [
-          { path: 'user', select: 'name username avatar headline' },
-          { path: 'habitRef', select: 'name category currentStreak' },
-        ],
-      })
-      .lean();
+    const [{ friendIds, blockedIds }, saved] = await Promise.all([
+      getUserSocialGraph(userId),
+      SavedPost.find({ user: userId })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate({
+          path: 'post',
+          select: 'postType user caption media hashtags likesCount commentsCount habitRef location visibility isPublic isArchived createdAt',
+          populate: [
+            { path: 'user', select: 'name username avatar headline' },
+            { path: 'habitRef', select: 'name category currentStreak' },
+          ],
+        })
+        .lean(),
+    ]);
 
-    const authorizedPosts = [];
+    const friendIdSet = new Set(friendIds.map((id) => id.toString()));
+    const blockedSet = new Set(blockedIds.map((id) => id.toString()));
+    const viewerIdStr = userId.toString();
+
+    const authorizedPosts: any[] = [];
     for (const s of saved) {
       const postObj = s.post as any;
-      if (postObj && !postObj.isArchived) {
-        const ok = await canViewPost(userId, postObj);
-        if (ok) {
-          authorizedPosts.push(postObj);
-        }
+      if (!postObj || postObj.isArchived) continue;
+      const authorIdStr =
+        typeof postObj.user === 'object' && postObj.user?._id
+          ? postObj.user._id.toString()
+          : String(postObj.user);
+      if (authorIdStr === viewerIdStr) {
+        authorizedPosts.push(postObj);
+        continue;
+      }
+      const effectiveVis = postObj.visibility || (postObj.isPublic === false ? 'private' : 'friends');
+      if (effectiveVis !== 'private' && friendIdSet.has(authorIdStr) && !blockedSet.has(authorIdStr)) {
+        authorizedPosts.push(postObj);
       }
     }
 
     const postIds = authorizedPosts.map((p) => p._id);
-    const userLikes = await PostLike.find({ user: userId, post: { $in: postIds } }).select('post').lean();
+    const userLikes =
+      postIds.length > 0
+        ? await PostLike.find({ user: userId, post: { $in: postIds } }).select('post').lean()
+        : [];
     const likedSet = new Set(userLikes.map((l) => l.post.toString()));
 
     const enriched = authorizedPosts.map((p) => ({
@@ -912,10 +1228,23 @@ export const getUserPosts = async (req: AuthenticatedRequest, res: Response): Pr
       postType: { $ne: 'note' },
     };
 
+    const now = new Date();
     if (!isSelf) {
-      query.$or = [
-        { visibility: 'friends' },
-        { visibility: { $exists: false }, isPublic: true },
+      query.$and = [
+        {
+          $or: [
+            { status: 'published' },
+            { status: { $exists: false } },
+            { status: 'scheduled', scheduledAt: { $lte: now } },
+          ],
+        },
+        {
+          $or: [
+            { visibility: 'friends' },
+            { visibility: { $exists: false }, isPublic: true },
+            { visibility: 'custom', customAudience: currentUserId },
+          ],
+        },
       ];
     }
 
@@ -923,6 +1252,7 @@ export const getUserPosts = async (req: AuthenticatedRequest, res: Response): Pr
       .sort({ createdAt: -1 })
       .populate('user', 'name username avatar headline')
       .populate('habitRef', 'name category currentStreak')
+      .populate('taggedUsers', 'name username avatar')
       .lean();
 
     const postIds = posts.map((p) => p._id);

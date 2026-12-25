@@ -27,6 +27,7 @@ const PostLikeSchema = new Schema<IPostLike>(
 );
 
 PostLikeSchema.index({ post: 1, user: 1 }, { unique: true });
+PostLikeSchema.index({ user: 1, post: 1 });
 
 export const PostLike: Model<IPostLike> =
   mongoose.models.PostLike || mongoose.model<IPostLike>('PostLike', PostLikeSchema);

@@ -13,96 +13,39 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'dark',
-  resolvedTheme: 'dark',
+  theme: 'light',
+  resolvedTheme: 'light',
   setTheme: () => {},
   toggleTheme: () => {},
 });
 
 export const useTheme = () => useContext(ThemeContext);
 
-const STORAGE_KEY = 'goreflexa-theme';
+const STORAGE_KEY = 'goreflexa-theme-v2';
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setThemeState] = useState<ThemeMode>('dark');
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
-  const [mounted, setMounted] = useState(false);
+  const [theme, setThemeState] = useState<ThemeMode>('light');
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('light');
 
-  // Initialize from storage or default to dark
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY) as ThemeMode | null;
-      if (saved && (saved === 'light' || saved === 'dark' || saved === 'system')) {
-        setThemeState(saved);
-      } else {
-        setThemeState('dark');
-      }
-    } catch {
-      setThemeState('dark');
-    }
-    setMounted(true);
-  }, []);
-
-  // Update resolved theme whenever theme changes
-  useEffect(() => {
-    if (!mounted) return;
-
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-
-    const computeResolved = (mode: ThemeMode): ResolvedTheme => {
-      if (mode === 'system') {
-        return mediaQuery.matches ? 'dark' : 'light';
-      }
-      return mode;
-    };
-
-    const newResolved = computeResolved(theme);
-    setResolvedTheme(newResolved);
-
-    // Apply class and data-attribute to root html element
     const root = document.documentElement;
-    if (newResolved === 'dark') {
-      root.classList.add('dark');
-      root.setAttribute('data-theme', 'dark');
-      root.style.colorScheme = 'dark';
-    } else {
-      root.classList.remove('dark');
-      root.setAttribute('data-theme', 'light');
-      root.style.colorScheme = 'light';
-    }
-
-    const handleChange = () => {
-      if (theme === 'system') {
-        const sysResolved = mediaQuery.matches ? 'dark' : 'light';
-        setResolvedTheme(sysResolved);
-        if (sysResolved === 'dark') {
-          root.classList.add('dark');
-          root.setAttribute('data-theme', 'dark');
-          root.style.colorScheme = 'dark';
-        } else {
-          root.classList.remove('dark');
-          root.setAttribute('data-theme', 'light');
-          root.style.colorScheme = 'light';
-        }
-      }
-    };
-
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, [theme, mounted]);
-
-  const setTheme = (newTheme: ThemeMode) => {
-    setThemeState(newTheme);
+    root.classList.remove('dark');
+    root.setAttribute('data-theme', 'light');
+    root.style.colorScheme = 'light';
+    setResolvedTheme('light');
     try {
-      localStorage.setItem(STORAGE_KEY, newTheme);
+      localStorage.setItem(STORAGE_KEY, 'light');
     } catch {
       // storage unavailable
     }
+  }, [theme]);
+
+  const setTheme = (_newTheme: ThemeMode) => {
+    setThemeState('light');
   };
 
   const toggleTheme = () => {
-    const next: ThemeMode = resolvedTheme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
+    setThemeState('light');
   };
 
   return (

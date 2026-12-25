@@ -11,6 +11,7 @@ import { uploadBufferToStorage } from '../utils/cloudStorage';
 import { sendSuccess, sendError } from '../utils/responseHandler';
 import { dispatchNotification } from '../utils/notificationDispatcher';
 import { realtimeEngine } from '../utils/realtimeEngine';
+import { logUserActivity } from '../services/activityService';
 
 function slugify(text: string): string {
   return text
@@ -1946,6 +1947,16 @@ export const inviteFriends = async (req: AuthenticatedRequest, res: Response): P
           url: `/communities/join/${community.inviteCode}`,
           dedupeKey: `huddle-invite-${community._id}-${friendId}-${community.inviteCode}`,
         });
+        logUserActivity({
+          userId: friendId,
+          category: 'platform',
+          actionType: 'huddle_invite',
+          title: 'Huddle invitation',
+          description: `${req.user!.name} invited you to "${community.name}".`,
+          url: `/communities/join/${community.inviteCode}`,
+          dedupeKey: `act-huddle-${community._id}-${friendId}-${community.inviteCode}`,
+          metadata: { communityId: community._id, slug: community.slug },
+        }).catch(() => {});
         sentCount += 1;
       }
     }
